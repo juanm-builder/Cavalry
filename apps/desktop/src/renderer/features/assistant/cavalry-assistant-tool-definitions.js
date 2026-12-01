@@ -1,14 +1,7 @@
 import { CATEGORY_ICONS } from '../categories/category-options.js';
+import { NAVIGATION_ROUTES } from '../../app/routes.js';
 
-export const APP_ROUTES = Object.freeze([
-  'dashboard',
-  'ledger',
-  'budgets',
-  'accounts',
-  'bills',
-  'categories',
-  'settings'
-]);
+export const APP_ROUTES = Object.freeze(NAVIGATION_ROUTES.map((route) => route.id));
 
 export function asArray(value) {
   return Array.isArray(value) ? value : [];

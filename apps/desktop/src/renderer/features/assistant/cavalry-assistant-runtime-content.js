@@ -1,3 +1,5 @@
+import { normalizeCavalryAssistantReferences } from './cavalry-assistant-references.js';
+
 export const CAVALRY_ASSISTANT_MAX_IMAGES = 50;
 
 function asArray(value) {
@@ -253,9 +255,36 @@ export function contentText(content) {
     .join('\n');
 }
 
-function withoutCavalryCitationAnchors(value) {
-  return asString(value)
-    .replace(/\s*\[source\]\(#cavalry-source-[a-z0-9_-]+\)/gi, '')
+function assistantHistoryText(text, references) {
+  // A small group of exact record IDs lets a follow-up refer to "the second charge".
+  // Bulk calculation evidence and private record detail stay out of the conversation.
+  const shortReferences = asArray(references)
+    .slice(0, 8)
+    .flatMap((ref) => {
+      const ids = asArray(ref?.source_refs);
+      if (
+        !ids.length ||
+        ids.length > 4 ||
+        ids.some((id) => typeof id !== 'string' || id.length > 128)
+      )
+        return [];
+      return [{ token: ref.token, anchor: ref.anchor, kind: ref.kind, source_refs: ids }];
+    });
+  const byAnchor = new Map(
+    normalizeCavalryAssistantReferences(shortReferences)
+      .filter((ref) => ref.anchor)
+      .map((ref) => [ref.anchor, ref.source_refs])
+  );
+  let remaining = 1000;
+  return asString(text)
+    .replace(/\s*\[source\]\((#cavalry-source-[a-z0-9_-]+)\)/gi, (_match, anchor) => {
+      const ids = byAnchor.get(anchor);
+      if (!ids) return '';
+      const hint = ` [prior workbook IDs: ${JSON.stringify(ids)}]`;
+      if (hint.length > remaining) return '';
+      remaining -= hint.length;
+      return hint;
+    })
     .trim();
 }
 
@@ -283,7 +312,8 @@ function imageSourcesFromContent(content) {
 export function normalizeHistory(history) {
   const messages = [];
   let imageCount = 0;
-  for (const message of asArray(history)) {
+  const entries = asArray(history);
+  for (const [index, message] of entries.entries()) {
     const source = asObject(message);
     const role = asString(source.role).toLowerCase();
     if (!['user', 'assistant'].includes(role)) continue;
@@ -296,7 +326,12 @@ export function normalizeHistory(history) {
     const normalizedContent =
       role === 'assistant' ? projectLegacyAssistantText(rawContent) : contentText(rawContent);
     const content =
-      role === 'assistant' ? withoutCavalryCitationAnchors(normalizedContent) : normalizedContent;
+      role === 'assistant'
+        ? assistantHistoryText(
+            normalizedContent,
+            index >= entries.length - 6 ? source.references : []
+          )
+        : normalizedContent;
     const imageSources =
       role === 'user'
         ? asArray(source.images).length

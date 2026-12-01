@@ -171,6 +171,20 @@ function safePublicValue(value, fallback = null) {
   }
 }
 
+// Keep the full local ID index for a calculated total. Record previews use the
+// normal public projection; the runtime strips this index from provider traffic.
+function localReferenceData(value) {
+  if (!Array.isArray(value?.evidenceSets)) return null;
+  return {
+    evidenceSets: value.evidenceSets.map((set) => ({
+      id: asText(set?.id),
+      kind: asText(set?.kind),
+      source_refs: asArray(set?.source_refs).filter((ref) => typeof ref === 'string'),
+      ...(Array.isArray(set?.records) ? { records: safePublicValue(set.records, []) } : {})
+    }))
+  };
+}
+
 function statusLifecycle(result) {
   const explicit = asText(result.lifecycle).toLowerCase();
   if (ACTION_LIFECYCLES.has(explicit)) return explicit;
@@ -451,18 +465,34 @@ export function normalizeCavalryAssistantActionResult(resultValue, metadata = {}
         'verified' &&
       claimedPersistence
     );
-  const result = unprovenWrite
-    ? {
-        ...rawResult,
-        ok: false,
-        status: 'commit_unconfirmed',
-        errors: asArray(rawResult.errors).concat({
-          code: 'durable_commit_receipt_required',
+  const data = safePublicValue(rawResult.data, null);
+  let result = rawResult;
+  if (unprovenWrite) {
+    result = {
+      ...rawResult,
+      ok: false,
+      status: 'commit_unconfirmed',
+      errors: asArray(rawResult.errors).concat({
+        code: 'durable_commit_receipt_required',
+        message:
+          'Cavalry could not prove that this change was durably saved and verified. Review the affected record before relying on it.'
+      })
+    };
+  } else if (access === 'read' && rawResult.ok === true && rawResult.data != null && data == null) {
+    result = {
+      ...rawResult,
+      ok: false,
+      status: 'result_too_large',
+      lifecycle: 'failed',
+      errors: [
+        {
+          code: 'result_too_large',
           message:
-            'Cavalry could not prove that this change was durably saved and verified. Review the affected record before relying on it.'
-        })
-      }
-    : rawResult;
+            'This lookup exceeded the response size limit. Use a summary, a smaller page, or a narrower date range.'
+        }
+      ]
+    };
+  }
   const receipt = createCavalryAssistantActionReceipt(result, metadata);
   const confirmation = safeConfirmation(result.confirmation);
   return {
@@ -478,10 +508,10 @@ export function normalizeCavalryAssistantActionResult(resultValue, metadata = {}
       safeError(warning, 'Cavalry omitted an unsafe warning message.')
     ),
     errors: asArray(result.errors).map((error) => safeError(error)),
-    data: safePublicValue(result.data, null),
+    data,
     persistence: receipt.persistence,
     ...(Object.prototype.hasOwnProperty.call(result, 'referenceData')
-      ? { referenceData: safePublicValue(result.referenceData, null) }
+      ? { referenceData: localReferenceData(result.referenceData) }
       : {}),
     ...(confirmation ? { confirmation } : {}),
     receipt

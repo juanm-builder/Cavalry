@@ -340,6 +340,47 @@ function ActionReceipt({ receipt, confirmationActive = false }) {
   );
 }
 
+function WorkbookLookups({ receipts }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const groups = new Map();
+  if (expanded) {
+    for (const receipt of receipts) {
+      const title =
+        asText(receipt.title || receipt.toolName).replace(/_/g, ' ') || 'Workbook lookup';
+      const error =
+        receipt.lifecycle === 'failed'
+          ? cavalryAssistantActionReceiptMessage(receipt) || 'Lookup failed'
+          : '';
+      const label = error ? `${title} — ${error}` : title;
+      groups.set(label, (groups.get(label) || 0) + 1);
+    }
+  }
+  return (
+    <div className="cavalry-assistant-lookups">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <Icon name="expand_more" />
+        Workbook {receipts.length === 1 ? 'lookup' : 'lookups'} ({receipts.length})
+      </button>
+      {expanded ? (
+        <ul id={listId}>
+          {[...groups].map(([label, count]) => (
+            <li key={label}>
+              <PrivateValue>{label}</PrivateValue>
+              {count > 1 ? ` ×${count}` : ''}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function compactReferenceId(reference) {
   const sourceRef = asText(asArray(reference?.source_refs)[0]);
   const id = sourceRef.includes(':') ? sourceRef.slice(sourceRef.indexOf(':') + 1) : sourceRef;
@@ -463,7 +504,7 @@ function uniqueRecordReferences(references) {
   return [...records.entries()].map(([key, reference]) => ({ key, reference }));
 }
 
-function childRecordReferences(reference) {
+function childRecordReferences(reference, limit) {
   const bySourceRef = new Map(
     asArray(reference?.detail?.records)
       .map((record) => {
@@ -483,19 +524,65 @@ function childRecordReferences(reference) {
       })
       .filter(Boolean)
   );
-  return asArray(reference?.source_refs).map((sourceRef) => {
-    const normalized = asText(sourceRef);
-    return (
-      bySourceRef.get(normalized) || {
-        id: normalized,
-        token: normalized,
-        label: asText(reference?.label) || normalized,
-        kind: asText(reference?.kind),
-        source_refs: [normalized],
-        detail: {}
-      }
-    );
-  });
+  return asArray(reference?.source_refs)
+    .slice(0, limit)
+    .map((sourceRef) => {
+      const normalized = asText(sourceRef);
+      return (
+        bySourceRef.get(normalized) || {
+          id: normalized,
+          token: normalized,
+          label: asText(reference?.label) || normalized,
+          kind: asText(reference?.kind),
+          source_refs: [normalized],
+          detail: {}
+        }
+      );
+    });
+}
+
+const SOURCE_PAGE_SIZE = 25;
+
+function ReferenceSources({ reference, label, onOpenReference }) {
+  const [limit, setLimit] = useState(SOURCE_PAGE_SIZE);
+  const records = childRecordReferences(reference, limit);
+  const remaining = reference.source_refs.length - records.length;
+  return (
+    <PrivateValue
+      as="ul"
+      aria-label={`Sources for ${label}`}
+      className="cavalry-assistant-reference-records"
+    >
+      {records.map((record) => (
+        <li key={record.source_refs[0]}>
+          <button
+            className="cavalry-assistant-reference-record"
+            onClick={() => onOpenReference(record)}
+            type="button"
+          >
+            <Icon name={referenceKindPresentation(record.kind).icon} />
+            <span>
+              <PrivateValue as="strong">{record.label}</PrivateValue>
+              <PrivateValue as="small">
+                {referenceDetailCopy(record) || compactReferenceId(record)}
+              </PrivateValue>
+            </span>
+          </button>
+        </li>
+      ))}
+      {remaining > 0 ? (
+        <li>
+          <button
+            className="cavalry-assistant-reference-record"
+            onClick={() => setLimit(limit + SOURCE_PAGE_SIZE)}
+            type="button"
+          >
+            Show {Math.min(SOURCE_PAGE_SIZE, remaining)} more
+          </button>
+        </li>
+      ) : null}
+    </PrivateValue>
+  );
 }
 
 function ReferencedRecords({
@@ -542,8 +629,7 @@ function ReferencedRecords({
             const idHint = duplicateLabel ? compactReferenceId(reference) : '';
             const detail = referenceDetailCopy(reference);
             const accessibleDetail = [detail, idHint].filter(Boolean).join(', ');
-            const childRecords = childRecordReferences(reference);
-            const grouped = childRecords.length > 1;
+            const grouped = asArray(reference.source_refs).length > 1;
             const groupId = key;
             const groupExpanded = grouped && expandedGroupId === groupId;
             return (
@@ -569,32 +655,11 @@ function ReferencedRecords({
                   {grouped ? <Icon name={groupExpanded ? 'expand_less' : 'expand_more'} /> : null}
                 </PrivateValue>
                 {groupExpanded ? (
-                  <PrivateValue
-                    as="ul"
-                    aria-label={`Sources for ${label}`}
-                    className="cavalry-assistant-reference-records"
-                  >
-                    {childRecords.map((record, recordIndex) => {
-                      const childPresentation = referenceKindPresentation(record.kind);
-                      return (
-                        <li key={`${groupId}-${record.source_refs[0]}-${recordIndex}`}>
-                          <button
-                            className="cavalry-assistant-reference-record"
-                            onClick={() => onOpenReference(record)}
-                            type="button"
-                          >
-                            <Icon name={childPresentation.icon} />
-                            <span>
-                              <PrivateValue as="strong">{record.label}</PrivateValue>
-                              <PrivateValue as="small">
-                                {referenceDetailCopy(record) || childPresentation.label}
-                              </PrivateValue>
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </PrivateValue>
+                  <ReferenceSources
+                    reference={reference}
+                    label={label}
+                    onOpenReference={onOpenReference}
+                  />
                 ) : null}
               </li>
             );
@@ -626,8 +691,10 @@ export function Message({
     ['failed', 'rolled_back'].includes(receipt.lifecycle) ||
     (receipt.commitStatus === 'committed' &&
       (receipt.verificationStatus !== 'verified' || receipt.persistence?.durable !== true));
-  const visibleReceipts = receipts.filter(needsAttention);
-  const detailReceipts = receipts.filter((receipt) => !needsAttention(receipt));
+  const readReceipts = receipts.filter((receipt) => receipt.access === 'read');
+  const actionReceipts = receipts.filter((receipt) => receipt.access !== 'read');
+  const visibleReceipts = actionReceipts.filter(needsAttention);
+  const detailReceipts = actionReceipts.filter((receipt) => !needsAttention(receipt));
   const hasProposal =
     receipts.some((receipt) => receipt.lifecycle === 'awaiting_confirmation') ||
     (assistant && asText(message.text).includes('Review the change below before confirming.'));
@@ -713,6 +780,7 @@ export function Message({
             </div>
           </details>
         ) : null}
+        {assistant && readReceipts.length ? <WorkbookLookups receipts={readReceipts} /> : null}
         {assistant ? (
           <ReferencedRecords
             expanded={referencesExpanded}

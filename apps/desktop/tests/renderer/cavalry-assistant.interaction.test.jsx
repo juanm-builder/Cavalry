@@ -4,12 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CavalryAssistant } from '../../src/renderer/features/assistant/CavalryAssistant.jsx';
-import { serializeConversationMarkdown } from '../../src/renderer/features/assistant/CavalryAssistantPresentation.jsx';
+import {
+  Message,
+  serializeConversationMarkdown
+} from '../../src/renderer/features/assistant/CavalryAssistantPresentation.jsx';
 import { getCavalryAssistantConversationStorageKey } from '../../src/renderer/features/assistant/cavalry-assistant-conversations.js';
 import { normalizeCavalryAssistantActionResult } from '../../src/renderer/features/assistant/cavalry-assistant-action-results.js';
 import { AppShell } from '../../src/renderer/app/AppShell.jsx';
 import { createNullRendererPorts } from '../../src/renderer/platform/ports.js';
-import { makeMinimalWorkbook } from '@cavalry/finance-core/test-fixtures/core-workbook-fixtures.js';
+import {
+  makeBasicSpendingWorkbook,
+  makeMinimalWorkbook
+} from '@cavalry/finance-core/test-fixtures/core-workbook-fixtures.js';
 
 function AssistantHarness({
   advisor,
@@ -130,6 +136,114 @@ it('exports claim citations as compact source footnotes', () => {
 });
 
 describe('Cavalry assistant', () => {
+  it('opens large calculation evidence in batches and can navigate to its last transaction', async () => {
+    const user = userEvent.setup();
+    const onOpenReference = vi.fn();
+    const refs = Array.from({ length: 28 }, (_, i) => `transaction:record-${i + 1}`);
+    render(
+      <Message
+        onOpenReference={onOpenReference}
+        message={{
+          role: 'assistant',
+          text: 'Your recorded spending. [source](#cavalry-source-1)',
+          references: [
+            {
+              anchor: '#cavalry-source-1',
+              label: 'Expense history',
+              kind: 'transaction',
+              source_refs: refs
+            }
+          ]
+        }}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /Open 28 sources/ }));
+    const sources = screen.getByRole('list', { name: 'Sources for Expense history' });
+    expect(within(sources).queryByText('record-28')).toBeNull();
+    await user.click(within(sources).getByRole('button', { name: 'Show 3 more' }));
+    await user.click(within(sources).getByRole('button', { name: /record-28/ }));
+    expect(onOpenReference).toHaveBeenCalledWith(
+      expect.objectContaining({ source_refs: ['transaction:record-28'] })
+    );
+  });
+
+  it('answers a budget question after a failed optional account lookup and keeps the answer for follow-ups', async () => {
+    const user = userEvent.setup();
+    const workbook = makeBasicSpendingWorkbook();
+    const settings = { provider: 'openai', apiMode: 'responses', hasApiKey: true };
+    workbook.settings.advisor = settings;
+    const requests = [];
+    const advisor = {
+      invoke: vi.fn(async (command, payload) => {
+        if (command === 'getSettings') return { ok: true, settings };
+        if (command !== 'runAgentTurn') return { ok: true };
+        requests.push(payload);
+        if (requests.length === 1) {
+          return {
+            ok: true,
+            response: {
+              id: 'planning',
+              output: [
+                {
+                  type: 'function_call',
+                  name: 'read_budget_planning_context',
+                  call_id: 'all',
+                  arguments: '{"month":"2026-12"}'
+                },
+                {
+                  type: 'function_call',
+                  name: 'summarize_spending',
+                  call_id: 'missing',
+                  arguments: '{"groupBy":"category","account":"OTHER PEOPLES MONEY"}'
+                }
+              ]
+            }
+          };
+        }
+        if (requests.length === 2) {
+          const lookup = JSON.parse(payload.input.find((item) => item.call_id === 'all').output);
+          return {
+            ok: true,
+            response: {
+              output_text: `I’d start with ₱${lookup.data.history.monthlyAverage.expense} for December based on recorded spending.`,
+              output: []
+            }
+          };
+        }
+        return {
+          ok: true,
+          response: { output_text: 'We can adjust the categories together.', output: [] }
+        };
+      }),
+      subscribe: () => () => {}
+    };
+    const ports = createNullRendererPorts({
+      advisor,
+      clock: { today: () => '2026-12-01', now: () => '2026-12-01T10:37:00Z' }
+    });
+    render(<AppShell initialWorkbook={workbook} ports={ports} routeId="ledger" />);
+    await user.click(screen.getAllByRole('button', { name: 'Ask Cavalry' })[0]);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message Cavalry' }),
+      'Based on all my transactions, what should my December budget be?'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    const answer = 'I’d start with ₱2029 for December based on recorded spending.';
+    expect(await screen.findByText(answer)).not.toBeNull();
+    const lookups = screen.getByRole('button', { name: 'Workbook lookups (2)' });
+    expect(lookups.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/was not found/i)).toBeNull();
+    await user.click(lookups);
+    expect(screen.getByText(/OTHER PEOPLES MONEY.*was not found/i)).not.toBeNull();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message Cavalry' }),
+      'What if I cut shopping?'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(await screen.findByText('We can adjust the categories together.')).not.toBeNull();
+    expect(JSON.stringify(requests[2].input)).toContain(answer);
+  });
+
   it('edits, reveals, and clears transparent local memory inside Assistant settings', async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();

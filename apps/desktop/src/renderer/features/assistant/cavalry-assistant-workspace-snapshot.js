@@ -7,6 +7,7 @@ import {
   getAssetLiabilityTotalsAsOf
 } from '@cavalry/finance-core';
 
+import { categoryRows } from './cavalry-assistant-category-allocations.js';
 import { accountBalanceProjection } from './cavalry-assistant-tool-presenters.js';
 
 export const CAVALRY_ASSISTANT_SNAPSHOT_MAX_CHARS = 4500;
@@ -113,8 +114,15 @@ function topCategoriesSection(workbook, range, limit) {
     pageSize: 1
   });
   const groups = new Map();
+  const categoryById = new Map(asArray(workbook.categories).map((item) => [item.id, item]));
   view.allRows
-    .filter((row) => row.hasMissingReference !== true && row.contributions?.resolved !== false)
+    .filter(
+      (row) =>
+        row.flowKind === 'expense' &&
+        row.hasMissingReference !== true &&
+        row.contributions?.resolved !== false
+    )
+    .flatMap((row) => categoryRows(row, categoryById))
     .forEach((row) => {
       const label = asText(row.categoryLabel) || 'Uncategorized';
       const group = groups.get(label) || { category: label, total: 0, transactionCount: 0 };

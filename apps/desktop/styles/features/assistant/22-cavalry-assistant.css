@@ -1497,31 +1497,33 @@
   font-size: 8px;
 }
 
-.cavalry-assistant-activity-list {
-  display: grid;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.cavalry-assistant-activity {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 9px;
-  border: 1px solid var(--line-soft);
-  border-radius: 9px;
-  color: var(--text-dim);
-  background: var(--surface-sunken);
+.cavalry-assistant-lookups {
+  margin-top: 8px;
+  color: var(--text-soft);
   font-size: 11px;
 }
 
-.cavalry-assistant-activity .cavalry-glyph {
-  color: var(--good);
-  font-size: 15px;
+.cavalry-assistant-lookups > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
-.cavalry-assistant-activity.failed .cavalry-glyph {
-  color: var(--bad);
+.cavalry-assistant-lookups > button[aria-expanded='false'] .cavalry-glyph {
+  transform: rotate(-90deg);
+}
+
+.cavalry-assistant-lookups ul {
+  margin: 4px 0;
+  padding-inline-start: 20px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .cavalry-assistant-live-status {

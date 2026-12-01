@@ -137,12 +137,34 @@ export function accountBalanceProjection(account, workbook, balances) {
   };
 }
 
+// These terms matter to financial planning. Account and contact identifiers stay local.
+const ACCOUNT_FINANCIAL_TERMS = [
+  'bankAccountType',
+  'cardNetwork',
+  'investmentType',
+  'loanType',
+  'assetType',
+  'creditLimit',
+  'annualFee',
+  'costBasis',
+  'monthlyContribution',
+  'originalBalance',
+  'monthlyPayment',
+  'acquisitionCost',
+  'billingDay',
+  'dueDay',
+  'paymentDueDay',
+  'maturityDate',
+  'acquisitionDate',
+  'interestRate'
+];
+
 export function summarizeAccount(account, workbook, options = {}) {
   if (!account) return null;
   const balances =
     options.balances || getAccountBalances(workbook, { asOfDate: asText(options.asOfDate) });
   const projection = accountBalanceProjection(account, workbook, balances);
-  const usage = getAccountUsage(workbook, account.id);
+  const usage = options.usage || getAccountUsage(workbook, account.id);
   return {
     id: asText(account.id),
     name: asText(account.name),
@@ -150,6 +172,23 @@ export function summarizeAccount(account, workbook, options = {}) {
     subtype: asText(account.subtype),
     currency: projection.currency,
     configuredCurrency: projection.configuredCurrency,
+    ...(Array.isArray(account.statementChecks)
+      ? {
+          statementChecks: account.statementChecks
+            .filter(
+              (check) =>
+                typeof check?.date === 'string' &&
+                Number.isFinite(check.balance) &&
+                typeof check.currency === 'string'
+            )
+            .map(({ date, balance, currency }) => ({ date, balance, currency }))
+        }
+      : {}),
+    financialTerms: Object.fromEntries(
+      ACCOUNT_FINANCIAL_TERMS.filter((field) =>
+        ['number', 'string'].includes(typeof account.details?.[field])
+      ).map((field) => [field, account.details[field]])
+    ),
     institution: asText(account.institution),
     institutionId: asText(account.institutionId),
     note: asText(account.note),
@@ -269,6 +308,14 @@ export function transactionRow(row, workbook) {
     currency: asText(row.currency),
     categoryId: asText(row.categoryId),
     categoryName: asText(row.categoryLabel),
+    ...(row.transaction?.categorySplits?.length
+      ? {
+          categorySplits: row.transaction.categorySplits.map((split) => ({
+            categoryId: asText(split?.categoryId),
+            amount: Number(split?.amount) || 0
+          }))
+        }
+      : {}),
     accountId: asText(row.accountId),
     accountName: asText(row.accountLabel),
     counterpartyId: asText(row.transaction?.counterpartyId),

@@ -40,6 +40,7 @@ import {
   summarizeCounterparty,
   updateAccountTool
 } from '../assistant/cavalry-assistant-tool-support.js';
+import { readWorkbookRecords, WORKBOOK_RECORD_SECTIONS } from './workbook-records-tool.js';
 import { payBill } from '../assistant/cavalry-assistant-pay-bill.js';
 import { summarizeSpending } from '../assistant/cavalry-assistant-spending-tool.js';
 
@@ -200,8 +201,22 @@ export default defineCavalryAssistantCapability({
     'Use stable IDs when available. Names must resolve to exactly one active compatible entity; ask one focused question when a name is ambiguous. Completion claims must follow the returned application receipt.',
   tools: [
     coreTool(
+      'read_workbook_records',
+      'Read one additional section of the open workbook on demand: saved Notes text, Notes entries with posting status, draft proposals, change checkpoints, FX rates or recurring payment matches. Notes and proposed drafts may be unposted. Follow nextPage for more.',
+      {
+        section: assistantStringProperty('The specific workbook section to read.', {
+          enum: WORKBOOK_RECORD_SECTIONS
+        }),
+        page: assistantNumberProperty('Page number starting at 1.'),
+        limit: assistantNumberProperty('Records per page, from 1 to 50.')
+      },
+      ['section'],
+      readWorkbookRecords,
+      { access: 'read' }
+    ),
+    coreTool(
       'read_workspace_context',
-      'Read a safe, complete Cavalry workspace manifest plus a paginated transaction slice. Use subsequent pages until hasMore is false when the user asks about every transaction.',
+      'Read the core workbook manifest and a paginated ledger slice. Use aggregate tools for totals, trends and budget advice. Use subsequent pages when the user needs individual transactions.',
       {
         includeArchived: assistantBooleanProperty(
           'Include hidden categories and inactive accounts, bills, and counterparties.'
@@ -231,9 +246,23 @@ export default defineCavalryAssistantCapability({
         groupBy: assistantStringProperty('How to group the aggregation.', {
           enum: ['category', 'counterparty', 'account', 'month']
         }),
-        type: assistantStringProperty('Transaction flow filter. Defaults to expense.', {
-          enum: ['all', 'income', 'expense', 'refund', 'transfer', 'opening', 'other']
-        }),
+        type: assistantStringProperty(
+          'Flow to group. Expense nets merchant refunds and excludes savings and debt. Outflow uses the ledger’s recorded outflow measure in base currency.',
+          {
+            enum: [
+              'all',
+              'income',
+              'expense',
+              'refund',
+              'savings',
+              'debt',
+              'outflow',
+              'transfer',
+              'opening',
+              'other'
+            ]
+          }
+        ),
         account: assistantStringProperty('Optional account ID or exact name filter.'),
         accountId: assistantStringProperty('Optional account ID or exact name filter.'),
         category: assistantStringProperty('Optional category ID or exact name filter.'),
@@ -247,7 +276,7 @@ export default defineCavalryAssistantCapability({
     ),
     coreTool(
       'list_accounts',
-      'List accounts with native balance/currency, baseBalance/baseCurrency valuation, status, and usage counts.',
+      'List accounts with native balance/currency, baseBalance/baseCurrency valuation, financial terms (credit limits, billing and loan details), status, and usage counts.',
       {
         includeArchived: assistantBooleanProperty('Include archived accounts.'),
         asOfDate: assistantStringProperty('Optional balance date in YYYY-MM-DD format.')

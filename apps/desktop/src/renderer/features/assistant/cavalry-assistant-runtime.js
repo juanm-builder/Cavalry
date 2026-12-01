@@ -1,3 +1,4 @@
+import { stableStringify } from '@cavalry/action-review/domain/checkpoints/entity-fingerprint.js';
 import { buildCavalryAssistantCitations } from './cavalry-assistant-references.js';
 import { pendingConfirmationAnswer } from './cavalry-assistant-confirmations.js';
 import {
@@ -425,8 +426,7 @@ function findOriginalTool(tools, toolName) {
   );
 }
 
-function toolHostApprovalFields(tools, toolName) {
-  const definition = asObject(findOriginalTool(tools, toolName));
+function toolHostApprovalFields(definition) {
   const declared = asArray(asObject(definition.cavalry).approvalFields)
     .map(asString)
     .filter((field) => /^[a-z][a-zA-Z0-9]*$/.test(field));
@@ -444,6 +444,7 @@ function cancelledMessage() {
 
 async function executeCalls(calls, context) {
   const outputs = [];
+  let reusedReads = 0;
   for (const sourceCall of calls) {
     if (isTurnCancelled(context)) {
       return { outputs, cancelled: true, message: cancelledMessage() };
@@ -453,15 +454,28 @@ async function executeCalls(calls, context) {
       id: sourceCall.id || context.makeId('assistant_tool_call')
     };
     const parsed = parseArguments(call.rawArguments);
-    const approvalFields = parsed.ok ? toolHostApprovalFields(context.tools, call.name) : [];
+    const definition = findOriginalTool(context.tools, call.name);
+    const approvalFields = definition && parsed.ok ? toolHostApprovalFields(definition) : [];
     const safeArguments = approvalFields.reduce(
       (argumentsValue, field) => ({ ...argumentsValue, [field]: false }),
       parsed.value
     );
+    const isRead = definition?.cavalry?.access === 'read';
+    const readKey = isRead && parsed.ok ? stableStringify([call.name, safeArguments]) : '';
+    if (readKey && context.readOutputs.has(readKey)) {
+      // Every provider call id needs its own output, even when the evidence already exists.
+      outputs.push({ call, output: context.readOutputs.get(readKey) });
+      reusedReads += 1;
+      continue;
+    }
+    if (!isRead) context.readOutputs.clear();
     let rawResult;
     let executionError = parsed.error || '';
     let cancelled = false;
-    if (parsed.ok && typeof context.executeTool === 'function') {
+    if (!definition) {
+      executionError =
+        'This tool is unavailable for the current turn. Use a tool from the supplied catalog.';
+    } else if (parsed.ok && typeof context.executeTool === 'function') {
       try {
         if (isTurnCancelled(context)) {
           return { outputs, cancelled: true, message: cancelledMessage() };
@@ -475,7 +489,7 @@ async function executeCalls(calls, context) {
           signal: context.signal,
           settings: context.settings,
           today: context.today,
-          tool: findOriginalTool(context.tools, call.name)
+          tool: definition
         });
         cancelled = isTurnCancelled(context) || isCancellation(rawResult);
         if (rawResult && rawResult.ok === false) {
@@ -525,10 +539,15 @@ async function executeCalls(calls, context) {
         message
       })
     );
-    outputs.push({ call, parsedArguments: parsed.value, output: normalized.output });
+    const output = boundedToolOutput(normalized.output, context.connection);
+    const resolutionMiss = ['not_found', 'ambiguous_reference'].includes(rawResult?.status);
+    if (readKey && !cancelled && (!failed || resolutionMiss)) {
+      context.readOutputs.set(readKey, output);
+    }
+    outputs.push({ call, output });
     if (cancelled) return { outputs, cancelled: true, message };
   }
-  return { outputs, cancelled: false, message: '' };
+  return { outputs, cancelled: false, message: '', onlyReusedReads: reusedReads === calls.length };
 }
 
 function configurationError(provider) {
@@ -584,7 +603,10 @@ async function runResponsesLoop(context) {
   });
   let previousResponseId = '';
   let retriedEmptyReply = false;
-  for (let iteration = 1; iteration <= context.maxIterations; iteration += 1) {
+  let repeatedRounds = 0;
+  let iteration = 0;
+  while (iteration < context.maxIterations) {
+    iteration += 1;
     const payload = {
       requestId: context.requestId,
       _cavalryMemoryQuery: context.question,
@@ -672,19 +694,21 @@ async function runResponsesLoop(context) {
       call_id: call.id,
       output
     }));
+    repeatedRounds = executed.onlyReusedReads ? repeatedRounds + 1 : 0;
+    if (repeatedRounds >= 2) break;
   }
-  const wrapped = await runResponsesWrapUp(context, input, previousResponseId);
+  const wrapped = await runResponsesWrapUp(context, input, previousResponseId, iteration + 1);
   if (wrapped) return wrapped;
   return result({
     ok: false,
     activities: context.activities,
     toolResults: context.toolResults,
-    error: `Cavalry stopped after ${context.maxIterations} model iterations before the request completed.`,
+    error: `Cavalry stopped after ${iteration} model iterations before the request completed.`,
     cancelled: false
   });
 }
 
-async function runResponsesWrapUp(context, input, previousResponseId) {
+async function runResponsesWrapUp(context, input, previousResponseId, iteration) {
   if (!previousResponseId || !asArray(input).length) return null;
   const payload = {
     requestId: context.requestId,
@@ -693,11 +717,11 @@ async function runResponsesWrapUp(context, input, previousResponseId) {
     input,
     tools: [],
     stream: true,
-    streamSegment: context.maxIterations + 1,
+    streamSegment: iteration,
     previous_response_id: previousResponseId,
     connection: context.connection
   };
-  const invoked = await invokeModel(context, 'runAgentTurn', payload, context.maxIterations + 1);
+  const invoked = await invokeModel(context, 'runAgentTurn', payload, iteration);
   if (!invoked.ok) {
     if (invoked.cancelled) {
       return result({
@@ -710,7 +734,9 @@ async function runResponsesWrapUp(context, input, previousResponseId) {
     }
     return null;
   }
-  const text = responseOutputText(unwrapModelResponse(invoked.invocation));
+  const response = unwrapModelResponse(invoked.invocation);
+  if (responseToolCalls(response).length) return null;
+  const text = responseOutputText(response);
   if (!text) return null;
   return result({
     ok: true,
@@ -736,7 +762,10 @@ async function runChatCompletionsLoop(context) {
     context.chatTools
   );
   let retriedEmptyReply = false;
-  for (let iteration = 1; iteration <= context.maxIterations; iteration += 1) {
+  let repeatedRounds = 0;
+  let iteration = 0;
+  while (iteration < context.maxIterations) {
+    iteration += 1;
     truncateOlderToolOutputs(messages, context.connection, context.chatTools);
     const payload = {
       requestId: context.requestId,
@@ -824,7 +853,7 @@ async function runChatCompletionsLoop(context) {
         role: 'tool',
         tool_call_id: call.id,
         name: call.name,
-        content: boundedToolOutput(output, context.connection)
+        content: output
       });
     });
     if (executed.cancelled) {
@@ -838,19 +867,21 @@ async function runChatCompletionsLoop(context) {
     }
     const pendingConfirmation = pendingConfirmationAnswer(context, result);
     if (pendingConfirmation) return pendingConfirmation;
+    repeatedRounds = executed.onlyReusedReads ? repeatedRounds + 1 : 0;
+    if (repeatedRounds >= 2) break;
   }
-  const wrapped = await runChatWrapUp(context, messages);
+  const wrapped = await runChatWrapUp(context, messages, iteration + 1);
   if (wrapped) return wrapped;
   return result({
     ok: false,
     activities: context.activities,
     toolResults: context.toolResults,
-    error: `Cavalry stopped after ${context.maxIterations} model iterations before the request completed.`,
+    error: `Cavalry stopped after ${iteration} model iterations before the request completed.`,
     cancelled: false
   });
 }
 
-async function runChatWrapUp(context, messages) {
+async function runChatWrapUp(context, messages, iteration) {
   const wrapMessages = (copyPlain(messages) || []).concat({
     role: 'user',
     content: WRAP_UP_NOTE
@@ -864,10 +895,10 @@ async function runChatWrapUp(context, messages) {
     tool_choice: 'none',
     temperature: chatTemperature(context.connection),
     stream: true,
-    streamSegment: context.maxIterations + 1,
+    streamSegment: iteration,
     connection: context.connection
   };
-  const invoked = await invokeModel(context, 'chat', payload, context.maxIterations + 1);
+  const invoked = await invokeModel(context, 'chat', payload, iteration);
   if (!invoked.ok) {
     if (invoked.cancelled) {
       return result({
@@ -882,6 +913,7 @@ async function runChatWrapUp(context, messages) {
   }
   const response = unwrapModelResponse(invoked.invocation);
   const message = chatMessage(response);
+  if (chatToolCalls(message).length) return null;
   const text = chatOutputText(invoked.invocation, response, message);
   if (!text) return null;
   return result({
@@ -1071,6 +1103,7 @@ export async function runCavalryAssistantTurn(options = {}) {
     maxIterations: boundedIterations(options.maxIterations),
     question,
     requestId,
+    readOutputs: new Map(),
     responseTools,
     signal: options.signal,
     settings,

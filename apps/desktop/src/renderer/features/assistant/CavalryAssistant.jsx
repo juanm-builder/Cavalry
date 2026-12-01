@@ -114,7 +114,8 @@ function isWriteOutcomeReceipt(receiptValue) {
   return (
     asText(receipt.access) === 'write' ||
     receipt.changed === true ||
-    (commitStatus && commitStatus !== 'not_applicable')
+    commitStatus === 'committed' ||
+    (!receipt.access && commitStatus && commitStatus !== 'not_applicable')
   );
 }
 
@@ -153,7 +154,7 @@ const ROUTE_PROMPTS = Object.freeze({
   ledger: [
     'Find my largest expenses',
     'Record a new transaction',
-    'Check for duplicate transactions'
+    'What should I budget based on my spending?'
   ],
   budgets: [
     'How am I doing this month?',
@@ -280,9 +281,10 @@ export function CavalryAssistant({
   const cancelVoice = voice.cancel;
   const history = useMemo(
     () =>
-      messages.map(({ role, text, attachments: messageAttachments }) => ({
+      messages.map(({ role, text, references, attachments: messageAttachments }) => ({
         role,
         content: text,
+        references,
         images: asArray(messageAttachments)
       })),
     [messages]
@@ -547,7 +549,6 @@ export function CavalryAssistant({
         history: clearedConfirmationMessage
           ? history.concat({ role: 'assistant', content: clearedConfirmationMessage.text })
           : history,
-        maxIterations: 16,
         pendingConfirmationMessage: '',
         question,
         images: selectedAttachments,
