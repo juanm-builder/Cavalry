@@ -10,6 +10,8 @@ import {
   CAVALRY_ASSISTANT_MAX_IMAGES,
   normalizeHistory,
   normalizeImages,
+  stripActivityLogLines,
+  stripTurnContextNotes,
   uniqueContextImages
 } from './cavalry-assistant-runtime-content.js';
 
@@ -83,49 +85,6 @@ function publicToolResults(toolResults) {
       result: withoutLocalReferenceData(source.result)
     };
   });
-}
-
-function normalizedActivityLine(value) {
-  return asString(value)
-    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, '')
-    .replace(/[*`]/g, '')
-    .replace(/_/g, ' ')
-    .replace(/[.!:;]+$/, '')
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase();
-}
-
-function stripActivityLogLines(text, activities) {
-  const sourceText = asString(text);
-  if (!sourceText) return '';
-  const blocked = new Set(
-    asArray(activities)
-      .map((entry) => normalizedActivityLine(entry?.message))
-      .filter(Boolean)
-  );
-  asArray(activities).forEach((entry) => {
-    const toolName = asString(entry?.toolName);
-    if (!toolName) return;
-    blocked.add(normalizedActivityLine(`${toolName} completed`));
-    blocked.add(normalizedActivityLine(`${toolName} complete`));
-  });
-  if (!blocked.size) return sourceText;
-  const visibleLines = sourceText
-    .split('\n')
-    .filter((line) => !blocked.has(normalizedActivityLine(line)));
-  const visible = visibleLines
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return visible;
-}
-
-function stripTurnContextNotes(text) {
-  return asString(text)
-    .replace(/^\s*⟦turn-context:[^⟧]*⟧\s*$/gm, '')
-    .replace(/⟦turn-context:[^⟧]*⟧/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function boundedIterations(value) {
