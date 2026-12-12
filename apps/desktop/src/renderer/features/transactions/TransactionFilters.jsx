@@ -2,6 +2,7 @@ import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { SearchField } from '../../shared/SearchField.jsx';
 
 import { useActionBindings } from '../../shared/action-binding.jsx';
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
@@ -52,13 +53,16 @@ function RangeSlider({ label, min, max, low, high, step = 1, onLow, onHigh, form
           {format(low)} <span aria-hidden="true">–</span> {format(high)}
         </PrivateValue>
       </div>
-      <div
+      <PrivateValue
+        as="div"
         className="ledger-dual-range"
         style={{ '--range-start': `${lowPercent}%`, '--range-end': `${highPercent}%` }}
       >
         <div className="ledger-range-track" />
         <input
           aria-label={`Minimum ${label.toLowerCase()}`}
+          aria-valuetext={format(low)}
+          disabled={min === max}
           max={safeMax}
           min={min}
           onChange={onLow}
@@ -68,6 +72,8 @@ function RangeSlider({ label, min, max, low, high, step = 1, onLow, onHigh, form
         />
         <input
           aria-label={`Maximum ${label.toLowerCase()}`}
+          aria-valuetext={format(high)}
+          disabled={min === max}
           max={safeMax}
           min={min}
           onChange={onHigh}
@@ -75,7 +81,7 @@ function RangeSlider({ label, min, max, low, high, step = 1, onLow, onHigh, form
           type="range"
           value={high}
         />
-      </div>
+      </PrivateValue>
     </div>
   );
 }
@@ -220,39 +226,27 @@ function FilterFields({ filters, options }) {
   );
 }
 
-export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount }) {
+export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount, triggerRef }) {
   const actions = useActionBindings();
   const data = asObject(filters);
   return (
     <div className="transaction-filter-toolbar">
-      <div className="transaction-search-control" role="search">
-        <Icon name="search" />
-        <label className="sr-only" htmlFor="ledger-filter-search">
-          Search transactions
-        </label>
-        <input
-          autoComplete="off"
-          id="ledger-filter-search"
-          name="search"
-          placeholder="Search descriptions, categories, accounts"
-          type="search"
-          value={data.search || ''}
-          {...actions.change('set-ledger-filter-search')}
-        />
-        {data.search ? (
-          <button
-            aria-label="Clear transaction search"
-            className="transaction-search-clear"
-            type="button"
-            {...actions.action('set-ledger-filter-search', { value: '' })}
-          >
-            <Icon name="close" />
-          </button>
-        ) : null}
-      </div>
+      <SearchField
+        className="transaction-search-control"
+        label="Search transactions"
+        clearLabel="Clear transaction search"
+        id="ledger-filter-search"
+        name="search"
+        placeholder="Search descriptions, categories, accounts"
+        value={data.search || ''}
+        onClear={actions.action('set-ledger-filter-search', { value: '' }).onClick}
+        {...actions.change('set-ledger-filter-search')}
+      />
       <button
+        aria-controls={filterOpen ? 'ledger-filter-panel' : undefined}
         aria-expanded={filterOpen}
         className="btn transaction-filter-button"
+        ref={triggerRef}
         type="button"
         {...actions.action('toggle-ledger-filter')}
       >
@@ -276,7 +270,11 @@ export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount }) 
       </PrivateValue>
       <button
         className="btn transaction-reset-button"
-        disabled={!activeFilterCount}
+        disabled={
+          !activeFilterCount &&
+          (data.sortKey || 'date') === 'date' &&
+          (data.sortDirection || 'desc') === 'desc'
+        }
         type="button"
         {...actions.action('reset-ledger-filter')}
       >
@@ -286,26 +284,52 @@ export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount }) 
   );
 }
 
-export function FilterSidePanel({ filters, options, activeFilterCount }) {
+// These panes are non-modal. Move into a newly opened pane (which can stack
+// below the table), but allow Tab to leave it without closing it.
+export function useLedgerPanel(triggerRef, closeAction) {
   const actions = useActionBindings();
+  const panelRef = React.useRef(null);
+  React.useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
+  function close(event, action = closeAction) {
+    triggerRef?.current?.focus();
+    actions.action(action).onClick?.(event);
+  }
+  return {
+    close,
+    panelProps: {
+      ref: panelRef,
+      tabIndex: -1,
+      onKeyDown(event) {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close(event);
+      }
+    }
+  };
+}
+
+export function FilterSidePanel({ filters, options, activeFilterCount, triggerRef }) {
+  const { close, panelProps } = useLedgerPanel(triggerRef, 'toggle-ledger-filter');
   return (
     <aside
+      {...panelProps}
       aria-label="Transaction filters"
       className="transaction-side-panel transaction-filter-panel"
+      id="ledger-filter-panel"
     >
       <div className="transaction-side-panel-header">
         <div>
           <h2>Filters</h2>
-          <PrivateValue as="small">
-            {activeFilterCount ? `${activeFilterCount} active filters` : 'Refine your view'}
+          <PrivateValue as="small" role="status">
+            {activeFilterCount
+              ? `${activeFilterCount} active filter${activeFilterCount === 1 ? '' : 's'}`
+              : 'Refine your view'}
           </PrivateValue>
         </div>
-        <button
-          aria-label="Close filters"
-          className="btn btn-icon"
-          type="button"
-          {...actions.action('toggle-ledger-filter')}
-        >
+        <button aria-label="Close filters" className="btn btn-icon" type="button" onClick={close}>
           <Icon name="close" />
         </button>
       </div>
@@ -313,17 +337,43 @@ export function FilterSidePanel({ filters, options, activeFilterCount }) {
         <FilterFields filters={filters} options={options} />
       </div>
       <div className="transaction-side-panel-actions">
-        <button className="btn btn-ghost" type="button" {...actions.action('reset-ledger-filter')}>
+        <button
+          className="btn btn-ghost"
+          type="button"
+          onClick={(event) => close(event, 'reset-ledger-filter')}
+        >
           Clear all
         </button>
-        <button
-          className="btn btn-primary"
-          type="button"
-          {...actions.action('toggle-ledger-filter')}
-        >
+        <button className="btn btn-primary" type="button" onClick={close}>
           Apply Filters
         </button>
       </div>
     </aside>
+  );
+}
+
+export function TypeTabs({ activeType }) {
+  const actions = useActionBindings();
+  const types = [
+    ['all', 'All Transactions'],
+    ['income', 'Income'],
+    ['expense', 'Expenses'],
+    ['transfer', 'Transfers']
+  ];
+  return (
+    <div className="pill-tabs" role="group" aria-label="Transaction type">
+      {types.map(([type, label]) => (
+        <PrivateValue
+          as="button"
+          key={type}
+          aria-pressed={activeType === type}
+          className={activeType === type ? 'active' : ''}
+          type="button"
+          {...actions.action('set-ledger-type', { ledgerType: type })}
+        >
+          {label}
+        </PrivateValue>
+      ))}
+    </div>
   );
 }

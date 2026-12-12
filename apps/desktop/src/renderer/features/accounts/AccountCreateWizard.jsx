@@ -674,6 +674,7 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
   if (step === 'type') {
     return (
       <ModalFrame
+        key={step}
         className="account-type-picker-modal"
         error={error}
         onCancel={onCancel}
@@ -710,6 +711,7 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
 
   return (
     <ModalFrame
+      key={step}
       className={`account-flow-modal account-flow-${selectedType.id}`}
       error={error}
       onBack={() => setStep('type')}

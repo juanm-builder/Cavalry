@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { BudgetTransactionsModal } from '../../src/renderer/features/budgets/BudgetTransactionsModal.jsx';
 import { ActionBindingProvider } from '../../src/renderer/shared/action-binding.jsx';
@@ -75,6 +76,28 @@ function mount() {
   return { onAction, onClose };
 }
 describe('budget detail redesign', () => {
+  it('moves between tabs with arrow keys and keeps review-only search results visible', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    await user.keyboard('{ArrowRight}');
+    const transactions = screen.getByRole('tab', { name: 'Transactions' });
+    expect(document.activeElement).toBe(transactions);
+    expect(screen.getByRole('tabpanel', { name: 'Transactions' }).id).toBe(
+      transactions.getAttribute('aria-controls')
+    );
+    const search = screen.getByRole('textbox', { name: 'Search transactions' });
+    await user.type(search, 'foreign');
+    expect(screen.getByText('Foreign charge')).toBeTruthy();
+    expect(screen.queryByText('No matching transactions.')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('1 transaction · 1 excluded');
+    await user.type(search, 'zz');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    expect(screen.getByText('Total ₱1,200.00')).toBeTruthy();
+  });
+
   it('keeps edit and removal available on both tabs and dispatches existing actions', () => {
     const { onAction, onClose } = mount();
     expect(screen.getByText('Recurring commitments')).toBeTruthy();

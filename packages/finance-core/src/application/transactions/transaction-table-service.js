@@ -292,10 +292,9 @@ function normalizeDateRange(filters = {}) {
 }
 
 function rowInDateRange(row, range) {
+  if (!range.start && !range.end) return true;
   const date = normalizeDateKey(row && row.date);
-  if (range.start && date && date < range.start) return false;
-  if (range.end && date && date > range.end) return false;
-  return true;
+  return !!date && (!range.start || date >= range.start) && (!range.end || date <= range.end);
 }
 
 export function filterTransactionRows(rows, filters = {}) {

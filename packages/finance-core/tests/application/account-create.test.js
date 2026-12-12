@@ -285,6 +285,13 @@ describe('account creation workflow', () => {
     expect(() => createAccount(workbook, { name: 'No Date', group: 'asset' }, services())).toThrow(
       'Account date is required.'
     );
+    expect(() =>
+      createAccount(
+        workbook,
+        { name: 'Bad date', openedDate: '2026-02-29', openingBalance: 50 },
+        services()
+      )
+    ).toThrow('valid account date');
     workbook.settings.usdToBaseRate = 0;
     expect(() =>
       createAccount(

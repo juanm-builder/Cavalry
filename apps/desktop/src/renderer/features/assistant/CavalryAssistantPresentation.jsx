@@ -37,31 +37,54 @@ export function AssistantHeaderMenu({
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  const menuId = useId();
+
+  function handleMenuKey(event) {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!open) {
+      setOpen(true);
+      return;
+    }
+    const items = Array.from(menuRef.current.querySelectorAll('[role="menuitem"]:enabled'));
+    const index = items.indexOf(event.target);
+    const last = items.length - 1;
+    const next = {
+      ArrowDown: index === last ? 0 : index + 1,
+      ArrowUp: index <= 0 ? last : index - 1,
+      Home: 0,
+      End: last
+    };
+    items[next[event.key]]?.focus();
+  }
 
   useEffect(() => {
     if (!open) return undefined;
     const handlePointerDown = (event) => {
       if (!menuRef.current?.contains(event.target)) setOpen(false);
     };
-    // Capture phase so Escape dismisses the menu before the panel-level handler
-    // sees it and closes the whole assistant.
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
+    menuRef.current.querySelector('[role="menuitem"]:enabled')?.focus();
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('focusin', handlePointerDown);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('focusin', handlePointerDown);
     };
   }, [open]);
 
   return (
-    <div className="cavalry-assistant-header-menu" ref={menuRef}>
+    <div className="cavalry-assistant-header-menu" ref={menuRef} onKeyDown={handleMenuKey}>
       <button
+        ref={triggerRef}
+        aria-controls={open ? menuId : undefined}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More options"
@@ -73,13 +96,19 @@ export function AssistantHeaderMenu({
         <Icon name="more_vert" />
       </button>
       {open ? (
-        <div className="cavalry-assistant-header-menu-list" role="menu">
+        <div
+          className="cavalry-assistant-header-menu-list"
+          role="menu"
+          id={menuId}
+          aria-label="More options"
+        >
           <button
             aria-pressed={historyOpen}
             className={`cavalry-assistant-header-menu-item${historyOpen ? ' active' : ''}`}
             disabled={pending}
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onToggleHistory();
             }}
             role="menuitem"
@@ -93,6 +122,7 @@ export function AssistantHeaderMenu({
             disabled={!canExport}
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onExportChat?.();
             }}
             role="menuitem"
@@ -105,6 +135,7 @@ export function AssistantHeaderMenu({
             className="cavalry-assistant-header-menu-item"
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onOpenSettings?.();
             }}
             role="menuitem"

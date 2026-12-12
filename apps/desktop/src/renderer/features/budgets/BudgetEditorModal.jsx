@@ -1,6 +1,7 @@
-import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useEffect, useRef, useState } from 'react';
 import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import React, { useEffect, useState } from 'react';
 
 import { useActionBindings } from '../../shared/action-binding.jsx';
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
@@ -33,7 +34,6 @@ function BudgetEditorForm({ editor, categories }) {
   const actions = useActionBindings();
   const closeEditor = actions.action('close-budget-editor');
   const closeEditorOnClick = closeEditor.onClick;
-  const dialogRef = useRef(null);
 
   useEffect(() => {
     const closeOnEscape = (event) => {
@@ -42,10 +42,6 @@ function BudgetEditorForm({ editor, categories }) {
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [closeEditorOnClick]);
-
-  useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, []);
 
   const initialCategoryId = String(
     (editor && editor.categoryId) ||
@@ -96,7 +92,7 @@ function BudgetEditorForm({ editor, categories }) {
         aria-label="Budget editor"
         aria-modal="true"
         className="modal panel budget-editor-drawer"
-        ref={dialogRef}
+        ref={manageDialogFocus}
         role="dialog"
         tabIndex={-1}
       >
@@ -143,6 +139,7 @@ function BudgetEditorForm({ editor, categories }) {
                   }
                 }}
               />
+              {!categoryId ? <small>Choose or create a category to add a plan.</small> : null}
             </label>
 
             <label className="field budget-editor-amount-field">
@@ -150,10 +147,17 @@ function BudgetEditorForm({ editor, categories }) {
               <FinancialValueInput
                 allowNegative={false}
                 aria-label="Planned amount"
+                data-initial-focus={categoryId ? true : undefined}
+                aria-describedby={
+                  categoryId && !(numericPlanned > 0) ? 'budget-amount-help' : undefined
+                }
                 min="0.01"
                 onChange={(event) => setPlanned(event.target.value)}
                 value={planned}
               />
+              {categoryId && !(numericPlanned > 0) ? (
+                <small id="budget-amount-help">Enter an amount greater than zero.</small>
+              ) : null}
             </label>
 
             <label className="field budget-editor-notes-field">
@@ -163,7 +167,7 @@ function BudgetEditorForm({ editor, categories }) {
               <textarea
                 aria-label="Budget notes"
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="For example: keep dining lower while saving for Taiwan"
+                placeholder="What is this amount for?"
                 rows="3"
                 value={note}
               />

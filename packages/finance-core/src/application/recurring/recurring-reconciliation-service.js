@@ -4,6 +4,7 @@ import {
   getLedgerTransactionFlowKind
 } from '../../domain/ledger/transactions.js';
 import { getRecurringOccurrenceDatesForMonth } from './recurring-analysis-service.js';
+import { getRecurringItemForMonth } from './recurring-schedule.js';
 
 export const RECURRING_RECONCILIATION_DEFAULTS = Object.freeze({
   beforeDays: 14,
@@ -165,25 +166,28 @@ function flattenTextValues(value) {
   return normalized ? [normalized] : [];
 }
 
+function indexTransactions(workbook, transactions) {
+  const byId = new Map();
+  const add = (transaction) => byId.set(asString(transaction?.id), transaction);
+  asArray(workbook?.transactions).forEach(add);
+  if (transactions !== workbook?.transactions) asArray(transactions).forEach(add);
+  return byId;
+}
+
 function getLearnedOccurrenceText(workbook, occurrence, options) {
   const recurringItemId = asString(occurrence && occurrence.recurringItemId);
   if (!recurringItemId) return [];
-  const transactionById = new Map(
-    asArray(workbook && workbook.transactions).map((transaction) => [
-      asString(transaction && transaction.id),
-      transaction
-    ])
+  const history = getRecords(workbook, options).filter(
+    (record) =>
+      asString(record && record.recurringItemId) === recurringItemId &&
+      asString(record && record.decision).toLowerCase() === 'matched'
   );
-  return getRecords(workbook, options)
-    .filter(
-      (record) =>
-        asString(record && record.recurringItemId) === recurringItemId &&
-        asString(record && record.decision).toLowerCase() === 'matched'
-    )
-    .flatMap((record) => {
-      const transaction = transactionById.get(asString(record && record.transactionId));
-      return transaction ? getTransactionText(workbook, transaction) : [];
-    });
+  if (!history.length) return [];
+  const transactionById = options.workbookTransactionsById ?? indexTransactions(workbook);
+  return history.flatMap((record) => {
+    const transaction = transactionById.get(asString(record && record.transactionId));
+    return transaction ? getTransactionText(workbook, transaction) : [];
+  });
 }
 
 function getOccurrenceText(workbook, occurrence, options) {
@@ -690,15 +694,12 @@ function compareCandidates(left, right) {
 
 function storedSettlement(workbook, occurrence, transactions, options) {
   const records = latestOccurrenceRecords(workbook, occurrence, options);
-  const transactionById = new Map(
-    [...asArray(workbook && workbook.transactions), ...asArray(transactions)].map((transaction) => [
-      asString(transaction && transaction.id),
-      transaction
-    ])
-  );
   const matchedRecords = records.filter(
     (record) => asString(record && record.decision).toLowerCase() === 'matched'
   );
+  const transactionById = matchedRecords.length
+    ? (options.settlementTransactionsById ?? indexTransactions(workbook, transactions))
+    : null;
   const evaluatedAllocations = matchedRecords.map((record) => {
     const transaction = transactionById.get(asString(record.transactionId)) || null;
     const method = RECURRING_RECONCILIATION_METHODS.includes(asString(record.method).toLowerCase())
@@ -1057,6 +1058,14 @@ export function reconcileRecurringOccurrences(
   options = {}
 ) {
   const resolved = resolveOptions(options);
+  if (asArray(occurrences).length && getRecords(workbook, resolved).length) {
+    // Learn merchants from the ledger, but allow supplied transactions to supersede it for settlement.
+    resolved.workbookTransactionsById = indexTransactions(workbook);
+    resolved.settlementTransactionsById =
+      transactions === workbook?.transactions
+        ? resolved.workbookTransactionsById
+        : indexTransactions(workbook, transactions);
+  }
   const rows = asArray(occurrences).map((occurrence, index) => ({
     occurrence,
     index,
@@ -1303,14 +1312,12 @@ function upsertDecision(workbook, input, decision, services) {
 }
 
 export function confirmRecurringReconciliationCommand(workbook, input, services = {}) {
-  const recurringItem = findById(
-    workbook && workbook.recurringItems,
-    input && input.recurringItemId
-  );
+  const sourceItem = findById(workbook && workbook.recurringItems, input && input.recurringItemId);
   const transaction = findById(workbook && workbook.transactions, input && input.transactionId);
-  if (recurringItem && transaction) {
+  if (sourceItem && transaction) {
     const method = asString(input && input.method).toLowerCase();
     const occurrenceDate = normalizeDateKey(input && input.occurrenceDate);
+    const recurringItem = getRecurringItemForMonth(sourceItem, occurrenceDate.slice(0, 7));
     const candidateTransaction =
       method === 'explicit'
         ? {

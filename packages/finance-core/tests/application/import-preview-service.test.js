@@ -81,4 +81,73 @@ describe('import preview service', () => {
       'income_received'
     ]);
   });
+
+  it('checks leap years and calendar dates in both accepted date formats', () => {
+    const preview = buildImportPreview(
+      makeMinimalWorkbook(),
+      [
+        'date,description,amount,account,category',
+        '2026-02-29,Coffee,-100,Cash,Food',
+        '4/31/2026,Lunch,-200,Cash,Food',
+        '2/29/2024,Dinner,-300,Cash,Food'
+      ].join('\n')
+    );
+
+    expect(preview.summary.readyRows).toBe(1);
+    expect(preview.rows[0].issues[0].code).toBe('date_invalid');
+    expect(preview.rows[1].issues[0].code).toBe('date_invalid');
+    expect(preview.rows[2].transaction.date).toBe('2024-02-29');
+  });
+
+  it('holds conflicting amounts and categories for review instead of reversing their direction', () => {
+    const preview = buildImportPreview(
+      makeIncomeAndExpenseWorkbook(),
+      [
+        'date,description,debit,credit,amount,account,category',
+        '2026-06-02,Coffee,,100,,Cash,Food',
+        '2026-06-02,Payday,100,,,Bank,Salary',
+        '2026-06-02,Payday,,,-100,Bank,Salary',
+        '2026-06-02,Payday,-1,100,,Bank,Salary'
+      ].join('\n')
+    );
+
+    expect(preview.summary.readyRows).toBe(0);
+    expect(preview.rows.map((row) => row.issues[0].code)).toEqual([
+      'amount_direction_mismatch',
+      'amount_direction_mismatch',
+      'amount_direction_mismatch',
+      'invalid_debit'
+    ]);
+  });
+
+  it('flags repeats in the file while preserving distinct references, currencies and source IDs', () => {
+    const preview = buildImportPreview(
+      makeMinimalWorkbook(),
+      [
+        'date,description,amount,account,category,currency,transaction_id,reference',
+        '2026-06-02,Coffee,-10,Cash,Food,PHP,,',
+        '2026-06-02,coffee,-10,Cash,Food,PHP,,',
+        '2026-06-02,Coffee,-10,Cash,Food,USD,,',
+        '2026-06-02,Coffee,-10,Cash,Food,PHP,,receipt',
+        '2026-06-02,Coffee,-10,Cash,Food,PHP,t1,',
+        '2026-06-02,Coffee,-10,Cash,Food,PHP,t2,',
+        '2026-06-02,Coffee,-10,Cash,Food,PHP,t2,'
+      ].join('\n')
+    );
+
+    expect(preview.summary).toMatchObject({ readyRows: 5, duplicateWarnings: 2 });
+    expect(preview.rows[1].issues[0]).toMatchObject({ code: 'duplicate_candidate', lineNumber: 2 });
+    expect(preview.rows[6].issues[0]).toMatchObject({ code: 'duplicate_candidate', lineNumber: 7 });
+  });
+
+  it('rejects a category pointing to a missing ledger account', () => {
+    const workbook = makeMinimalWorkbook();
+    workbook.categories[0].linkedAccountId = 'deleted';
+    const preview = buildImportPreview(
+      workbook,
+      'date,amount,account,category\n2026-06-02,-10,Cash,Food'
+    );
+    expect(preview.summary.readyRows).toBe(0);
+    expect(preview.rows[0].issues[0].code).toBe('category_missing_linked_account');
+  });
 });

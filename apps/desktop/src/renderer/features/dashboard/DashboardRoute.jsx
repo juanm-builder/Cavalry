@@ -6,6 +6,7 @@ import { DashboardCustomizer } from './DashboardCustomizer.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { formatCurrencyAmount } from '../../shared/currency-format.js';
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 
 function Icon({ name, className = '' }) {
@@ -159,7 +160,7 @@ function CommandModule({ model }) {
   const outflowValue = Number(outflows.value) || 0;
   const netFlowValue = Number(netFlow.value) || 0;
   const netFlowDirection = netFlowValue > 0 ? 'positive' : netFlowValue < 0 ? 'negative' : 'zero';
-  const flowScale = Math.max(inflowValue, outflowValue, 1);
+  const flowScale = Math.abs(inflowValue) + Math.abs(outflowValue);
   const rangePayload = getRangePayload(model.range);
   return (
     <section className="dashboard-command" data-dashboard-module="command">
@@ -228,14 +229,18 @@ function CommandModule({ model }) {
           </button>
         </div>
         <div className="dashboard-flow-balance" aria-hidden="true">
-          <span
-            className="good"
-            style={{ width: `${Math.max(4, (inflowValue / flowScale) * 100)}%` }}
-          />
-          <span
-            className="bad"
-            style={{ width: `${Math.max(4, (outflowValue / flowScale) * 100)}%` }}
-          />
+          {inflowValue !== 0 && (
+            <span
+              className="good"
+              style={{ width: `${(Math.abs(inflowValue) / flowScale) * 100}%` }}
+            />
+          )}
+          {outflowValue !== 0 && (
+            <span
+              className="bad"
+              style={{ width: `${(Math.abs(outflowValue) / flowScale) * 100}%` }}
+            />
+          )}
         </div>
       </article>
     </section>
@@ -380,6 +385,7 @@ function TransactionSummaryModal({ group, model, onClose }) {
         className="modal-card dashboard-transaction-summary-modal"
         role="dialog"
         aria-modal="true"
+        ref={manageDialogFocus}
         aria-label={`${group.label} transaction summary`}
       >
         <div className="panel-header">
@@ -394,7 +400,7 @@ function TransactionSummaryModal({ group, model, onClose }) {
             </PrivateValue>
           </div>
           <button className="btn btn-icon" type="button" onClick={onClose} aria-label="Close">
-            ×
+            <Icon name="close" />
           </button>
         </div>
         {transactions.length ? (
@@ -483,7 +489,7 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
           <svg
             className="mini-donut-svg"
             viewBox={`0 0 ${donutSize} ${donutSize}`}
-            role="img"
+            role="group"
             aria-label="Spending by category chart"
           >
             <circle
@@ -492,8 +498,7 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
               cy={donutCenter}
               r={donutRadius}
             />
-            {chartRows.map((item) => {
-              const index = chartRows.indexOf(item);
+            {chartRows.map((item, index) => {
               const dash = Math.max(0, donutCircumference * (item.percent / 100));
               const gap = Math.max(0, donutCircumference - dash);
               const dashOffset = -donutCircumference * (item.startPercent / 100);
@@ -517,7 +522,9 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                   transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
                   strokeDasharray={`${dash.toFixed(2)} ${gap.toFixed(2)}`}
                   strokeDashoffset={dashOffset.toFixed(2)}
-                  tabIndex={0}
+                  aria-hidden={category.id ? true : undefined}
+                  role={category.id ? undefined : 'button'}
+                  tabIndex={category.id ? undefined : 0}
                   aria-label={`${name}, ${formatMoney(item.amount, currency)}, ${item.percentLabel}`}
                   onMouseEnter={() => {
                     setActiveIndex(index);
@@ -637,7 +644,8 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
           })
         ) : (
           <div className="empty-state compact-empty">
-            <strong>No data yet.</strong>
+            <strong>No spending in this period.</strong>
+            <p>Posted expenses will appear here by category.</p>
           </div>
         )}
       </div>
@@ -702,6 +710,10 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
   );
   const showInflow = flowFilter !== 'outflow';
   const showOutflow = flowFilter !== 'inflow';
+  const hasMovement = chartRows.some(
+    ({ totals }) =>
+      (showInflow && Number(totals?.income)) || (showOutflow && Number(totals?.outflow))
+  );
   const minimumColumnWidth = averagePeriod === 'monthly' ? 8 : averagePeriod === 'yearly' ? 28 : 36;
 
   return (
@@ -712,7 +724,7 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
             <h2>Cash-flow timeline</h2>
           </div>
         </div>
-        <div className="timeline-controls" aria-label="Money timeline filters">
+        <div className="timeline-controls" role="group" aria-label="Money timeline filters">
           <div className="timeline-control-group">
             <span>Show</span>
             <TimelineFilter
@@ -758,11 +770,14 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
             </PrivateValue>
           </div>
         </div>
-        {chartRows.length ? (
+        {hasMovement ? (
           <div className="timeline-chart-wrap">
             <FlowValueAxis maxAmount={flowScale} currency={model.currency} />
             <div className="timeline-chart">
-              <TransactionHoverPreview group={hoveredGroup} currency={model.currency} />
+              <TransactionHoverPreview
+                group={selectedGroup ? null : hoveredGroup}
+                currency={model.currency}
+              />
               <svg
                 className="timeline-trend-line"
                 viewBox="0 0 100 100"
@@ -799,6 +814,8 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                           as="button"
                           className={`combo-bar timeline-bar good${showInflow ? '' : ' is-filtered'}${income ? '' : ' is-empty'}`}
                           type="button"
+                          disabled={!showInflow || !income}
+                          aria-haspopup="dialog"
                           title={`${label} inflows`}
                           aria-label={`${label} inflows, ${formatMoney(income, model.currency)}`}
                           style={{ height: `${incomeHeight}%` }}
@@ -812,6 +829,8 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                           as="button"
                           className={`combo-bar timeline-bar bad${showOutflow ? '' : ' is-filtered'}${outflow ? '' : ' is-empty'}`}
                           type="button"
+                          disabled={!showOutflow || !outflow}
+                          aria-haspopup="dialog"
                           title={`${label} outflows`}
                           aria-label={`${label} outflows, ${formatMoney(outflow, model.currency)}`}
                           style={{ height: `${expenseHeight}%` }}
@@ -825,6 +844,8 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                       <PrivateValue
                         as="button"
                         className="combo-label"
+                        aria-label={`${label} activity`}
+                        aria-haspopup="dialog"
                         type="button"
                         onClick={() => setSelectedGroup(allGroup)}
                         onMouseEnter={() => setHoveredGroup(allGroup)}
@@ -842,7 +863,14 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
           </div>
         ) : (
           <div className="empty-state compact-empty">
-            <PrivateValue as="strong">No {averagePeriod} flow yet.</PrivateValue>
+            <PrivateValue as="strong">
+              No {flowFilter === 'both' ? 'cash flow' : `${flowFilter}s`} in this period.
+            </PrivateValue>
+            <p>
+              {flowFilter === 'both'
+                ? 'Record a transaction or choose a different period to see the timeline.'
+                : 'Select All flows to see both inflows and outflows.'}
+            </p>
           </div>
         )}
       </article>

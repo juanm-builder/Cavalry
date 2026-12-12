@@ -1,3 +1,4 @@
+import { SETTINGS_SECTIONS, SettingsSectionNav, SettingsTabPanel } from './SettingsNavigation.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
@@ -99,105 +100,6 @@ function EmptyState({ detail, icon = 'inbox', title }) {
   );
 }
 
-const SETTINGS_SECTIONS = [
-  {
-    id: 'settings-general',
-    label: 'Workbook',
-    icon: 'tune'
-  },
-  {
-    id: 'settings-appearance',
-    label: 'Appearance',
-    icon: 'palette'
-  },
-  {
-    id: 'settings-advisor',
-    label: 'Assistant',
-    icon: 'auto_awesome'
-  },
-  {
-    id: 'settings-account',
-    label: 'Account & sync',
-    icon: 'cloud'
-  },
-  {
-    id: 'settings-files',
-    label: 'Files & Data',
-    icon: 'folder_open'
-  }
-];
-
-function SettingsSectionNav({ activeSection, onSelect }) {
-  const moveSelection = (event, currentIndex) => {
-    const keys = ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-
-    let nextIndex = currentIndex;
-    if (event.key === 'Home') nextIndex = 0;
-    if (event.key === 'End') nextIndex = SETTINGS_SECTIONS.length - 1;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % SETTINGS_SECTIONS.length;
-    }
-    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length;
-    }
-
-    onSelect(SETTINGS_SECTIONS[nextIndex].id);
-    const tabs = event.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
-    tabs?.[nextIndex]?.focus();
-  };
-
-  return (
-    <nav aria-label="Settings sections" className="settings-section-nav">
-      <div aria-orientation="vertical" role="tablist">
-        {SETTINGS_SECTIONS.map((section, index) => {
-          const selected = activeSection === section.id;
-          return (
-            <PrivateValue
-              as="button"
-              aria-controls={section.id}
-              aria-label={section.label}
-              aria-selected={selected}
-              className={selected ? 'active' : ''}
-              id={'settings-tab-' + section.id}
-              key={section.id}
-              onClick={() => onSelect(section.id)}
-              onKeyDown={(event) => moveSelection(event, index)}
-              role="tab"
-              tabIndex={selected ? 0 : -1}
-              type="button"
-            >
-              <span className="settings-section-nav-icon">
-                <Icon name={section.icon} />
-              </span>
-              <span className="settings-section-nav-copy">
-                <PrivateValue as="strong">{section.label}</PrivateValue>
-              </span>
-            </PrivateValue>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
-function SettingsTabPanel({ activeSection, children, id }) {
-  return (
-    <PrivateValue
-      as="div"
-      aria-labelledby={'settings-tab-' + id}
-      className="settings-tab-panel"
-      hidden={activeSection !== id}
-      id={id}
-      role="tabpanel"
-      tabIndex="0"
-    >
-      {children}
-    </PrivateValue>
-  );
-}
-
 function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
   const actions = useActionBindings();
   const details = workbook.details || [];
@@ -222,8 +124,10 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
               defaultValue={workbook.name || ''}
               id="settings-workbook-name"
               key={workbook.name || 'unnamed-workbook'}
+              maxLength={120}
               name="name"
               placeholder="e.g. The Plan"
+              required
               type="text"
             />
           </div>
@@ -261,7 +165,9 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
         <div className="settings-setting-row settings-rate-row">
           <div className="settings-setting-copy">
             <PrivateValue as="strong">USD to {workbook.currency || 'PHP'}</PrivateValue>
-            <small>Enter how much one US dollar is worth in your base currency.</small>
+            <small id="settings-rate-description">
+              Enter how much one US dollar is worth in your base currency.
+            </small>
           </div>
           <form
             aria-label="Exchange rate"
@@ -274,12 +180,14 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
             </PrivateValue>
             <div className="settings-input-suffix">
               <input
+                aria-describedby="settings-rate-description"
                 defaultValue={workbook.usdRate || ''}
                 id="settings-usd-rate"
                 inputMode="decimal"
                 min="0"
                 name="usdRate"
                 placeholder="56.20"
+                required
                 step="0.01"
                 type="number"
               />
@@ -299,6 +207,7 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
         trailing={<StatusPill tone="neutral">{String(counterparties.length)}</StatusPill>}
       >
         <form
+          aria-labelledby="settings-counterparties-heading"
           className="settings-counterparty-form"
           id="counterparty-form"
           onSubmit={(event) => submitAction(event, onAction, 'add-counterparty')}
@@ -309,6 +218,7 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
               id="settings-counterparty-name"
               name="name"
               placeholder="e.g. Globe Telecom"
+              required
               type="text"
             />
           </div>
@@ -342,18 +252,27 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
 
         {counterparties.length ? (
           <ul className="settings-counterparty-list">
-            {counterparties.map((counterparty) => (
+            {counterparties.map((counterparty, index) => (
               <li className="settings-counterparty-item" key={counterparty.id}>
                 <span className="settings-counterparty-avatar">
                   <Icon name="person" />
                 </span>
                 <div className="settings-counterparty-copy">
-                  <PrivateValue as="strong">{counterparty.name}</PrivateValue>
-                  <PrivateValue as="small">{counterparty.note || 'No note'}</PrivateValue>
+                  <PrivateValue
+                    as="strong"
+                    id={`settings-person-${index}`}
+                    title={counterparty.name}
+                  >
+                    {counterparty.name}
+                  </PrivateValue>
+                  <PrivateValue as="small" title={counterparty.note}>
+                    {counterparty.note || 'No note'}
+                  </PrivateValue>
                 </div>
                 <StatusPill tone="neutral">{counterparty.kindLabel}</StatusPill>
                 <PrivateValue
                   as="button"
+                  aria-describedby={`settings-person-${index}`}
                   aria-label="Archive counterparty"
                   className="btn settings-row-action"
                   title={'Archive ' + counterparty.name}
@@ -492,7 +411,7 @@ function AppearancePanel({ feedback }) {
           <div className="settings-setting-row">
             <div className="settings-setting-copy">
               <strong>Layout density</strong>
-              <small>Comfortable adds breathing room; Compact fits more on screen.</small>
+              <small>Choose more space between rows or fit more on screen.</small>
             </div>
             <div className="segmented-control" role="group" aria-label="Layout density">
               {densities.map((density) => (

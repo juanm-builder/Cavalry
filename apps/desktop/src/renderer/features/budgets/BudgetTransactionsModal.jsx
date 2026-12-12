@@ -1,11 +1,13 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { renderInBody } from '../../shared/render-in-body.js';
 
 import { useActionBindings } from '../../shared/action-binding.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import {
   BudgetCategoryAvatar,
+  BudgetTabs,
   formatMoney,
   getPlanTypeCopy,
   getRowStatusDetail,
@@ -19,10 +21,10 @@ function Icon({ name, className = '' }) {
 export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, sheetId }) {
   const actions = useActionBindings();
   const [activeTab, setActiveTab] = useState('overview');
+  const searchRef = useRef(null);
   const [search, setSearch] = useState('');
   const [account, setAccount] = useState('');
   const [sort, setSort] = useState('newest');
-  const drawerRef = useRef(null);
   useEffect(() => {
     if (!row) return undefined;
     const closeOnEscape = (event) => {
@@ -31,10 +33,6 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [onClose, row]);
-  useEffect(() => {
-    if (!row || !drawerRef.current) return;
-    drawerRef.current.focus({ preventScroll: true });
-  }, [row]);
   if (!row) return null;
   const category = row.category || {};
   const copy = getPlanTypeCopy(row.categoryType);
@@ -113,7 +111,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
         aria-label={`${category.name} budget details`}
         aria-modal="true"
         className="budget-dialog budget-category-detail-dialog"
-        ref={drawerRef}
+        ref={manageDialogFocus}
         role="dialog"
         tabIndex={-1}
       >
@@ -145,39 +143,31 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
             <Icon name="close" />
           </PrivateValue>
         </div>
-        <div aria-label="Budget detail views" className="budget-detail-tabs" role="tablist">
-          <button
-            aria-controls="budget-overview-panel"
-            aria-selected={activeTab === 'overview'}
-            className={activeTab === 'overview' ? 'active' : ''}
-            id="budget-overview-tab"
-            onClick={() => setActiveTab('overview')}
-            role="tab"
-            type="button"
-          >
-            Overview
-          </button>
-          <button
-            aria-controls="budget-transactions-panel"
-            aria-selected={activeTab === 'transactions'}
-            className={activeTab === 'transactions' ? 'active' : ''}
-            id="budget-transactions-tab"
-            onClick={() => setActiveTab('transactions')}
-            role="tab"
-            type="button"
-          >
-            Transactions
-          </button>
-        </div>
-        <div className="budget-detail-scroll">
+        <BudgetTabs
+          active={activeTab}
+          className="budget-detail-tabs"
+          label="Budget detail views"
+          onChange={setActiveTab}
+          panelId="budget-detail-panel"
+          tabs={[
+            { key: 'overview', label: 'Overview' },
+            { key: 'transactions', label: 'Transactions' }
+          ]}
+        />
+        <div
+          className="budget-detail-scroll"
+          key={activeTab}
+          role="tabpanel"
+          id="budget-detail-panel"
+          aria-labelledby={`budget-detail-panel-${activeTab}-tab`}
+          tabIndex={0}
+        >
           {activeTab === 'overview' ? (
-            <div
-              aria-labelledby="budget-overview-tab"
-              className="budget-detail-overview-grid"
-              id="budget-overview-panel"
-              role="tabpanel"
-            >
+            <div className="budget-detail-overview-grid">
               <section className="budget-detail-card">
+                <div className="budget-detail-card-heading">
+                  <h3>{copy.detailTitle}</h3>
+                </div>
                 <div className="budget-detail-metrics">
                   <div>
                     <span>{expense ? 'Planned' : copy.planLabel}</span>
@@ -290,11 +280,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
               </details>
             </div>
           ) : (
-            <div
-              aria-labelledby="budget-transactions-tab"
-              id="budget-transactions-panel"
-              role="tabpanel"
-            >
+            <div>
               <div className="budget-transaction-summary">
                 <PrivateValue as="span">
                   {copy.actualLabel} <strong>{formatMoney(row.actual, currency)}</strong>
@@ -307,6 +293,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                 <label className="budget-transaction-search">
                   <Icon name="search" />
                   <input
+                    ref={searchRef}
                     aria-label="Search transactions"
                     placeholder="Search transactions"
                     value={search}
@@ -387,15 +374,28 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                       <Icon name="chevron_right" />
                     </PrivateValue>
                   ))
-                ) : (
+                ) : !unresolved.length ? (
                   <div className="empty-state compact-empty">
                     <strong>
                       {search || account
                         ? 'No matching transactions.'
                         : 'No transactions in this period.'}
                     </strong>
+                    {search || account ? (
+                      <button
+                        className="btn btn-quiet"
+                        type="button"
+                        onClick={() => {
+                          searchRef.current?.focus();
+                          setSearch('');
+                          setAccount('');
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    ) : null}
                   </div>
-                )}
+                ) : null}
                 {unresolved.map((transaction) => (
                   <div
                     className="budget-transaction-row unresolved"
@@ -416,7 +416,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                   </div>
                 ))}
               </div>
-              <div className="budget-transaction-total">
+              <div className="budget-transaction-total" role="status">
                 <span>
                   {transactions.length + unresolved.length} transaction
                   {transactions.length + unresolved.length === 1 ? '' : 's'}

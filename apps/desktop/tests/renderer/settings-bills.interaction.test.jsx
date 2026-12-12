@@ -126,14 +126,21 @@ describe('Settings and Bills interactions', () => {
     await user.click(screen.getByRole('button', { name: 'Resume syncing' }));
     expect(onAction).toHaveBeenLastCalledWith({ type: 'resume-icloud-sync', payload: {} });
   });
-  it('opens account settings when the browser blocks access to local storage', () => {
+  it('keeps profile edits available when the browser blocks access to local storage', async () => {
+    const user = userEvent.setup();
     const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
       throw new Error('Storage access denied.');
     });
     try {
       render(<SettingsRoute model={makeSettingsModel({ activeSection: 'settings-account' })} />);
       expect(screen.getByRole('heading', { name: 'Local profile' })).toBeTruthy();
-      expect(screen.getByRole('textbox', { name: 'Name' }).value).toBe('');
+      const name = screen.getByRole('textbox', { name: 'Name' });
+      expect(name.value).toBe('');
+      await user.type(name, 'Casey');
+      await user.click(screen.getByRole('button', { name: 'Save Profile' }));
+      expect(screen.getByRole('alert').textContent).toContain('Couldn’t save');
+      expect(name.value).toBe('Casey');
+      expect(screen.queryByText('Profile saved on this Mac.')).toBeNull();
     } finally {
       storage.mockRestore();
     }
@@ -730,6 +737,15 @@ describe('Settings and Bills interactions', () => {
       payload: { workbookId: 'workbook-business' }
     });
 
+    await user.click(screen.getByRole('button', { name: 'Delete Business from iCloud' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete Business from iCloud' })
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Confirm deletion of Business from iCloud' })
+    ).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Delete Business from iCloud' }));
     expect(onAction).not.toHaveBeenCalledWith({
       type: 'delete-cloud-workbook',

@@ -312,7 +312,7 @@ html[data-theme='cerulean'] .nav-item.active .nav-copy > .cavalry-glyph {
   padding: 11px;
   border: 1px solid currentColor;
   border-radius: var(--radius-lg);
-  background: rgba(255, 254, 250, 0.24);
+  background: color-mix(in srgb, var(--panel) 24%, transparent);
   box-shadow: none;
 }
 
@@ -325,22 +325,6 @@ html[data-theme='cerulean'] .nav-item.active .nav-copy > .cavalry-glyph {
   font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.quick-add-title small {
-  max-width: 150px;
-  color: var(--text-soft);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
-.quick-add-badge {
-  width: 24px;
-  height: 24px;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-sm);
-  color: currentColor;
-  font-family: var(--font-ledger);
 }
 
 .quick-add-card button,
@@ -1444,6 +1428,28 @@ body > .modal-backdrop {
 
 .timeline-bars {
   min-height: 244px;
+  gap: 2px;
+  align-items: stretch;
+}
+
+.timeline-bars .combo-bars {
+  height: auto;
+  flex: 1;
+}
+
+.timeline-bars .combo-bar {
+  width: min(34%, 14px);
+}
+
+.timeline-bars .combo-label {
+  min-height: 20px;
+  width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+html:not([data-theme='cerulean']) .dashboard-spending-card {
+  --blue-cerulean: color-mix(in srgb, var(--accent) 48%, var(--good));
 }
 
 .timeline-trend-line polyline {
@@ -3141,4 +3147,453 @@ body > .modal-backdrop {
     min-width: 36px;
     padding-inline: 9px;
   }
+}
+
+/* Keyboard navigation, short Mac windows and dialog surfaces. */
+.skip-to-workbook {
+  position: fixed;
+  z-index: 100;
+  left: 12px;
+  top: 12px;
+  padding: 9px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.skip-to-workbook:not(:focus) {
+  transform: translateY(-160%);
+}
+
+.nav-list-expanded .nav-item:focus-visible,
+.nav-list-expanded .nav-item.active:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.nav-rail .nav-group-label {
+  padding-inline: 2px;
+}
+
+.nav-list-expanded .nav-item:hover {
+  transform: none;
+}
+
+.nav-list-expanded .nav-item .nav-copy b {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.quick-add-card .quick-add-primary + .quick-add-primary {
+  margin-top: 6px;
+}
+
+.navigation-compact .quick-add-card {
+  gap: 0;
+  justify-items: center;
+}
+
+.navigation-compact .quick-add-card button.quick-add-primary {
+  gap: 0;
+}
+
+@media (min-width: 981px) and (max-width: 1220px) {
+  .nav-list-expanded .nav-item {
+    padding-inline: 6px;
+  }
+
+  .nav-item .nav-copy {
+    gap: 7px;
+  }
+
+  .nav-copy b {
+    letter-spacing: 0;
+  }
+}
+
+@media (min-width: 981px) and (max-height: 820px) {
+  .nav-rail {
+    padding-block: 12px;
+  }
+
+  .nav-rail .brand-block {
+    min-height: 50px;
+    padding-bottom: 10px;
+  }
+
+  .nav-rail .nav-groups {
+    gap: 9px;
+    margin-top: 8px;
+  }
+
+  .nav-rail .nav-group-label {
+    margin-bottom: 0;
+    line-height: 18px;
+  }
+
+  .nav-list-expanded .nav-item {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+
+  .nav-rail .quick-add-card {
+    margin-block: 10px;
+    padding-block: 8px;
+  }
+
+  .quick-add-title {
+    margin-bottom: 6px;
+  }
+
+  .nav-rail .rail-user-card {
+    margin-top: 0;
+  }
+}
+
+@media (min-width: 981px) and (max-height: 755px) {
+  .quick-add-title {
+    display: none;
+  }
+}
+
+.header-save-indicator {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.top-copy p > span:first-child:not(.header-save-indicator) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.top-actions .btn {
+  white-space: nowrap;
+}
+
+.app-notice p,
+.modal-card .panel-header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-notice strong,
+.app-notice p {
+  font-size: 12px;
+}
+
+.notice-stack {
+  max-height: calc(100dvh - var(--topbar-height) - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[aria-modal='true'] {
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+[aria-modal='true'][tabindex='-1']:focus,
+.app-main[tabindex='-1']:focus {
+  outline: none;
+}
+
+html:has([aria-modal='true']) {
+  overflow-y: hidden;
+}
+
+.field :is(input, textarea, button[role='combobox'])[aria-invalid='true'],
+.categorized-select-create-dialog input[aria-invalid='true'] {
+  border-color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
+}
+
+button:disabled,
+[role='combobox']:disabled {
+  cursor: not-allowed;
+}
+
+.command-dismiss {
+  min-height: 32px;
+  min-width: 34px;
+  color: var(--text-soft);
+}
+
+.command-search:focus-within {
+  border-color: var(--focus-ring);
+}
+
+.command-search input:focus-visible {
+  outline: none;
+}
+
+.command-results {
+  min-height: 0;
+  scroll-padding-block: 10px;
+  overscroll-behavior: contain;
+}
+
+.command-group > p,
+.command-footer {
+  font-family: var(--font-ledger);
+  font-size: 11px;
+}
+
+.command-group > button strong {
+  font-size: 14px;
+}
+
+.command-group > button small {
+  font-size: 12px;
+}
+
+.command-group > button:focus-visible,
+.command-palette:has(input:focus) .command-group:first-child > button:first-of-type {
+  color: var(--text);
+  background: var(--ledger-hover);
+  border-color: var(--accent-line);
+}
+
+.command-footer {
+  border-top-color: var(--line);
+  background: var(--paper);
+}
+
+/* Balance the startup form with the recent-workbook library. */
+.landing-card > .landing-brand {
+  padding: 0 0 16px;
+}
+
+.landing-card .landing-form {
+  padding: 22px 0 26px;
+}
+
+.landing-form-heading h1 {
+  margin-top: 0;
+  font-size: 28px;
+}
+
+.landing-form .field input,
+.landing-form .field .cavalry-select-trigger,
+.landing-actions .btn {
+  min-height: 46px;
+  border-radius: var(--radius-md);
+}
+
+.landing-input .cavalry-select-trigger {
+  padding-left: 48px;
+  font-size: 14px;
+}
+
+.landing-input #workbook-year {
+  padding-right: 42px;
+}
+
+.landing-actions .btn {
+  font-size: 12px;
+}
+
+/* Dashboard layouts respond to the actual space beside the assistant. */
+.dashboard-flow-summary-grid {
+  align-items: stretch;
+}
+
+.dashboard-flow-summary-item,
+.dashboard-flow-connector {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  container-type: inline-size;
+}
+
+.dashboard-flow-summary-item {
+  align-items: flex-start;
+}
+
+.dashboard-net-worth-card {
+  container-type: inline-size;
+}
+
+.dashboard-net-worth-card strong {
+  font-size: clamp(24px, 12cqi, 54px);
+  line-height: 1.1;
+}
+
+.dashboard-flow-summary-item > strong {
+  font-size: clamp(15px, 11cqi, 26px);
+}
+
+.dashboard-flow-connector > b {
+  font-size: clamp(12px, 12cqi, 16px);
+}
+
+.dashboard-flow-balance span {
+  min-width: 0;
+}
+
+.dashboard-average-period-selector button:focus-visible,
+.dashboard-net-worth-card:focus-visible,
+.dashboard-flow-summary-item:focus-visible,
+.timeline-filter:focus-visible,
+.dashboard-t-account-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dashboard-t-account-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.dashboard-timeline-card .empty-state {
+  min-height: 132px;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  padding: 18px;
+}
+
+.dashboard-timeline-grid .empty-state p {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.timeline-summary-strip > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline-summary-strip span {
+  font-size: 11px;
+}
+
+.dashboard-spending-card {
+  container: spending / inline-size;
+}
+
+@container spending (max-width: 510px) {
+  .dashboard-spending-card .donut-layout {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .dashboard-spending-card .mini-donut {
+    width: min(205px, 100%);
+  }
+}
+
+@container ledger-workspace (min-width: 650px) {
+  .dashboard-page-header {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .dashboard-page-header-center {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+  }
+
+  .dashboard-flow-summary-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.75fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@container ledger-workspace (min-width: 820px) and (max-width: 1020px) {
+  .dashboard-command {
+    grid-template-columns: minmax(260px, 0.8fr) minmax(500px, 1.6fr);
+  }
+
+  .dashboard-command :is(.dashboard-flow-summary-item, .dashboard-flow-connector) {
+    padding-inline: 8px;
+  }
+}
+
+@container ledger-workspace (max-width: 819px) {
+  .dashboard-net-worth-card {
+    min-height: 160px;
+    padding-block: 14px;
+  }
+}
+
+/* Assistant header controls sit directly on a tinted surface. */
+.cavalry-assistant-panel .cavalry-assistant-header .cavalry-assistant-provider {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.cavalry-assistant-empty > .btn + .cavalry-assistant-suggestions {
+  margin-top: 16px;
+}
+
+.cavalry-assistant-composer textarea:focus-visible {
+  outline: none;
+}
+
+.cavalry-assistant-context-bar > span {
+  flex-shrink: 0;
+}
+
+.cavalry-assistant-context-bar > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keep the toolbar available when scrolling. A second floating launcher
+   otherwise covers ledger amounts, row menus and form actions. */
+@media (min-width: 981px) {
+  body,
+  #app,
+  .app-shell {
+    overflow-x: clip;
+  }
+
+  html {
+    scroll-padding-top: calc(var(--topbar-height) + 12px);
+  }
+
+  .app-shell:has(.top-assistant-toggle) .cavalry-assistant-launcher {
+    display: none;
+  }
+
+  .top-assistant-toggle {
+    position: relative;
+  }
+
+  .app-shell:has(.cavalry-assistant-launcher-alert) .top-assistant-toggle::after {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--panel);
+    border-radius: 50%;
+    background: var(--bad);
+    content: '';
+  }
+
+  .app-shell:has(.cavalry-assistant-launcher.working)
+    .top-assistant-toggle
+    .cavalry-assistant-mark {
+    animation: cavalry-assistant-logo-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+.finance-stat-card .cavalry-glyph.finance-stat-icon {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+}
+
+.dashboard-net-worth-note {
+  text-wrap: balance;
+}
+
+.cavalry-assistant-header-menu-item:focus-visible {
+  background: var(--ledger-hover);
+  outline-offset: -2px;
 }

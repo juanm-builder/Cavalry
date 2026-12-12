@@ -123,6 +123,65 @@ function rowFor(name) {
 }
 
 describe('category management interactions', () => {
+  it('keeps the leading category in the gallery and shows every search match', async () => {
+    const user = userEvent.setup();
+    const categoryRows = Array.from({ length: 10 }, (_, index) => ({
+      id: String(index),
+      name: `Group ${index}`,
+      typeLabel: 'Expense',
+      spent: 10 - index
+    }));
+    render(<CategoryRoute model={{ categoryRows }} />);
+    expect(rowFor('Group 0')).not.toBeNull();
+    expect(screen.getByText('+ 4 more')).not.toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Search categories' });
+    await user.type(search, 'Group');
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    await user.type(search, ' xyz');
+    expect(screen.getByText('No matching categories')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear category search' }));
+    expect(document.activeElement).toBe(search);
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+  });
+
+  it('dismisses category actions and restores the trigger after editing', async () => {
+    const user = userEvent.setup();
+    render(<CategoryHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);
+    const trigger = screen.getByLabelText('Category actions for Food');
+    const menu = trigger.closest('details');
+    await user.click(trigger);
+    expect(menu.open).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    await user.click(trigger);
+    await user.click(screen.getByRole('searchbox', { name: 'Search categories' }));
+    expect(menu.open).toBe(false);
+    await user.click(trigger);
+    await user.click(within(rowFor('Food')).getByRole('button', { name: 'Edit category' }));
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(screen.getByLabelText('Category name'));
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('moves back from category details while preserving draft rules and the linked name', async () => {
+    const user = userEvent.setup();
+    render(<CategoryHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Create category' }));
+    expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
+    await user.type(screen.getByLabelText('Category name'), 'Travel');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByLabelText('Rule value'), 'Hotel');
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Category name'));
+    await user.keyboard(' abroad');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByLabelText('Rule value').value).toBe('Hotel');
+    await user.click(screen.getByText('Advanced options'));
+    expect(screen.getByLabelText('Linked account name').value).toBe('Travel abroad');
+  });
+
   it('creates, rerenders, and cancels category forms', async () => {
     const user = userEvent.setup();
     const workbook = makeWorkbook();

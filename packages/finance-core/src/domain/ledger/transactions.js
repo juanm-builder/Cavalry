@@ -9,6 +9,7 @@ import { normalizeDateKey, roundMoney } from '../money.js';
 import { isTransactionBalanced } from './validation.js';
 import {
   addCashMovement,
+  createTransactionContributionReader,
   getTransactionContributions,
   inferTransactionEventKind,
   normalizeTransactionEventKind
@@ -441,7 +442,9 @@ export function buildManualLedgerTransaction(
     return options;
   };
 
-  if (!(amount > 0)) throw new Error('Enter a valid amount.');
+  if (!Number.isFinite(amount) || !(roundMoney(amount) > 0))
+    throw new Error('Enter a valid amount.');
+  if (!Number.isFinite(transactionFxRateToBase)) throw new Error('Enter a valid exchange rate.');
   if (!date) throw new Error('Enter a valid transaction date.');
   if (isUsdExpense && !(transactionFxRateToBase > 0))
     throw new Error('Enter the USD rate used on that expense date.');
@@ -679,6 +682,20 @@ export function buildManualLedgerTransaction(
     resolvedDescription = resolvedDescription || `Opening balance: ${primaryAccount.name}`;
   }
 
+  // Split debits can legitimately round to zero in the base currency.
+  // The total and every native posting must still be representable and positive.
+  if (
+    lines.some(
+      (line) =>
+        !Number.isFinite(line.amount) ||
+        !Number.isFinite(line.baseAmount) ||
+        line.amount <= 0 ||
+        line.baseAmount < 0
+    ) ||
+    !lines.some((line) => line.baseAmount > 0)
+  )
+    throw new Error('Enter a valid amount and exchange rate for both currencies.');
+
   const transaction = normalizeLedgerTransaction(
     {
       id: existingTransaction ? existingTransaction.id : undefined,
@@ -744,6 +761,7 @@ export function getLedgerTransactionFlowKind(workbook, transaction) {
 export function summarizeLedgerActivity(workbook, options = {}) {
   const start = normalizeDateKey(options.start);
   const end = normalizeDateKey(options.end);
+  const readContribution = createTransactionContributionReader(workbook);
   const summary = {
     income: 0,
     expense: 0,
@@ -757,11 +775,11 @@ export function summarizeLedgerActivity(workbook, options = {}) {
   };
   (workbook && Array.isArray(workbook.transactions) ? workbook.transactions : []).forEach(
     (transaction) => {
-      const date = normalizeDateKey(transaction && transaction.date);
-      if ((start && date && date < start) || (end && date && date > end)) {
-        return;
+      if (start || end) {
+        const date = normalizeDateKey(transaction?.date);
+        if (!date || (start && date < start) || (end && date > end)) return;
       }
-      const contribution = getTransactionContributions(workbook, transaction);
+      const contribution = readContribution(transaction);
       if (!contribution.resolved) return;
       addCashMovement(summary, contribution);
       const kind = contribution.flowKind;

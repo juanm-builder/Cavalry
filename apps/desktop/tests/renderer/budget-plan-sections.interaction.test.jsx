@@ -85,6 +85,25 @@ function emptyWorkbook(types = TYPES) {
 }
 
 describe('monthly plan sections', () => {
+  it('keeps one tab stop while navigating plan sections with the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<BudgetRoute model={model()} />);
+    const all = screen.getByRole('tab', { name: /^All/ });
+    await user.click(all);
+    await user.keyboard('{ArrowLeft}');
+    const debt = screen.getByRole('tab', { name: /^Debt/ });
+    expect(document.activeElement).toBe(debt);
+    expect(all.tabIndex).toBe(-1);
+    expect(debt.tabIndex).toBe(0);
+    expect(screen.getByRole('tabpanel', { name: /^Debt/ }).id).toBe(
+      debt.getAttribute('aria-controls')
+    );
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(all);
+    await user.keyboard('{End}{ArrowRight}');
+    expect(document.activeElement).toBe(all);
+  });
+
   it('offers an All tab that counts every plan entry', async () => {
     const user = userEvent.setup();
     render(<BudgetRoute model={model()} />);

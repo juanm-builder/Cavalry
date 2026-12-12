@@ -91,6 +91,51 @@ describe('minimal bills page', () => {
     expect(popover.style.getPropertyValue('--bill-menu-room')).toBe('82px');
   });
 
+  it('preserves search and date drafts while toggling filters and changing sort', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    const model = { header: { sheetId: 'september' }, filters: { sort: 'dueDate' } };
+    const { rerender } = render(<BillsRoute model={model} onAction={onAction} />);
+    const search = screen.getByRole('searchbox', { name: 'Search bills' });
+    await user.type(search, 'coffee');
+    await user.click(screen.getByRole('button', { name: 'Filter and sort bills' }));
+    const opened = { ...model, filterOpen: true };
+    rerender(<BillsRoute model={opened} onAction={onAction} />);
+    const date = screen.getByLabelText('Due Date');
+    fireEvent.change(date, { target: { value: '2026-09-30' } });
+    rerender(<BillsRoute model={{ ...opened, filters: { sort: 'amount' } }} onAction={onAction} />);
+    expect(screen.getByLabelText('Due Date').value).toBe('2026-09-30');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onAction).toHaveBeenLastCalledWith({
+      type: 'apply-bills-filter',
+      payload: expect.objectContaining({ search: 'coffee', date: '2026-09-30', sort: 'amount' })
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByLabelText('Due Date').value).toBe('');
+    expect(search.value).toBe('');
+  });
+
+  it('opens the matching type from Subscriptions and focuses the invalid field on submit', async () => {
+    const user = userEvent.setup();
+    render(
+      <BillsRoute
+        model={{ header: { sheetId: 'month' }, filters: { filterKind: 'subscription' } }}
+      />
+    );
+    const add = screen.getByRole('button', { name: 'Create bill or subscription' });
+    await user.click(add);
+    const name = screen.getByRole('textbox', { name: 'Recurring name' });
+    expect(document.activeElement).toBe(name);
+    expect(screen.getByLabelText('Notes (Optional)')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save Subscription' }));
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+    await user.type(name, 'Monthly coffee');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(add);
+  });
+
   it('keeps automatic evidence collapsed and opens the linked transaction without changing its record', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();

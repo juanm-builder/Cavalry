@@ -125,6 +125,24 @@ describe('bills route model', () => {
     });
   });
 
+  it('uses scheduled automatic payment changes and honors cleared monthly notes', () => {
+    const workbook = makeRecurringWorkbook(1);
+    workbook.transactions = [];
+    Object.assign(workbook.recurringItems[0], {
+      note: 'Pay manually',
+      scheduleChanges: { '2026-06': { autoRenew: true } },
+      monthOverrides: { '2026-06': { note: '' } }
+    });
+    const model = buildBillsRouteModel(workbook, {}, { currentDate: TODAY });
+
+    expect(model.rows[0]).toMatchObject({
+      autoRenew: true,
+      status: 'Expected charge not recorded',
+      note: '',
+      editorValues: { scope: 'series', autoRenew: false, note: 'Pay manually' }
+    });
+  });
+
   it('holds a plausible but lower-confidence transaction for explicit review', () => {
     const workbook = makeRecurringWorkbook();
     workbook.transactions.push({
@@ -449,6 +467,11 @@ describe('bills route model', () => {
       reconciliation: { state: 'partial', canUndo: true },
       actions: { canPay: true, canOpenTransaction: true }
     });
+    expect(model.overview).toEqual([
+      { label: 'Scheduled', value: expect.stringContaining('1,200.00') },
+      { label: 'Recorded', value: expect.stringContaining('600.00') },
+      { label: 'To review', value: expect.stringContaining('600.00') }
+    ]);
   });
 
   it('offers an existing second payment for review instead of prompting duplicate entry', () => {

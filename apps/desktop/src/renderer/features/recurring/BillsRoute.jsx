@@ -1,9 +1,11 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { CavalryIcon, CavalryIconDisc } from '../../shared/CavalryIcon.jsx';
-import { renderInBody } from '../../shared/render-in-body.js';
 
+import { ActionMenu } from '../../shared/ActionMenu.jsx';
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
 import { BillsEditorModal } from './BillsEditorModal.jsx';
@@ -50,10 +52,11 @@ function PageHeader({ title, subtitle, children }) {
   );
 }
 
-function ControlSelect({ icon, label, options = [], value, className = '', onChange }) {
+function ControlSelect({ id, icon, label, options = [], value, className = '', onChange }) {
   return (
     <CavalrySelect
       className={className}
+      id={id}
       aria-label={label}
       leadingIcon={icon || ''}
       onChange={(event) => onChange(event.currentTarget.value)}
@@ -82,7 +85,7 @@ function KindTabs({ activeKind, onAction }) {
     ['subscription', 'Subscriptions']
   ];
   return (
-    <div className="bill-kind-tabs" aria-label="Bill type">
+    <div className="bill-kind-tabs" aria-label="Bill type" role="group">
       {tabs.map(([kind, label]) => (
         <PrivateValue
           as="button"
@@ -99,80 +102,23 @@ function KindTabs({ activeKind, onAction }) {
   );
 }
 
-function ActionMenu({ children }) {
-  const menuRef = useRef(null);
-  const [isOpen, setIsOpen] = useState(false);
-
-  useLayoutEffect(() => {
-    if (!isOpen) return;
-    const menu = menuRef.current;
-    const popover = menu.querySelector('.action-menu-popover');
-    const frame = menu.closest('.app-shell');
-    const rail = frame?.querySelector('.nav-rail');
-    const header = frame?.querySelector('.top-strip');
-
-    function positionMenu() {
-      const trigger = menu.getBoundingClientRect();
-      const nav = rail?.getBoundingClientRect();
-      const bottomDock = nav && nav.right > trigger.left && nav.left < trigger.right;
-      const viewportBottom = bottomDock ? nav.top : window.innerHeight;
-      const viewportTop = Math.max(0, header?.getBoundingClientRect().bottom || 0);
-      // An anchor scrolled with "nearest" can sit behind the fixed navigation.
-      // Keep the menu itself inside the unobstructed part of the window.
-      const belowAnchor = Math.max(viewportTop, trigger.bottom);
-      const aboveAnchor = Math.min(viewportBottom, trigger.top);
-      const roomBelow = Math.max(0, viewportBottom - belowAnchor - 8);
-      const roomAbove = Math.max(0, aboveAnchor - viewportTop - 8);
-      const menuHeight = popover.scrollHeight + popover.offsetHeight - popover.clientHeight;
-      const above = menuHeight > roomBelow && roomAbove > roomBelow;
-      menu.toggleAttribute('data-open-above', above);
-      const offset = above ? trigger.top - aboveAnchor : belowAnchor - trigger.bottom;
-      popover.style.setProperty('--bill-menu-offset', `${offset}px`);
-      popover.style.setProperty('--bill-menu-room', `${above ? roomAbove : roomBelow}px`);
-    }
-    positionMenu();
-    window.addEventListener('resize', positionMenu);
-    window.addEventListener('scroll', positionMenu, true);
-    const closeOutside = (event) => {
-      if (!menu.contains(event.target)) menu.open = false;
-    };
-    const closeOnEscape = (event) => {
-      if (event.key !== 'Escape') return;
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      window.removeEventListener('resize', positionMenu);
-      window.removeEventListener('scroll', positionMenu, true);
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [isOpen]);
-
+function BillActionMenu({ children, name }) {
+  if (!React.Children.toArray(children).length) return null;
   return (
-    <details
-      className="action-menu"
-      ref={menuRef}
-      onToggle={(event) => setIsOpen(event.currentTarget.open)}
-    >
-      <summary
+    <ActionMenu className="action-menu">
+      <PrivateValue
+        as="summary"
         className="btn btn-icon action-menu-trigger"
-        title="Bill actions"
+        aria-description={name}
+        title={`Bill actions for ${name}`}
         aria-label="Bill actions"
       >
         <Icon name="more_vert" />
-      </summary>
-      <div
-        className="action-menu-popover"
-        onClick={() => {
-          menuRef.current.open = false;
-        }}
-      >
+      </PrivateValue>
+      <PrivateValue as="div" className="action-menu-popover">
         {children}
-      </div>
-    </details>
+      </PrivateValue>
+    </ActionMenu>
   );
 }
 
@@ -208,6 +154,8 @@ function ArchiveModal({ row, onAction, onClose }) {
         className="modal-card"
         role="dialog"
         aria-modal="true"
+        ref={manageDialogFocus}
+        tabIndex={-1}
         aria-label="Archive recurring item"
       >
         <div className="panel-header">
@@ -270,10 +218,17 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
   };
   return (
     <div className={`bill-register-row ${displayTone || ''}`}>
-      <button className="bill-register-main" type="button" onClick={openMain}>
+      <button
+        className="bill-register-main"
+        aria-haspopup="dialog"
+        type="button"
+        onClick={openMain}
+      >
         <IconDisc className={`mini-icon ${displayTone || ''}`} name={row.icon || 'receipt_long'} />
         <span>
-          <PrivateValue as="strong">{row.name}</PrivateValue>
+          <PrivateValue as="strong" title={row.name}>
+            {row.name}
+          </PrivateValue>
           <PrivateValue as="small">
             {[row.frequency, row.paymentMethod].filter(Boolean).join(' · ') || row.metaLabel}
           </PrivateValue>
@@ -289,7 +244,9 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
         {row.amountCopy}
       </PrivateValue>
       <div className="bill-register-status">
-        <button
+        <PrivateValue
+          as="button"
+          aria-haspopup="dialog"
           className={`bill-status-link ${displayTone}`}
           type="button"
           onClick={openMain}
@@ -300,10 +257,10 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
           {reconciliation.state === 'candidate' || reconciliation.pendingCandidate ? (
             <Icon name="chevron_right" />
           ) : null}
-        </button>
+        </PrivateValue>
       </div>
       <div className="bill-register-actions">
-        <ActionMenu>
+        <BillActionMenu name={row.name}>
           {row.actions && row.actions.canPay && reconciliation.state !== 'candidate' ? (
             <BillMenuButton
               label="Post linked transaction"
@@ -375,7 +332,7 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
               icon="archive"
             />
           ) : null}
-        </ActionMenu>
+        </BillActionMenu>
       </div>
     </div>
   );
@@ -386,13 +343,14 @@ function Pagination({ pagination, onAction }) {
   if (!data.visible) return null;
   return (
     <div className="table-pagination bills-table-footer">
-      <PrivateValue as="span" className="table-page-copy">
+      <PrivateValue as="span" className="table-page-copy" role="status">
         Showing {data.showingStart} to {data.showingEnd} of {data.rowCount} items
       </PrivateValue>
       <div>
         <button
           className="btn btn-icon"
           type="button"
+          aria-label="Previous page of bills"
           onClick={() => emit(onAction, 'bills-prev-page', { page: data.currentPage })}
           disabled={data.currentPage <= 1}
         >
@@ -400,15 +358,19 @@ function Pagination({ pagination, onAction }) {
         </button>
         <PrivateValue
           as="button"
-          className="btn btn-primary btn-icon"
+          className="btn btn-quiet"
           type="button"
+          aria-label={`Page ${data.currentPage} of ${data.totalPages}. Go to first page`}
+          disabled={data.currentPage <= 1}
+          title="Go to first page"
           onClick={() => emit(onAction, 'bills-first-page')}
         >
-          {String(data.currentPage || 1)}
+          {data.currentPage} / {data.totalPages}
         </PrivateValue>
         <button
           className="btn btn-icon"
           type="button"
+          aria-label="Next page of bills"
           onClick={() => emit(onAction, 'bills-next-page', { page: data.currentPage })}
           disabled={data.currentPage >= data.totalPages}
         >
@@ -432,7 +394,8 @@ function Pagination({ pagination, onAction }) {
 }
 
 function FilterPanel({ filters, options, header, onAction }) {
-  const [draft, setDraft] = useState(filters);
+  const [changes, setDraft] = useState({});
+  const draft = { ...filters, ...changes };
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
   return (
     <form
@@ -475,7 +438,9 @@ function FilterPanel({ filters, options, header, onAction }) {
             className="btn btn-quiet btn-icon"
             type="button"
             onClick={() => emit(onAction, 'toggle-bills-filter')}
-            aria-expanded={draft.filterOpen ? 'true' : 'false'}
+            aria-expanded={draft.filterOpen}
+            aria-controls={draft.filterOpen ? 'bill-filters' : undefined}
+            title="Filter and sort bills"
             aria-label="Filter and sort bills"
           >
             <Icon name="filter_alt" />
@@ -483,10 +448,11 @@ function FilterPanel({ filters, options, header, onAction }) {
         </div>
       </div>
       {draft.filterOpen ? (
-        <div className="bill-filter-panel">
+        <div className="bill-filter-panel" id="bill-filters">
           <div className="field">
-            <label>Sort</label>
+            <label htmlFor="bill-filter-sort">Sort</label>
             <ControlSelect
+              id="bill-filter-sort"
               label="Sort bills"
               options={options.sorts}
               value={draft.sort}
@@ -494,16 +460,18 @@ function FilterPanel({ filters, options, header, onAction }) {
             />
           </div>
           <div className="field">
-            <label>Due Date</label>
+            <label htmlFor="bill-filter-date">Due Date</label>
             <input
+              id="bill-filter-date"
               type="date"
               value={draft.date || ''}
               onChange={(event) => update('date', event.currentTarget.value)}
             />
           </div>
           <div className="field">
-            <label>Status</label>
+            <label htmlFor="bill-filter-status">Status</label>
             <CavalrySelect
+              id="bill-filter-status"
               aria-label="Status"
               onChange={(event) => update('status', event.currentTarget.value)}
               options={asArray(options.statuses)}
@@ -512,8 +480,9 @@ function FilterPanel({ filters, options, header, onAction }) {
             />
           </div>
           <div className="field">
-            <label>Category</label>
+            <label htmlFor="bill-filter-category">Category</label>
             <CategorizedSelect
+              id="bill-filter-category"
               aria-label="Filter bills by category"
               clearLabel="All Categories"
               options={asArray(options.categories).filter((item) => item.value)}
@@ -523,8 +492,9 @@ function FilterPanel({ filters, options, header, onAction }) {
             />
           </div>
           <div className="field">
-            <label>Account</label>
+            <label htmlFor="bill-filter-account">Account</label>
             <CavalrySelect
+              id="bill-filter-account"
               aria-label="Account"
               leadingIcon="account_balance_wallet"
               onChange={(event) => update('accountId', event.currentTarget.value)}
@@ -543,7 +513,10 @@ function FilterPanel({ filters, options, header, onAction }) {
             <button
               className="btn"
               type="button"
-              onClick={() => emit(onAction, 'reset-bills-filter')}
+              onClick={() => {
+                setDraft({});
+                emit(onAction, 'reset-bills-filter');
+              }}
             >
               Reset
             </button>
@@ -707,7 +680,7 @@ export function BillsRoute({
         ? row.editorValues
         : {
             recurringItemId: '',
-            kind: 'bill',
+            kind: filters.filterKind === 'subscription' ? 'subscription' : 'bill',
             name: '',
             categoryId: '',
             accountId: '',
@@ -824,8 +797,7 @@ export function BillsRoute({
             filters.categoryId,
             filters.accountId,
             filters.date,
-            filters.sort,
-            data.filterOpen
+            header.sheetId
           ].join('|')}
           filters={{ ...filters, filterOpen: data.filterOpen === true }}
           header={header}
@@ -870,8 +842,15 @@ export function BillsRoute({
             ))}
           </div>
         ) : (
-          <div className="empty-state compact-empty">
+          <div className="empty-state compact-empty" role="status">
             <strong>No bills match this view.</strong>
+            <p>
+              {!header.sheetId
+                ? 'Choose a billing month to get started.'
+                : asArray(data.filterChips).some((chip) => chip !== 'All recurring items')
+                  ? 'Try another search or clear the filters.'
+                  : 'Add an item or use Find recurring to review past charges.'}
+            </p>
           </div>
         )}
         <Pagination pagination={data.pagination} onAction={onAction} />

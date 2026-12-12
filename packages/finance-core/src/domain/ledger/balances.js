@@ -19,36 +19,85 @@ function indexAccounts(workbook) {
   return accounts;
 }
 
-export function getLedgerBalancesByField(workbook, asOfDate = '', amountField = 'baseAmount') {
+// Collect only the requested balances. A snapshot shares one account index and
+// one ordered pass over the postings so each view uses the same date cutoff.
+function collectBalances(workbook, asOfDate, { amountField, native, valuation, byCurrency }) {
   const cutoff = normalizeDateKey(asOfDate);
   const accounts = indexAccounts(workbook);
-  const balances = Object.create(null);
-  (workbook && workbook.accounts ? workbook.accounts : []).forEach((account) => {
-    balances[account.id] = 0;
-  });
-  (workbook && workbook.transactions ? workbook.transactions : []).forEach((transaction) => {
-    const date = normalizeDateKey(transaction && transaction.date);
-    if (cutoff && date && date > cutoff) {
-      return;
+  const amounts = Object.create(null);
+  const nativeBalances = Object.create(null);
+  const valued = Object.create(null);
+  const nativeTotals = new Map();
+  const buckets = Object.create(null);
+  for (const id of accounts.keys()) {
+    if (amountField != null) amounts[id] = 0;
+    if (native) nativeBalances[id] = 0;
+    if (valuation) valued[id] = 0;
+    if (byCurrency) buckets[id] = {};
+  }
+
+  for (const transaction of workbook?.transactions || []) {
+    if (!Array.isArray(transaction?.lines)) continue;
+    if (cutoff) {
+      const date = normalizeDateKey(transaction.date);
+      if (!date || date > cutoff) continue;
     }
-    (transaction.lines || []).forEach((line) => {
-      const account = accounts.get(line.accountId);
-      if (!account) {
-        return;
+    for (const line of transaction.lines) {
+      const account = line && accounts.get(line.accountId);
+      if (!account) continue;
+      const id = account.id;
+      const sign = getLineBalanceSign(account, line);
+      if (amountField != null) {
+        amounts[id] = roundMoney(amounts[id] + sign * (Number(line[amountField]) || 0));
       }
-      const sign = isNaturalDebitGroup(account.group)
-        ? line.direction === 'debit'
-          ? 1
-          : -1
-        : line.direction === 'credit'
-          ? 1
-          : -1;
-      balances[account.id] = roundMoney(
-        (balances[account.id] || 0) + sign * (Number(line[amountField]) || 0)
-      );
-    });
-  });
-  return { ...balances };
+      if (!valuation && !native && !byCurrency) continue;
+      const amount = Number(line.amount);
+      const currency = (byCurrency || valuation) && getLineCurrency(workbook, account, line);
+      if (valuation) {
+        if (!Number.isFinite(amount)) {
+          valued[id] = roundMoney(valued[id] + sign * (Number(line.baseAmount) || 0));
+        } else {
+          // Convert the remaining native balance once, after netting all postings.
+          if (!nativeTotals.has(id)) nativeTotals.set(id, new Map());
+          const totals = nativeTotals.get(id);
+          const bucket = totals.get(currency) || { cents: 0, historicalCents: 0 };
+          bucket.cents += sign * Math.round(amount * 100);
+          bucket.historicalCents += sign * Math.round((Number(line.baseAmount) || 0) * 100);
+          totals.set(currency, bucket);
+        }
+      }
+      if (native || byCurrency) {
+        const delta = sign * (amount || 0);
+        if (native) nativeBalances[id] = roundMoney(nativeBalances[id] + delta);
+        if (byCurrency) {
+          const bucket = buckets[id];
+          bucket[currency] = roundMoney((bucket[currency] || 0) + delta);
+        }
+      }
+    }
+  }
+  const base = getWorkbookBaseCurrency(workbook);
+  for (const [id, totals] of nativeTotals) {
+    for (const [currency, bucket] of totals) {
+      if (bucket.cents === 0) continue;
+      const rate = getConfiguredFxRate(workbook, currency, base);
+      const value =
+        rate > 0
+          ? Math.sign(bucket.cents) * roundMoney((Math.abs(bucket.cents) / 100) * rate)
+          : bucket.historicalCents / 100;
+      valued[id] = roundMoney(valued[id] + value);
+    }
+  }
+  return {
+    amounts: { ...amounts },
+    native: { ...nativeBalances },
+    valuation: { ...valued },
+    nativeByCurrency: { ...buckets }
+  };
+}
+
+export function getLedgerBalancesByField(workbook, asOfDate = '', amountField = 'baseAmount') {
+  return collectBalances(workbook, asOfDate, { amountField }).amounts;
 }
 
 export function getLedgerHistoricalBalancesAsOf(workbook, asOfDate = '') {
@@ -150,46 +199,7 @@ export function convertLedgerLineToBase(workbook, line, account = null) {
 }
 
 export function getLedgerValuationBalancesAsOf(workbook, asOfDate = '') {
-  const cutoff = normalizeDateKey(asOfDate);
-  const accounts = indexAccounts(workbook);
-  const balances = Object.create(null);
-  const nativeTotals = new Map();
-  const base = getWorkbookBaseCurrency(workbook);
-  for (const account of accounts.values()) balances[account.id] = 0;
-  for (const transaction of workbook?.transactions || []) {
-    const date = normalizeDateKey(transaction.date);
-    if (cutoff && date && date > cutoff) continue;
-    for (const line of transaction.lines || []) {
-      const account = accounts.get(line.accountId);
-      if (!account) continue;
-      const currency = getLineCurrency(workbook, account, line);
-      const sign = getLineBalanceSign(account, line);
-      if (!Number.isFinite(Number(line.amount))) {
-        balances[account.id] = roundMoney(
-          balances[account.id] + sign * (Number(line.baseAmount) || 0)
-        );
-        continue;
-      }
-      if (!nativeTotals.has(account.id)) nativeTotals.set(account.id, new Map());
-      const totals = nativeTotals.get(account.id);
-      const bucket = totals.get(currency) || { cents: 0, historicalCents: 0 };
-      bucket.cents += sign * Math.round(Number(line.amount) * 100);
-      bucket.historicalCents += sign * Math.round((Number(line.baseAmount) || 0) * 100);
-      totals.set(currency, bucket);
-    }
-  }
-  for (const [id, totals] of nativeTotals) {
-    for (const [currency, bucket] of totals) {
-      if (bucket.cents === 0) continue;
-      const rate = getConfiguredFxRate(workbook, currency, base);
-      const value =
-        rate > 0
-          ? Math.sign(bucket.cents) * roundMoney((Math.abs(bucket.cents) / 100) * rate)
-          : bucket.historicalCents / 100;
-      balances[id] = roundMoney(balances[id] + value);
-    }
-  }
-  return { ...balances };
+  return collectBalances(workbook, asOfDate, { valuation: true }).valuation;
 }
 
 export function getLedgerValuationBalances(workbook) {
@@ -197,30 +207,7 @@ export function getLedgerValuationBalances(workbook) {
 }
 
 export function getLedgerNativeBalancesByCurrencyAsOf(workbook, asOfDate = '') {
-  const cutoff = normalizeDateKey(asOfDate);
-  const accounts = indexAccounts(workbook);
-  const balances = Object.create(null);
-  (workbook && workbook.accounts ? workbook.accounts : []).forEach((account) => {
-    balances[account.id] = {};
-  });
-  (workbook && workbook.transactions ? workbook.transactions : []).forEach((transaction) => {
-    const date = normalizeDateKey(transaction && transaction.date);
-    if (cutoff && date && date > cutoff) {
-      return;
-    }
-    (transaction.lines || []).forEach((line) => {
-      const account = accounts.get(line.accountId);
-      if (!account) {
-        return;
-      }
-      const currency = getLineCurrency(workbook, account, line);
-      const amount = Number(line && line.amount) || 0;
-      balances[account.id][currency] = roundMoney(
-        (balances[account.id][currency] || 0) + getLineBalanceSign(account, line) * amount
-      );
-    });
-  });
-  return { ...balances };
+  return collectBalances(workbook, asOfDate, { byCurrency: true }).nativeByCurrency;
 }
 
 export function getLedgerNativeBalancesByCurrency(workbook) {
@@ -246,11 +233,13 @@ function getCurrencyIntegrityFromBuckets(workbook, account, currencyBalances) {
   };
 }
 
-function getLedgerTrustedBaseBalanceSnapshotAsOf(workbook, asOfDate = '') {
-  const historical = getLedgerHistoricalBalancesAsOf(workbook, asOfDate);
-  const valuation = getLedgerValuationBalancesAsOf(workbook, asOfDate);
-  const nativeByCurrency = getLedgerNativeBalancesByCurrencyAsOf(workbook, asOfDate);
-  return getTrustedBaseBalanceSnapshot(workbook, historical, valuation, nativeByCurrency);
+function collectSnapshot(workbook, asOfDate, native = false) {
+  return collectBalances(workbook, asOfDate, {
+    amountField: 'baseAmount',
+    native,
+    valuation: true,
+    byCurrency: true
+  });
 }
 
 function getTrustedBaseBalanceSnapshot(workbook, historical, valuation, nativeByCurrency) {
@@ -284,7 +273,8 @@ function getTrustedBaseBalanceSnapshot(workbook, historical, valuation, nativeBy
 }
 
 export function getLedgerTrustedBaseBalancesAsOf(workbook, asOfDate = '') {
-  return getLedgerTrustedBaseBalanceSnapshotAsOf(workbook, asOfDate).balances;
+  const { amounts, valuation, nativeByCurrency } = collectSnapshot(workbook, asOfDate);
+  return getTrustedBaseBalanceSnapshot(workbook, amounts, valuation, nativeByCurrency).balances;
 }
 
 export function getLedgerTrustedBaseBalances(workbook) {
@@ -292,10 +282,8 @@ export function getLedgerTrustedBaseBalances(workbook) {
 }
 
 export function getLedgerDisplayBalancesAsOf(workbook, asOfDate = '') {
-  const nativeByCurrency = getLedgerNativeBalancesByCurrencyAsOf(workbook, asOfDate);
-  const valuation = getLedgerValuationBalancesAsOf(workbook, asOfDate);
-  const historical = getLedgerHistoricalBalancesAsOf(workbook, asOfDate);
-  return getDisplayBalances(workbook, historical, valuation, nativeByCurrency);
+  const { amounts, valuation, nativeByCurrency } = collectSnapshot(workbook, asOfDate);
+  return getDisplayBalances(workbook, amounts, valuation, nativeByCurrency);
 }
 
 function getDisplayBalances(workbook, historical, valuation, nativeByCurrency) {
@@ -343,7 +331,12 @@ function getDisplayBalances(workbook, historical, valuation, nativeByCurrency) {
 }
 
 export function getAccountBalanceSnapshotAsOf(workbook, asOfDate = '') {
-  const trustedBase = getLedgerTrustedBaseBalanceSnapshotAsOf(workbook, asOfDate);
+  const { amounts, native, valuation, nativeByCurrency } = collectSnapshot(
+    workbook,
+    asOfDate,
+    true
+  );
+  const trustedBase = getTrustedBaseBalanceSnapshot(workbook, amounts, valuation, nativeByCurrency);
   const display = getDisplayBalances(
     workbook,
     trustedBase.historical,
@@ -352,7 +345,7 @@ export function getAccountBalanceSnapshotAsOf(workbook, asOfDate = '') {
   );
   return {
     historical: trustedBase.historical,
-    native: getLedgerNativeBalancesAsOf(workbook, asOfDate),
+    native,
     valuation: trustedBase.valuation,
     trustedBase: trustedBase.balances,
     display: display.balances,

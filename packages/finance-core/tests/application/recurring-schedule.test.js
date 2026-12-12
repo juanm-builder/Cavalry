@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getRecurringCommitmentSummaryByCategory,
   getRecurringOccurrenceDatesForMonth,
   getRecurringOccurrencesForSheet,
   getRecurringScheduleSummary
@@ -68,6 +69,49 @@ describe('date-bounded recurring schedules', () => {
         '2026-09'
       )
     ).toEqual(['2026-09-01', '2026-09-08', '2026-09-15']);
+  });
+
+  it('preserves weekly cadence across decades and leap years without moving a future start', () => {
+    const weekly = tracker({ anchorDate: '1980-01-01', frequency: 'Weekly' });
+    const biweekly = tracker({ anchorDate: '2000-01-01', frequency: 'Every 2 Weeks' });
+    expect(getRecurringOccurrenceDatesForMonth(weekly, '2026-06')).toEqual([
+      '2026-06-02',
+      '2026-06-09',
+      '2026-06-16',
+      '2026-06-23',
+      '2026-06-30'
+    ]);
+    expect(getRecurringOccurrenceDatesForMonth(biweekly, '2028-02')).toEqual([
+      '2028-02-05',
+      '2028-02-19'
+    ]);
+    expect(getRecurringOccurrenceDatesForMonth(biweekly, '1999-12')).toEqual([]);
+    expect(getRecurringOccurrenceDatesForMonth(biweekly, '2000-01')).toEqual([
+      '2000-01-01',
+      '2000-01-15',
+      '2000-01-29'
+    ]);
+  });
+
+  it('keeps reserved property names as ordinary category IDs for amounts and missing FX', () => {
+    const ids = ['__proto__', 'constructor', 'toString'];
+    const workbook = {
+      currency: 'PHP',
+      categories: ids.map((id) => ({ id, name: id, type: 'expense' })),
+      recurringItems: ids.flatMap((categoryId) => [
+        tracker({ id: `local-${categoryId}`, categoryId }),
+        tracker({ id: `foreign-${categoryId}`, categoryId, currency: 'EUR' })
+      ])
+    };
+    const summary = getRecurringCommitmentSummaryByCategory(workbook, { monthKey: '2026-09' });
+    expect(summary.total).toBe(1500);
+    expect(summary.unresolvedCount).toBe(3);
+    for (const id of ids) {
+      expect(summary.totalsByCategory[id]).toBe(500);
+      expect(summary.unresolvedByCategory[id]).toEqual([
+        expect.objectContaining({ recurringItemId: `foreign-${id}` })
+      ]);
+    }
   });
 
   it('projects one-month amounts, accounts and due dates without changing neighboring months', () => {

@@ -371,8 +371,7 @@ function getDuplicateCandidate(workbook, composerInput, existingIndex) {
   }
   return (
     getWorkbookTransactions(workbook).find((transaction) => {
-      const assignments = existingTransactionAssignments(workbook, transaction);
-      return (
+      const sameDetails =
         normalizeTemplate(transaction && transaction.template) === template &&
         asString(
           (transaction && (transaction.originalCurrency || transaction.currency)) ||
@@ -383,7 +382,10 @@ function getDuplicateCandidate(workbook, composerInput, existingIndex) {
         (composerInput.categorySplits?.length ||
           asLegacyId(transaction && transaction.categoryId) === categoryId) &&
         sameCategorySplits(transaction.categorySplits, composerInput.categorySplits) &&
-        normalizeDuplicateDescription(transaction && transaction.description) === description &&
+        normalizeDuplicateDescription(transaction && transaction.description) === description;
+      if (!sameDetails) return false;
+      const assignments = existingTransactionAssignments(workbook, transaction);
+      return (
         assignments.primaryAccountId === primaryAccountId &&
         (!movesBetweenAccounts || assignments.secondaryAccountId === secondaryAccountId)
       );
@@ -422,9 +424,8 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
     getRawValue(rawInput, 'recurringTrackingMode', 'none')
   );
   const selectedRecurringItemId = asString(getRawValue(rawInput, 'recurringItemId', ''));
-  const recurringOccurrenceDate = normalizeDateKey(
-    getRawValue(rawInput, 'recurringOccurrenceDate', '')
-  );
+  const requestedOccurrenceDate = asString(getRawValue(rawInput, 'recurringOccurrenceDate', ''));
+  const recurringOccurrenceDate = normalizeDateKey(requestedOccurrenceDate);
   const linkedRecurringItem =
     recurringTrackingMode === 'link' && selectedRecurringItemId
       ? getWorkbookRecurringItem(workbook, selectedRecurringItemId)
@@ -440,7 +441,12 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
           code: 'missing_recurring_item',
           message: 'Choose a valid bill or subscription tracker.'
         }
-      : null;
+      : linkedRecurringItem && requestedOccurrenceDate && !recurringOccurrenceDate
+        ? {
+            code: 'invalid_recurring_occurrence_date',
+            message: 'Choose a valid bill occurrence date.'
+          }
+        : null;
   const rawFxRateToBase = getRawValue(
     rawInput,
     'fxRateToBase',

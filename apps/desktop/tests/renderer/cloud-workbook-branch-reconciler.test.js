@@ -40,6 +40,40 @@ function notice() {
 }
 
 describe('reviewed Cloud workbook reconciliation', () => {
+  it('rejects an unrelated download before sharing a review or changing either workbook', async () => {
+    const currentWorkbook = workbook([transaction('local', 'Local')]);
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        conflictNoticeId: 'conflict-1',
+        sourceWorkbook: currentWorkbook
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        workbook: { ...workbook([transaction('other', 'Other')]), id: 'other-plan' },
+        metadata: { revision: 5 }
+      });
+    const publishConflictReport = vi.fn();
+    const persistMergedWorkbook = vi.fn();
+
+    const { result } = await reconcileReviewedCloudWorkbookConflict({
+      currentWorkbook,
+      userId: 'owner-1',
+      notice: notice(),
+      payload: { conflictNoticeId: 'conflict-1', choices: [] },
+      invoke,
+      applyRemoteState: vi.fn(),
+      persistMergedWorkbook,
+      publishConflictReport
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'cloud_workbook_identity_mismatch' });
+    expect(publishConflictReport).not.toHaveBeenCalled();
+    expect(persistMergedWorkbook).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
   it('commits a safe union when an old choice is no longer needed', async () => {
     const base = workbook([transaction('shared', 'Original')]);
     const source = workbook([

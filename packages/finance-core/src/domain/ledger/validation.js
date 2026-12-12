@@ -2,18 +2,30 @@ import { getStoredCategorySplitIssue } from './category-splits.js';
 import { roundMoney } from '../money.js';
 
 export function isTransactionBalanced(transaction) {
-  const lines = transaction && transaction.lines ? transaction.lines : [];
-  const debitBase = roundMoney(
-    lines
-      .filter((line) => line.direction === 'debit')
-      .reduce((sum, line) => sum + (Number(line.baseAmount) || 0), 0)
+  const lines = transaction?.lines;
+  if (!Array.isArray(lines) || lines.length < 2) return false;
+  let debitBase = 0;
+  let creditBase = 0;
+  let debits = 0;
+  for (const line of lines) {
+    if (line?.baseAmount == null || line.baseAmount === '') return false;
+    const amount = Number(line.baseAmount);
+    if (!Number.isFinite(amount)) return false;
+    if (line.direction === 'debit') {
+      debitBase += amount;
+      debits += 1;
+    } else if (line.direction === 'credit') {
+      creditBase += amount;
+    } else return false;
+  }
+  // A one-cent difference can be represented as slightly less than 0.01.
+  return (
+    debits > 0 &&
+    debits < lines.length &&
+    Number.isFinite(debitBase) &&
+    Number.isFinite(creditBase) &&
+    roundMoney(debitBase) === roundMoney(creditBase)
   );
-  const creditBase = roundMoney(
-    lines
-      .filter((line) => line.direction === 'credit')
-      .reduce((sum, line) => sum + (Number(line.baseAmount) || 0), 0)
-  );
-  return Math.abs(debitBase - creditBase) < 0.01;
 }
 
 export function validateLedgerWorkbook(workbook) {

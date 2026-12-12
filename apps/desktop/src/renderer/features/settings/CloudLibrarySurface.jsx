@@ -1,5 +1,5 @@
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { useActionBindings } from '../../shared/action-binding.jsx';
@@ -74,6 +74,11 @@ function CloudWorkbookRow({
 }) {
   const actions = useActionBindings();
   const item = normalizeCloudWorkbook(workbook);
+  const removeButton = useRef(null);
+  const cancelRemoval = () => {
+    onCancelRemoval();
+    removeButton.current?.focus();
+  };
   const queuedCreate = item.pending && !item.inCloud;
   const metadata = [item.year, item.currency, item.updatedAt].filter(Boolean).join(' • ');
 
@@ -101,43 +106,65 @@ function CloudWorkbookRow({
           <Icon name="open_in_new" />
           Open
         </PrivateValue>
-        {confirmingRemoval ? (
-          <>
-            <PrivateValue
-              as="button"
-              aria-label={
-                queuedCreate
-                  ? `Confirm canceling upload of ${item.name}`
-                  : `Confirm deletion of ${item.name} from iCloud`
-              }
-              className="btn btn-danger settings-cloud-remove"
-              disabled={pending || !item.id}
-              type="button"
-              {...actions.action('delete-cloud-workbook', { workbookId: item.id })}
-            >
-              <Icon name="delete_forever" />
-              {queuedCreate ? 'Cancel Upload' : 'Delete'}
-            </PrivateValue>
-            <button className="btn" disabled={pending} onClick={onCancelRemoval} type="button">
-              Cancel
-            </button>
-          </>
-        ) : (
+        <PrivateValue
+          as="button"
+          aria-expanded={confirmingRemoval}
+          aria-label={
+            queuedCreate ? `Cancel upload of ${item.name}` : `Delete ${item.name} from iCloud`
+          }
+          className="btn settings-cloud-remove"
+          disabled={pending || !item.id}
+          onClick={() => (confirmingRemoval ? cancelRemoval() : onRequestRemoval(item.id))}
+          ref={removeButton}
+          type="button"
+        >
+          <Icon name="delete_outline" />
+          {queuedCreate ? 'Cancel Upload' : 'Delete'}
+        </PrivateValue>
+      </div>
+      {confirmingRemoval ? (
+        <div
+          aria-label="Confirm iCloud action"
+          className="settings-cloud-confirmation"
+          onKeyDown={(event) => {
+            if (!pending && event.key === 'Escape') {
+              event.preventDefault();
+              cancelRemoval();
+            }
+          }}
+          role="group"
+        >
+          <PrivateValue as="span">
+            {queuedCreate
+              ? `Cancel the upload of “${item.name}”?`
+              : `Delete “${item.name}” from iCloud?`}
+          </PrivateValue>
+          <button
+            autoFocus
+            className="btn"
+            disabled={pending}
+            onClick={cancelRemoval}
+            type="button"
+          >
+            Cancel
+          </button>
           <PrivateValue
             as="button"
             aria-label={
-              queuedCreate ? `Cancel upload of ${item.name}` : `Delete ${item.name} from iCloud`
+              queuedCreate
+                ? `Confirm canceling upload of ${item.name}`
+                : `Confirm deletion of ${item.name} from iCloud`
             }
-            className="btn settings-cloud-remove"
+            className="btn btn-danger settings-cloud-remove"
             disabled={pending || !item.id}
-            onClick={() => onRequestRemoval(item.id)}
             type="button"
+            {...actions.action('delete-cloud-workbook', { workbookId: item.id })}
           >
-            <Icon name="delete_outline" />
-            {queuedCreate ? 'Cancel Upload' : 'Delete'}
+            <Icon name="delete_forever" />
+            {queuedCreate ? 'Confirm Cancellation' : 'Confirm Delete'}
           </PrivateValue>
-        )}
-      </div>
+        </div>
+      ) : null}
     </li>
   );
 }

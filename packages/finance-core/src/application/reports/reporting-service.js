@@ -2,12 +2,11 @@ import { getTransactionCategoryAllocations } from '../../domain/ledger/category-
 import { normalizeDateKey, roundMoney } from '../../domain/money.js';
 import {
   addCashMovement,
-  createTransactionContributionReader,
-  getTransactionContributions
+  createTransactionContributionReader
 } from '../../domain/ledger/transaction-contributions.js';
 import {
   getAssetLiabilityTotalsAsOf,
-  getLedgerHistoricalBalances
+  getLedgerHistoricalBalancesAsOf
 } from '../../domain/ledger/balances.js';
 
 function asString(value) {
@@ -33,10 +32,8 @@ export function getReportTransactionDate(transaction) {
 }
 
 export function getReportMonthKey(transaction) {
-  const date = getReportTransactionDate(transaction);
-  return date && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? date.slice(0, 7)
-    : asString(transaction && transaction.monthKey);
+  const date = asString(transaction && transaction.date);
+  return date ? normalizeDateKey(date).slice(0, 7) : asString(transaction && transaction.monthKey);
 }
 
 function categoryMap(workbook) {
@@ -57,24 +54,24 @@ function accountMap(workbook) {
   );
 }
 
-function isInDateRange(transaction, options = {}) {
-  const monthKey = getReportMonthKey(transaction);
+export function getReportTransactions(workbook, options = {}) {
+  const transactions = asArray(workbook?.transactions);
   const startMonth = asString(options.startMonth);
   const endMonth = asString(options.endMonth);
-  if (startMonth && monthKey && monthKey < startMonth) return false;
-  if (endMonth && monthKey && monthKey > endMonth) return false;
-  const date = getReportTransactionDate(transaction);
   const start = normalizeDateKey(options.start || options.startDate);
   const end = normalizeDateKey(options.end || options.endDate);
-  if (start && date && date < start) return false;
-  if (end && date && date > end) return false;
-  return true;
-}
-
-export function getReportTransactions(workbook, options = {}) {
-  return asArray(workbook && workbook.transactions).filter((transaction) =>
-    isInDateRange(transaction, options)
-  );
+  if (!start && !end && !startMonth && !endMonth) return transactions.slice();
+  return transactions.filter((transaction) => {
+    // Legacy month-only records are valid for monthly reports but have no exact date.
+    if (startMonth || endMonth) {
+      const monthKey = getReportMonthKey(transaction);
+      if (!monthKey || (startMonth && monthKey < startMonth) || (endMonth && monthKey > endMonth))
+        return false;
+    }
+    if (!start && !end) return true;
+    const date = normalizeDateKey(transaction?.date);
+    return !!date && (!start || date >= start) && (!end || date <= end);
+  });
 }
 
 function makeCashFlowBucket(monthKey = '') {
@@ -196,8 +193,9 @@ export function buildCategorySpendingReport(workbook, options = {}) {
   let total = 0;
   let transferCount = 0;
   let transactionCount = 0;
+  const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
-    const contribution = getTransactionContributions(workbook || {}, transaction || {});
+    const contribution = readContribution(transaction);
     if (contribution.eventKind === 'transfer') {
       transferCount += 1;
       return;
@@ -258,8 +256,9 @@ export function buildIncomeExpenseBreakdown(workbook, options = {}) {
 export function buildTopDescriptionReport(workbook, options = {}) {
   const groups = new Map();
   const transactions = getReportTransactions(workbook, options);
+  const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
-    const contribution = getTransactionContributions(workbook || {}, transaction || {});
+    const contribution = readContribution(transaction);
     const kind = contribution.flowKind;
     if (!contribution.resolved || contribution.eventKind === 'transfer') {
       return;
@@ -299,8 +298,9 @@ export function buildTopDescriptionReport(workbook, options = {}) {
 }
 
 export function buildAccountBalanceSummary(workbook, options = {}) {
-  const balances = getLedgerHistoricalBalances(workbook || {});
-  const totals = getAssetLiabilityTotalsAsOf(workbook || {}, options.asOfDate || '');
+  const cutoff = normalizeDateKey(options.asOfDate);
+  const balances = getLedgerHistoricalBalancesAsOf(workbook || {}, cutoff);
+  const totals = getAssetLiabilityTotalsAsOf(workbook || {}, cutoff);
   const accounts = asArray(workbook && workbook.accounts).map((account) => ({
     accountId: asString(account && account.id),
     accountName: asString(account && account.name),
@@ -312,7 +312,7 @@ export function buildAccountBalanceSummary(workbook, options = {}) {
   const accountIds = new Set(accounts.map((account) => account.accountId));
   const missingAccountIds = Array.from(
     new Set(
-      asArray(workbook && workbook.transactions).flatMap((transaction) => {
+      getReportTransactions(workbook, { end: cutoff }).flatMap((transaction) => {
         return asArray(transaction && transaction.lines)
           .map((line) => asString(line && line.accountId))
           .filter((id) => id && !accountIds.has(id));

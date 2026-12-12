@@ -54,6 +54,7 @@
 
 .selected-account-copy {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .selected-account-copy strong,
@@ -171,7 +172,7 @@
 .account-history-interactive-point:focus-visible .account-history-svg-tooltip {
   display: block;
   opacity: 1;
-  pointer-events: all;
+  pointer-events: none;
 }
 
 .account-history-interactive-point:focus-visible .account-history-dot {
@@ -345,6 +346,8 @@
 
 .account-transaction-detail-impact {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
@@ -405,11 +408,9 @@
 }
 
 .account-transaction-balance-flow strong {
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .account-transaction-flow-change {
@@ -453,6 +454,7 @@
 
 .account-transaction-detail-list dd {
   max-width: 62%;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: 11px;
   font-weight: 650;
@@ -516,6 +518,8 @@
 }
 
 .account-detail-grid b {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   text-align: right;
 }
 
@@ -553,6 +557,7 @@
 }
 
 .accounts-register-toolbar {
+  container: account-filters / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -588,25 +593,19 @@
   gap: 10px;
 }
 
-.accounts-register-filters > select {
-  width: 100%;
+@container account-filters (max-width: 480px) {
+  .accounts-register-toolbar .accounts-register-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .accounts-register-filters .accounts-search {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+
+.accounts-register-filters .cavalry-select-trigger {
   min-height: 42px;
-  padding: 0 34px 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--field-bg, var(--panel));
-  color: var(--text);
-  font: inherit;
-}
-
-.accounts-register-filters > select:hover {
-  border-color: var(--info);
-}
-
-.accounts-register-filters > select:focus-visible {
-  border-color: var(--focus-ring);
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
 }
 
 .accounts-search {
@@ -669,9 +668,29 @@
 
 .account-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 12px;
   margin-top: 16px;
+}
+
+.account-collection {
+  container: accounts / inline-size;
+  margin-top: 16px;
+}
+
+.account-group :is(.account-card-grid, .account-compact-list) {
+  margin-top: 0;
+}
+
+@container accounts (max-width: 720px) {
+  .account-collection .account-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container accounts (max-width: 460px) {
+  .account-collection .account-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .account-compact-list {
@@ -841,7 +860,12 @@
 .account-list-card-main:hover,
 .account-list-card-main:focus-visible {
   background: color-mix(in srgb, var(--account-brand) 5%, transparent);
-  outline: none;
+}
+
+.account-list-card .account-list-card-main:focus-visible,
+.account-create-slot > button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: -3px;
 }
 
 .account-list-card-main > .mini-icon,
@@ -922,6 +946,12 @@
   align-self: center;
 }
 
+.account-collection .account-card-grid .account-list-card-financial b,
+.account-collection .account-list-card-financial small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .account-card-grid .account-list-card-financial small {
   grid-column: 1 / -1;
   grid-row: 2;
@@ -962,6 +992,9 @@
 }
 .selected-account-balance b {
   font-size: clamp(24px, 2vw, 32px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .selected-account-balance span {
   margin-top: 5px;
@@ -1024,6 +1057,7 @@
 }
 .selected-account-actions .btn {
   min-width: 0;
+  white-space: normal;
   padding-inline: 10px;
   font-size: 11px;
 }
@@ -2417,6 +2451,7 @@ html[data-theme='dark'] .institution-mark.institution-mark.has-logo {
 
 .account-flow-form .field input,
 .account-flow-form .field select,
+.account-flow-form .field .cavalry-select-trigger,
 .account-flow-form .field textarea,
 .account-flow-form .institution-select input {
   min-height: 52px;

@@ -1,6 +1,7 @@
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect } from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon, CavalryIconDisc } from '../../shared/CavalryIcon.jsx';
 import { createPortal } from 'react-dom';
 
@@ -256,6 +257,7 @@ export function ModalFrame({ title, error, children, onBack, onCancel, className
         as="section"
         aria-labelledby="account-create-title"
         aria-modal="true"
+        ref={manageDialogFocus}
         className={`modal-card account-create-modal ${className}`}
         role="dialog"
       >
@@ -312,6 +314,9 @@ export function TextField({
         {icon ? <Icon name={icon} /> : null}
         <input
           {...inputProps}
+          data-initial-focus={
+            id === 'create-account-name' || id === 'edit-account-name' || undefined
+          }
           aria-describedby={helpId}
           id={id}
           onChange={(event) => onChange(event.target.value)}

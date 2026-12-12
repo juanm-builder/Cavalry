@@ -160,3 +160,39 @@ describe('CavalrySelect', () => {
     expect(container.querySelector('input[name="kind"]').value).toBe('biller');
   });
 });
+
+it('keeps an edge dropdown on screen and navigates in visual group order', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(
+    <>
+      <Harness onChange={onChange} options={[ACCOUNTS[0], ACCOUNTS[2], ACCOUNTS[1], ACCOUNTS[3]]} />
+      <button type="button">Next field</button>
+    </>
+  );
+  const control = screen.getByRole('combobox');
+  vi.spyOn(control, 'getBoundingClientRect').mockReturnValue({
+    top: window.innerHeight - 62,
+    bottom: window.innerHeight - 20,
+    width: 80,
+    left: window.innerWidth - 100
+  });
+  await user.click(control);
+  const { style } = screen.getByRole('listbox');
+  expect(parseFloat(style.left) + parseFloat(style.width)).toBeLessThanOrEqual(
+    window.innerWidth - 12
+  );
+  expect(style.top).toBe('auto');
+  await user.keyboard('{ArrowDown}');
+  expect(
+    document.getElementById(control.getAttribute('aria-activedescendant')).textContent
+  ).toContain('Bank');
+  await user.keyboard('{End}');
+  expect(
+    document.getElementById(control.getAttribute('aria-activedescendant')).textContent
+  ).toContain('Credit Card');
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next field' }));
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});

@@ -187,12 +187,28 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
     return { ok: true, envelope };
   }
 
-  function queueSave(entry) {
-    if (!entry || seeding || entry.status !== 'ready') return;
-    const previous = entry.writePromise || Promise.resolve({ ok: true });
-    const operation = previous.catch(() => undefined).then(() => saveCurrent(entry));
-    entry.writePromise = operation;
-    void operation.catch(() => undefined);
+  function savePendingChanges(entry) {
+    if (entry.writePromise) return entry.writePromise;
+    // Combine synchronous changes and write again only if the payload changed
+    // during the native save. A completed attempt must never shadow a retry.
+    entry.writePromise = Promise.resolve().then(async () => {
+      try {
+        while (entry.dirty) {
+          const result = await saveCurrent(entry);
+          if (!result.ok) return result;
+        }
+        return { ok: true };
+      } finally {
+        entry.writePromise = null;
+      }
+    });
+    return entry.writePromise;
+  }
+
+  function markChanged(entry) {
+    entry.changeSequence += 1;
+    entry.dirty = true;
+    if (entry.status === 'ready') void savePendingChanges(entry).catch(() => undefined);
   }
 
   const storage = Object.freeze({
@@ -207,9 +223,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       if (entryKey && !seeding) {
         const entry = entries.get(entryKey);
         entry.values.set(normalizedKey, String(value));
-        entry.changeSequence += 1;
-        entry.dirty = true;
-        queueSave(entry);
+        markChanged(entry);
       }
     },
     removeItem(key) {
@@ -218,9 +232,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       if (entryKey && !seeding) {
         const entry = entries.get(entryKey);
         entry.values.delete(normalizedKey);
-        entry.changeSequence += 1;
-        entry.dirty = true;
-        queueSave(entry);
+        markChanged(entry);
       }
     }
   });
@@ -260,7 +272,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
 
     const operation = (async () => {
       if (entry.dirty) {
-        const recovered = await saveCurrent(entry);
+        const recovered = await savePendingChanges(entry);
         return recovered && recovered.ok
           ? { ok: true, status: 'recovered' }
           : recovered || durableFailure(null);

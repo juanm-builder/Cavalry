@@ -91,8 +91,24 @@ function SessionContent({ routeId, routeModels, onAction }) {
       }),
     [state.workbook, assistantConnected, assistantAsked]
   );
-  const handleAction = application.handleFallbackAction;
+  const handleAction = (action) => {
+    if (
+      action?.type === 'route/navigate' &&
+      action.payload?.routeId === 'settings' &&
+      action.payload.sectionId === 'settings-advisor'
+    ) {
+      onAction?.(action);
+      application.assistant.openSettings('settings-advisor');
+      return;
+    }
+    return application.handleFallbackAction(action);
+  };
+  const openAssistant = () => {
+    setChecklistOpen(false);
+    setAssistantOpen(true);
+  };
   const openSetupGuide = () => {
+    setAssistantOpen(false);
     onboarding.setChecklistDismissed(false);
     setChecklistOpen(true);
   };
@@ -224,7 +240,8 @@ function SessionContent({ routeId, routeModels, onAction }) {
       pendingDraftCount={pendingDraftCount}
       update={autoUpdate}
       onNavigate={navigate}
-      onAskAssistant={() => setAssistantOpen(true)}
+      assistantOpen={assistantOpen}
+      onAskAssistant={() => (assistantOpen ? setAssistantOpen(false) : openAssistant())}
       onAddTransaction={() => {
         navigate('ledger');
         application.handleTransactionAction({ type: 'open-ledger-composer', payload: {} });
@@ -261,7 +278,7 @@ function SessionContent({ routeId, routeModels, onAction }) {
         executeTool={application.assistant.executeTool}
         isOpen={assistantOpen}
         onClose={() => setAssistantOpen(false)}
-        onOpen={() => setAssistantOpen(true)}
+        onOpen={openAssistant}
         onOpenReference={openAssistantReference}
         onOpenSettings={(sectionId) => {
           application.assistant.openSettings(sectionId);

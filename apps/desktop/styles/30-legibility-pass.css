@@ -752,14 +752,18 @@
 
 .cavalry-select-trigger,
 .cavalry-select-menu .categorized-select-group > button {
-  display: flex;
-  align-items: center;
-  min-width: 0;
+  width: 100%;
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(46%) 18px;
+}
+
+.cavalry-select-trigger.is-plain,
+.cavalry-select-menu.is-plain .categorized-select-group > button {
+  grid-template-columns: minmax(0, 1fr) fit-content(46%) 18px;
 }
 
 .cavalry-select-trigger > span,
-.cavalry-select-option-label {
-  flex: 1 1 0;
+.cavalry-select-trigger-meta,
+.cavalry-select-option-meta {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -768,13 +772,9 @@
 
 .cavalry-select-trigger-meta,
 .cavalry-select-option-meta {
-  max-width: 45%;
-  overflow: hidden;
-  color: var(--text-dim);
   font-size: 11px;
+  color: var(--text-dim);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cavalry-select-trigger-meta:empty,
@@ -782,14 +782,57 @@
   display: none;
 }
 
-.cavalry-select-menu .categorized-select-group > button > :last-child {
-  flex: 0 0 20px;
+.cavalry-select-menu {
+  container: options / inline-size;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
 }
 
-/* Pointer and keyboard highlight share one look, so arrowing through the list
-   reads the same as hovering it. */
+.cavalry-select-menu .categorized-select-group-label {
+  font-family: var(--font-ledger);
+  font-size: 10px;
+}
+
+.cavalry-select-option-label,
+.cavalry-select-option-meta {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The trailing column belongs to the chevron/check, including in rows
+   without a secondary amount or currency. */
+.cavalry-select-trigger .categorized-select-chevron,
+.cavalry-select-menu [role='option'] > :last-child {
+  grid-column: -2;
+  justify-self: end;
+}
+
+.cavalry-select-trigger:has(.cavalry-select-trigger-meta:empty),
+.cavalry-select-menu .categorized-select-group > button:has(.cavalry-select-option-meta:empty) {
+  grid-template-columns: 20px minmax(0, 1fr) 18px;
+}
+
+.cavalry-select-trigger.is-plain:has(.cavalry-select-trigger-meta:empty),
+.cavalry-select-menu.is-plain
+  .categorized-select-group
+  > button:has(.cavalry-select-option-meta:empty) {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+
+.cavalry-select-menu .categorized-select-group > button {
+  border-radius: var(--radius-sm);
+  scroll-margin-block: 6px;
+}
+
 .cavalry-select-menu .categorized-select-group > button.is-active:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 10%, var(--control));
+  color: var(--text);
+  background: var(--ledger-hover);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.cavalry-select-menu .categorized-select-group > button.selected {
   color: var(--accent);
 }
 
@@ -811,13 +854,51 @@
   text-align: center;
 }
 
-/* The ledger skin squares off the dropdown chrome like every other control. */
-.cavalry-select-menu {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--panel);
+/* At narrow trigger widths keep names and full balances on separate lines. */
+@container options (max-width: 350px) {
+  .categorized-select-group > button:has(.cavalry-select-option-meta:not(:empty)) {
+    row-gap: 2px;
+  }
+
+  .cavalry-select-option-meta:not(:empty) {
+    grid-column: 2 / -2;
+    grid-row: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .is-plain .cavalry-select-option-meta:not(:empty) {
+    grid-column-start: 1;
+  }
+
+  .categorized-select-group > button > :last-child {
+    grid-row: 1;
+  }
 }
 
-.cavalry-select-menu .categorized-select-group-label {
-  font-family: var(--font-ledger);
+/* Inline category creation is above its parent modal. Its portaled type
+   picker needs to clear the second backdrop as well. */
+body:has(.categorized-select-create-dialog) > .cavalry-select-menu {
+  z-index: 1310;
+}
+
+.categorized-select-create-dialog {
+  overflow: auto;
+  max-height: calc(100dvh - 48px);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.categorized-select-create-dialog input,
+.categorized-select-create-dialog footer button {
+  border-radius: var(--radius-md);
+}
+
+.categorized-select-create-dialog footer button {
+  color: var(--text);
+}
+
+.categorized-select-create-dialog footer button.btn-primary {
+  color: var(--accent-ink);
 }

@@ -1,6 +1,6 @@
 import { renderInBody } from '../../shared/render-in-body.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -9,6 +9,7 @@ import { ActionBindingProvider, useActionBindings } from '../../shared/action-bi
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { formatUiDateTime } from '../../shared/date-format.js';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import {
   buildDraftReviewFeatureModel,
@@ -92,7 +93,7 @@ function CheckpointPanel({
           </PrivateValue>
           <button
             className="btn btn-primary"
-            disabled={model.rollbackButton?.disabled}
+            disabled={model.rollbackButton?.disabled || !selectedChangeIds.length}
             type="button"
             {...withClick(
               actions.action('preview-checkpoint-rollback', {
@@ -106,18 +107,24 @@ function CheckpointPanel({
           </button>
         </div>
       </div>
-      <div className="ai-checkpoint-picker">
+      <div aria-label="Checkpoints" className="ai-checkpoint-picker" role="group">
         {asArray(model.pickerItems).map((item) => (
           <button
             key={item.checkpointId}
-            className={item.active ? 'active' : ''}
+            aria-pressed={item.active}
+            className={`ai-checkpoint-picker-item${item.active ? ' active' : ''}`}
             onClick={() => onSelectCheckpoint(item.checkpointId)}
             type="button"
           >
-            <PrivateValue as="strong">{item.checkpointId}</PrivateValue>
-            <PrivateValue as="small">
-              {formatUiDateTime(item.createdAt) || 'Unknown date'} · {item.appliedCount} applied
-            </PrivateValue>
+            <Icon name={item.active ? 'check_circle' : 'history'} />
+            <span>
+              <PrivateValue as="strong" title={item.checkpointId}>
+                {item.checkpointId}
+              </PrivateValue>
+              <PrivateValue as="small">
+                {formatUiDateTime(item.createdAt) || 'Unknown date'} · {item.appliedCount} applied
+              </PrivateValue>
+            </span>
           </button>
         ))}
       </div>
@@ -167,6 +174,7 @@ function DraftQueue({ items, selectedKey, onSelect, actions }) {
         {items.map((item) => (
           <button
             key={item.key}
+            aria-current={item.key === selectedKey ? 'true' : undefined}
             className={`ai-draft-queue-item ai-draft-money-info${item.key === selectedKey ? ' active' : ''}`}
             type="button"
             {...withClick(actions.action('select-ai-draft', { draftKey: item.key }), () =>
@@ -259,23 +267,37 @@ function EditableDraftField({
   onSaveEdit
 }) {
   const editing = edit?.key === fieldEditKey(draftId, row);
-  const interactive = row.editable === true;
+  const interactive = row.editable === true && !editing;
+  const field = useRef(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (editing)
+      field.current?.querySelector('[role="combobox"], input:not([type="hidden"])')?.focus();
+    else if (wasEditing.current) field.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const categoryField = /category_?id/i.test(String(row.key || ''));
   const categoryTypes = categoryTypesForRow(row);
   const categoryOptions = categoryOptionsForRow(row, edit?.value);
 
   function handleKeyDown(event) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
     if (event.key === 'Escape' && editing) {
       event.preventDefault();
       onCancelEdit();
       return;
     }
-    if (editing && event.key === 'Enter' && !event.shiftKey) {
+    if (editing && event.key === 'Enter' && !event.shiftKey && event.target.matches('input')) {
       event.preventDefault();
       onSaveEdit();
       return;
     }
-    if (!editing && interactive && (event.key === 'Enter' || event.key === 'F2')) {
+    if (interactive && ['Enter', ' ', 'F2'].includes(event.key)) {
       event.preventDefault();
       onStartEdit(draftId, row);
     }
@@ -284,7 +306,9 @@ function EditableDraftField({
   return (
     <PrivateValue
       as="div"
-      aria-label={interactive ? `${row.label}: ${row.value}. Double-click to edit.` : undefined}
+      ref={field}
+      aria-label={interactive ? `${row.label}: ${row.value}. Press Return to edit.` : undefined}
+      aria-keyshortcuts={interactive ? 'Enter F2 Space' : undefined}
       className={`ai-draft-readout${interactive ? ' ai-draft-editable-field' : ''}${editing ? ' is-editing' : ''}`}
       onDoubleClick={() => interactive && onStartEdit(draftId, row)}
       onKeyDown={handleKeyDown}
@@ -320,7 +344,7 @@ function EditableDraftField({
           ) : row.money ? (
             <FinancialValueInput
               aria-label={`Edit ${row.label}`}
-              autoFocus
+              aria-invalid={Boolean(edit.error)}
               className="ai-draft-inline-input amount"
               onChange={(event) => onChangeEdit(event.target.value)}
               value={edit.value}
@@ -328,7 +352,7 @@ function EditableDraftField({
           ) : (
             <input
               aria-label={`Edit ${row.label}`}
-              autoFocus
+              aria-invalid={Boolean(edit.error)}
               className={`ai-draft-inline-input${row.money ? ' amount' : ''}`}
               inputMode={row.valueType === 'number' ? 'decimal' : undefined}
               onChange={(event) => onChangeEdit(event.target.value)}
@@ -362,7 +386,7 @@ function EditableDraftField({
       )}
       <PrivateValue as="em">{row.description}</PrivateValue>
       {editing && edit.error ? (
-        <PrivateValue as="span" className="ai-draft-inline-error">
+        <PrivateValue as="span" className="ai-draft-inline-error" role="alert">
           {edit.error}
         </PrivateValue>
       ) : null}
@@ -469,10 +493,12 @@ function DraftDetail({
                   <strong>Proposed details</strong>
                   <small>These are the exact values Cavalry will use.</small>
                 </span>
-                <span className="ai-draft-edit-hint">
-                  <Icon name="edit" />
-                  Double-click a field to edit
-                </span>
+                {draft.proposedRows.some((row) => row.editable) ? (
+                  <span className="ai-draft-edit-hint">
+                    <Icon name="edit" />
+                    Double-click or press Return to edit
+                  </span>
+                ) : null}
               </div>
               <div className="ai-draft-detail-grid">
                 {draft.proposedRows.map((row) => (
@@ -494,10 +520,15 @@ function DraftDetail({
         </div>
         <SourceMetadata source={item.source} />
       </div>
+      {edit || (item.canApply && !selectedDraftIds.length) ? (
+        <p className="ai-draft-action-reason" role="status">
+          {edit ? 'Save or cancel your edit before deciding.' : 'Select a ready proposal to apply.'}
+        </p>
+      ) : null}
       <div className="ai-draft-detail-actions">
         <button
           className="btn ai-draft-action-reject"
-          disabled={!item.canReject}
+          disabled={!item.canReject || Boolean(edit)}
           onClick={onRequestReject}
           type="button"
         >
@@ -506,7 +537,7 @@ function DraftDetail({
         </button>
         <button
           className="btn btn-primary ai-draft-action-apply"
-          disabled={!item.canApply || !selectedDraftIds.length}
+          disabled={!item.canApply || !selectedDraftIds.length || Boolean(edit)}
           onClick={onRequestApply}
           type="button"
         >
@@ -533,9 +564,11 @@ function ConfirmationModal({
     <div className="modal-backdrop" onMouseDown={dismiss}>
       <PrivateValue
         as="section"
+        aria-describedby="draft-confirm-copy"
         aria-labelledby="draft-confirm-title"
         aria-modal="true"
         className="modal-card"
+        ref={manageDialogFocus}
         role="dialog"
       >
         <div className="page-header">
@@ -546,7 +579,7 @@ function ConfirmationModal({
             <Icon name="close" />
           </button>
         </div>
-        <PrivateValue as="p" className="panel-note">
+        <PrivateValue as="p" className="panel-note" id="draft-confirm-copy">
           {copy}
         </PrivateValue>
         {children}
@@ -760,7 +793,11 @@ function DraftReviewController({
                 selectedKey={activeKey}
               />
               <DraftDetail
-                edit={fieldEdit}
+                edit={
+                  selectedItem?.drafts.some((draft) => draft.id === fieldEdit?.draftId)
+                    ? fieldEdit
+                    : null
+                }
                 item={selectedItem}
                 onCancelEdit={() => setFieldEdit(null)}
                 onChangeEdit={(value) =>
@@ -808,7 +845,7 @@ function DraftReviewController({
         <ConfirmationModal
           confirmDisabled={!selectedDraftIds.length}
           confirmLabel="Apply Selected"
-          copy="Cavalry will apply only the selected ready proposals. This confirmation is required and will be recorded."
+          copy={`Cavalry will apply ${selectedDraftIds.length} selected proposal${selectedDraftIds.length === 1 ? '' : 's'} and record your confirmation.`}
           error={confirmation.error}
           onCancel={() => setConfirmation(null)}
           onConfirm={() =>
@@ -823,12 +860,23 @@ function DraftReviewController({
             })
           }
           title="Apply Draft"
-        />
+        >
+          <ul className="ai-draft-confirm-list">
+            {confirmation.item.drafts
+              .filter((draft) => selectedDraftIds.includes(draft.id))
+              .map((draft) => (
+                <li key={draft.id}>
+                  <PrivateValue as="strong">{draft.title}</PrivateValue>
+                  <PrivateValue as="small">{draft.summary}</PrivateValue>
+                </li>
+              ))}
+          </ul>
+        </ConfirmationModal>
       ) : null}
       {confirmation?.kind === 'reject' ? (
         <ConfirmationModal
           confirmLabel="Reject Draft"
-          copy="The proposal will remain in decision history and no workbook data will be applied."
+          copy={`Reject “${confirmation.item.title}”? The proposal will remain in decision history. Your workbook will stay unchanged.`}
           error={confirmation.error}
           onCancel={() => setConfirmation(null)}
           onConfirm={() =>

@@ -95,6 +95,8 @@ export function CavalryAssistantPanel({
       <PrivateValue
         as="button"
         aria-expanded={isOpen}
+        aria-hidden={isOpen || undefined}
+        tabIndex={isOpen ? -1 : 0}
         aria-label={isOpen ? 'Close Cavalry assistant' : 'Ask Cavalry'}
         className={`cavalry-assistant-launcher${isOpen ? ' open' : ''}${pending ? ' working' : ''}`}
         onClick={isOpen ? onClose : onOpen}
@@ -198,7 +200,7 @@ export function CavalryAssistantPanel({
             <PrivateValue as="span">
               {assistantSettingsOpen ? 'Preferences' : route.label}
             </PrivateValue>
-            <PrivateValue as="small">
+            <PrivateValue as="small" title={assistantSettingsOpen ? undefined : workbook?.name}>
               {assistantSettingsOpen ? '' : workbook?.name || 'Current workbook'}
             </PrivateValue>
           </div>
@@ -390,7 +392,7 @@ export function CavalryAssistantPanel({
                 disabled={pending || processingImages}
                 onChange={(event) => setComposer(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     submit();
                   }

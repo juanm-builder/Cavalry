@@ -156,3 +156,49 @@ describe('categorized select', () => {
     );
   });
 });
+
+it('previews category choices and dismisses only the innermost control on Escape', async () => {
+  const user = userEvent.setup();
+  const onValueChange = vi.fn();
+  const onEscape = vi.fn();
+  render(
+    <div
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onEscape();
+      }}
+    >
+      <CategorizedSelect
+        options={OPTIONS}
+        value="credit-card"
+        clearLabel="Any category"
+        onValueChange={onValueChange}
+        onCreateCategory={vi.fn()}
+        createCategoryTypes={['expense', 'debt']}
+      />
+    </div>
+  );
+  const trigger = screen.getByRole('combobox');
+  trigger.focus();
+  await user.keyboard('{ArrowDown}{ArrowDown}{Escape}');
+  expect(trigger.textContent).toContain('Credit Card Payment');
+  expect(onValueChange).not.toHaveBeenCalled();
+  await user.keyboard('foo{Enter}');
+  expect(onValueChange).toHaveBeenCalledWith('food');
+  await user.keyboard('{Enter}{Home}{Enter}');
+  expect(onValueChange).toHaveBeenLastCalledWith('');
+  await user.keyboard('{Enter}{End}{Enter}');
+  const dialog = within(screen.getByRole('dialog'));
+  expect(document.activeElement).toBe(dialog.getByLabelText('Category name'));
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Cancel' }));
+  await user.tab();
+  await user.tab();
+  expect(document.activeElement).toBe(dialog.getByRole('combobox'));
+  await user.keyboard('{Enter}{ArrowDown}{Escape}');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(screen.getByRole('dialog')).not.toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(onEscape).not.toHaveBeenCalled();
+});

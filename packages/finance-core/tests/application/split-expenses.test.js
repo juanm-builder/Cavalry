@@ -114,6 +114,30 @@ describe('split purchases', () => {
     ).toMatchObject({ value: 10, includedCount: 1 });
   });
 
+  it('matches reordered CSV allocations without conflating different splits or unsplit purchases', () => {
+    const { workbook: ledger } = submitManualTransactionCommand(workbook(), fields);
+    const previewFor = (categorySplits) => {
+      const source = submitManualTransactionCommand(workbook(), {
+        ...fields,
+        categoryId: categorySplits[0]?.categoryId || 'food',
+        categorySplits
+      });
+      expect(source.ok).toBe(true);
+      return buildImportPreview(ledger, exportTransactionsCsv(source.workbook)).summary;
+    };
+    expect(previewFor([...fields.categorySplits].reverse())).toMatchObject({
+      duplicateWarnings: 1,
+      readyRows: 0
+    });
+    expect(previewFor(fields.categorySplits.map((part) => ({ ...part, amount: 5 })))).toMatchObject(
+      {
+        duplicateWarnings: 0,
+        readyRows: 1
+      }
+    );
+    expect(previewFor([])).toMatchObject({ duplicateWarnings: 0, readyRows: 1 });
+  });
+
   it('keeps FX rounding consistent through portable workbook and CSV round trips', () => {
     const halves = fields.categorySplits.map((part) => ({ ...part, amount: 5 }));
     const input = {

@@ -1,8 +1,9 @@
+import { renderInBody } from '../../shared/render-in-body.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
-import { createPortal } from 'react-dom';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
 import { TransactionCategoryField } from './TransactionCategoryField.jsx';
@@ -306,6 +307,7 @@ function TransactionEditModalContent({ modal }) {
       <section
         aria-label="Edit Transaction"
         aria-modal="true"
+        ref={manageDialogFocus}
         className="modal-card transaction-edit-modal"
         data-account-context={contextKind}
         role="dialog"
@@ -509,7 +511,7 @@ function TransactionEditModalContent({ modal }) {
     </div>
   );
 
-  return typeof document === 'undefined' ? content : createPortal(content, document.body);
+  return renderInBody(content);
 }
 
 export function TransactionEditModal({ modal, onAction }) {

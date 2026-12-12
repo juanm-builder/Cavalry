@@ -751,3 +751,26 @@ describe('feature action callbacks', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 });
+
+it('keeps chart summaries above the page and returns keyboard focus to the selected period', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <DashboardRoute
+      model={{
+        layout: [{ id: 'flows' }],
+        currency: 'PHP',
+        timeline: { rows: [{ id: 'june', monthLabel: 'June', totals: { income: 50, outflow: 0 } }] }
+      }}
+    />
+  );
+  const bar = screen.getByRole('button', { name: /June inflows/ });
+  bar.focus();
+  await user.keyboard('{Enter}');
+  const summary = screen.getByRole('dialog');
+  expect(container.contains(summary)).toBe(false);
+  expect(document.activeElement).toBe(summary);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(bar);
+  await user.click(screen.getByRole('button', { name: 'Outflows' }));
+  expect(screen.getByText('No outflows in this period.')).not.toBeNull();
+});

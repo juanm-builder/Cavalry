@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "cavalry-desktop"
-version = "2.2.18"
+version = "2.2.19"
 dependencies = [
  "serde",
  "serde_json",

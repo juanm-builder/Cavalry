@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { getStatementCheck } from '@cavalry/finance-core';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 function Icon({ name, className = '' }) {
@@ -28,6 +29,7 @@ function ModalFrame({ title, error, children, onCancel, className = '' }) {
         as="section"
         aria-labelledby="account-modal-title"
         aria-modal="true"
+        ref={manageDialogFocus}
         className={`modal-card account-create-modal ${className}`}
         role="dialog"
       >
@@ -251,7 +253,12 @@ export function AccountConfirmationModal({ mode, account, error, onCancel, onCon
           <button className="btn" onClick={onCancel} type="button">
             Cancel
           </button>
-          <PrivateValue as="button" className="btn btn-primary" onClick={onConfirm} type="button">
+          <PrivateValue
+            as="button"
+            className={mode === 'delete' ? 'btn btn-danger' : 'btn btn-primary'}
+            onClick={onConfirm}
+            type="button"
+          >
             {content.button}
           </PrivateValue>
         </div>

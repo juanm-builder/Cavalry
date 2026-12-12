@@ -1,6 +1,7 @@
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { createPortal } from 'react-dom';
 
@@ -38,6 +39,7 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
         as="section"
         aria-label={`Transaction details for ${title}`}
         aria-modal="true"
+        ref={manageDialogFocus}
         className="modal-card account-transaction-detail-modal"
         role="dialog"
       >
@@ -59,7 +61,7 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
           </div>
           <button
             aria-label="Close transaction details"
-            autoFocus
+            data-initial-focus
             className="btn btn-icon account-transaction-detail-close"
             onClick={onClose}
             type="button"

@@ -1,7 +1,7 @@
 // Reporting preserves the established posted-flow classification used by schema-v2 workbooks.
 
 import { addCategoryTotals, getTransactionCategoryAllocations } from './category-splits.js';
-import { roundMoney } from '../money.js';
+import { normalizeDateKey, roundMoney } from '../money.js';
 import {
   addCashMovement,
   createTransactionContributionReader,
@@ -20,33 +20,13 @@ function formatISODate(date) {
   ].join('-');
 }
 
-function parseISODate(value) {
-  const match = String(value || '')
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) {
-    return null;
-  }
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return date.getFullYear() === Number(match[1]) &&
-    date.getMonth() === Number(match[2]) - 1 &&
-    date.getDate() === Number(match[3])
-    ? date
-    : null;
-}
-
-function normalizeDateKey(value) {
-  const direct = String(value || '')
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (direct) {
-    return parseISODate(direct[0]) ? direct[0] : '';
+function normalizeRangeDate(value) {
+  if (value == null || value === '') return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return normalizeDateKey(value);
   }
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  return formatISODate(date);
+  return Number.isNaN(date.getTime()) ? '' : formatISODate(date);
 }
 
 function normalizeMonthValue(value) {
@@ -84,8 +64,8 @@ function isTransactionWithinDateRange(transaction, start, end) {
 }
 
 function getTransactionsForDateRange(transactions, startDate, endDate) {
-  const start = normalizeDateKey(startDate);
-  const end = normalizeDateKey(endDate);
+  const start = normalizeRangeDate(startDate);
+  const end = normalizeRangeDate(endDate);
   return asArray(transactions).filter((transaction) => {
     return isTransactionWithinDateRange(transaction, start, end);
   });

@@ -14,6 +14,26 @@ function codes(list) {
 }
 
 describe('ledger invariants', () => {
+  it('checks posting currencies without scanning unrelated transactions for each account', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    for (let index = 0; index < 100; index += 1) {
+      workbook.accounts.push({ id: 'unused-' + index, group: 'asset', currency: 'PHP' });
+    }
+    const transaction = workbook.transactions.find((item) => item.id === 'txn-food-cash');
+    const lines = transaction.lines;
+    lines.find((line) => line.accountId === 'cash').currency = 'USD';
+    let reads = 0;
+    Object.defineProperty(transaction, 'lines', {
+      get() {
+        reads += 1;
+        return lines;
+      }
+    });
+    const report = validateLedgerInvariants(workbook);
+    expect(codes(report.warnings)).toContain('account_posting_currency_mismatch');
+    expect(reads).toBeLessThan(30);
+  });
+
   it('passes a balanced income and expense workbook with committed transactions', () => {
     const result = validateLedgerInvariants(makeIncomeAndExpenseWorkbook());
 

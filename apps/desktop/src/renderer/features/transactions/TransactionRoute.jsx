@@ -2,6 +2,7 @@ import { renderInBody } from '../../shared/render-in-body.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
@@ -12,7 +13,12 @@ import { ImportPreviewModal } from '../import-export/ImportPreviewModal.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import { TransactionCell } from './TransactionCell.jsx';
 import { TransactionEditModal } from './TransactionEditModal.jsx';
-import { FilterSidePanel, InlineFilterToolbar } from './TransactionFilters.jsx';
+import {
+  TypeTabs,
+  FilterSidePanel,
+  InlineFilterToolbar,
+  useLedgerPanel
+} from './TransactionFilters.jsx';
 
 function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
@@ -88,35 +94,11 @@ function StatCard({ label, value, subtitle, icon, tone, action, payload = {} }) 
   );
 }
 
-function TypeTabs({ activeType }) {
-  const actions = useActionBindings();
-  const types = [
-    ['all', 'All Transactions'],
-    ['income', 'Income'],
-    ['expense', 'Expenses'],
-    ['transfer', 'Transfers']
-  ];
-  return (
-    <div className="pill-tabs">
-      {types.map(([type, label]) => (
-        <PrivateValue
-          as="button"
-          key={type}
-          className={activeType === type ? 'active' : ''}
-          type="button"
-          {...actions.action('set-ledger-type', { ledgerType: type })}
-        >
-          {label}
-        </PrivateValue>
-      ))}
-    </div>
-  );
-}
-
 function TransactionTable({
   rows = [],
   emptyState,
   selectedTransactionId = '',
+  selectedRowRef,
   showRunningBalance = false
 }) {
   const actions = useActionBindings();
@@ -148,7 +130,7 @@ function TransactionTable({
     return (
       <PrivateValue as="div" className="transaction-empty-register">
         {createEntry}
-        <div className="empty-state compact-empty">
+        <div className="empty-state compact-empty" role="status">
           <PrivateValue as="strong">
             {emptyState || 'No transactions match this view.'}
           </PrivateValue>
@@ -160,7 +142,7 @@ function TransactionTable({
     <div
       className={`table-shell finance-table-shell${showRunningBalance ? ' transaction-table-with-balance' : ''}`}
     >
-      <table>
+      <table aria-label="Transactions">
         <thead>
           <tr>
             <th>Date</th>
@@ -180,12 +162,18 @@ function TransactionTable({
           {rows.map((row) => (
             <tr
               key={row.id}
+              aria-current={row.id === selectedTransactionId ? 'true' : undefined}
+              aria-haspopup="dialog"
+              ref={row.id === selectedTransactionId ? selectedRowRef : undefined}
               className={`transaction-row${
                 row.id === selectedTransactionId ? ' transaction-selected' : ''
               }`}
               onClick={(event) => openTransaction(row, event)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') openTransaction(row, event);
+                if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key))
+                  return;
+                event.preventDefault();
+                openTransaction(row, event);
               }}
               tabIndex="0"
             >
@@ -223,7 +211,7 @@ function Pagination({ pagination }) {
           Page 1
         </button>
       ) : null}
-      <PrivateValue as="span" className="table-page-copy">
+      <PrivateValue as="span" className="table-page-copy" role="status">
         {data.copy}
       </PrivateValue>
       <span className="rows-per-page">
@@ -329,6 +317,7 @@ function LegacyComposerModal({ modal }) {
         className="modal-card modal-card-wide"
         role="dialog"
         aria-modal="true"
+        ref={manageDialogFocus}
         aria-label={data.title || 'Transaction editor'}
       >
         <ModalHeader
@@ -590,6 +579,7 @@ function TransactionAccountField({
       <div className="transaction-account-control">
         <CavalrySelect
           aria-label={label}
+          data-initial-focus={field === 'primaryAccountId' || undefined}
           id={id}
           leadingIcon="account_balance_wallet"
           options={accountSelectOptions(options, disabledOptionId)}
@@ -822,8 +812,10 @@ function CreateTransactionWizard({ modal }) {
     <div className="modal-backdrop" data-react-modal="transaction-composer" onMouseDown={dismiss}>
       <PrivateValue
         as="div"
+        key={data.step}
         aria-label={data.title || 'Add Transaction'}
         aria-modal="true"
+        ref={manageDialogFocus}
         className={`modal-card transaction-wizard transaction-wizard-${data.step || 'type'}`}
         role="dialog"
       >
@@ -850,7 +842,13 @@ function DeleteModal({ modal }) {
   const dismiss = useModalDismiss(closeModal.onClick);
   return renderInBody(
     <div className="modal-backdrop" data-react-modal="transaction-delete" onMouseDown={dismiss}>
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Delete transaction">
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        ref={manageDialogFocus}
+        aria-label="Delete transaction"
+      >
         <ModalHeader
           badge="Delete Transaction"
           title={data.description || 'Transaction'}
@@ -902,11 +900,13 @@ function DetailField({ label, value, tone = '' }) {
   );
 }
 
-function DetailSidePanel({ modal }) {
+function DetailSidePanel({ modal, triggerRef }) {
   const data = asObject(modal);
   const actions = useActionBindings();
+  const { close, panelProps } = useLedgerPanel(triggerRef, 'close-modal');
   return (
     <aside
+      {...panelProps}
       aria-label="Transaction detail"
       aria-modal="false"
       className="transaction-side-panel transaction-detail-panel"
@@ -931,7 +931,7 @@ function DetailSidePanel({ modal }) {
           aria-label="Close transaction detail"
           className="btn btn-icon transaction-detail-close"
           type="button"
-          {...actions.action('close-modal')}
+          onClick={close}
         >
           <Icon name="close" />
         </button>
@@ -982,12 +982,14 @@ function DetailSidePanel({ modal }) {
           Edit Transaction
         </button>
         <button
-          aria-label="More transaction actions"
-          className="btn btn-icon"
+          aria-label="Delete transaction"
+          aria-haspopup="dialog"
+          className="btn btn-icon transaction-delete-button"
+          title="Delete transaction"
           type="button"
           {...actions.action('delete-transaction', { transactionId: data.transactionId })}
         >
-          <Icon name="more_horiz" />
+          <Icon name="delete" />
         </button>
       </div>
     </aside>
@@ -1005,6 +1007,8 @@ function TransactionRouteView({ model }) {
   const data = asObject(model);
   const actions = useActionBindings();
   const detailOpen = asObject(data.modal).type === 'detail';
+  const selectedRowRef = React.useRef(null);
+  const filterTriggerRef = React.useRef(null);
   const sidePanelOpen = detailOpen || data.filterOpen;
   return (
     <>
@@ -1035,7 +1039,8 @@ function TransactionRouteView({ model }) {
             </div>
             <InlineFilterToolbar
               activeFilterCount={data.activeFilterCount}
-              filterOpen={data.filterOpen}
+              filterOpen={!detailOpen && Boolean(data.filterOpen)}
+              triggerRef={filterTriggerRef}
               filters={data.filters}
               options={data.filterOptions}
             />
@@ -1043,14 +1048,16 @@ function TransactionRouteView({ model }) {
               emptyState={data.emptyState}
               rows={asArray(data.rows)}
               selectedTransactionId={detailOpen ? data.modal.transactionId : ''}
+              selectedRowRef={selectedRowRef}
               showRunningBalance={data.showRunningBalance}
             />
             <Pagination pagination={data.pagination} />
           </section>
           {detailOpen ? (
-            <DetailSidePanel modal={data.modal} />
+            <DetailSidePanel modal={data.modal} triggerRef={selectedRowRef} />
           ) : data.filterOpen ? (
             <FilterSidePanel
+              triggerRef={filterTriggerRef}
               activeFilterCount={data.activeFilterCount}
               filters={data.filters}
               options={data.filterOptions}

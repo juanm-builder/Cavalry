@@ -225,6 +225,7 @@ describe('durable cloud workbook sync repository', () => {
       legacyStorage: memoryStorage()
     });
     await repository.hydrate(scope());
+    host.invoke.mockClear();
 
     writeCloudWorkbookSyncState(repository.storage, scope().userId, scope().workbookId, {
       revision: 7,
@@ -239,6 +240,7 @@ describe('durable cloud workbook sync repository', () => {
       false
     );
     await expect(repository.flush(scope())).resolves.toEqual({ ok: true });
+    expect(host.invoke).toHaveBeenCalledTimes(1);
     expect(host.stored()).toMatchObject({
       syncState: { revision: 7, baseWorkbook: { name: 'Latest' } },
       autoSyncEnabled: false
@@ -255,6 +257,47 @@ describe('durable cloud workbook sync repository', () => {
       syncState: { revision: null, conflict: false, remoteDeleted: true },
       autoSyncEnabled: false
     });
+  });
+
+  it('flushes successfully after retrying a failed write with the newest sync state', async () => {
+    const host = hostHarness(envelope(confirmedState(2)));
+    const repository = createDurableCloudWorkbookSyncStorage({ invoke: host.invoke });
+    const { userId, workbookId } = scope();
+    await repository.hydrate(scope());
+    host.invoke.mockResolvedValueOnce({ ok: false, code: 'cloud_sync_state_save_failed' });
+    writeCloudWorkbookSyncState(repository.storage, userId, workbookId, confirmedState(3));
+    await expect(repository.flush(scope())).resolves.toMatchObject({
+      ok: false,
+      code: 'cloud_sync_state_save_failed'
+    });
+    expect(host.stored().syncState.revision).toBe(2);
+    writeCloudWorkbookAutoSyncPreference(repository.storage, userId, workbookId, false);
+    await expect(repository.hydrate(scope())).resolves.toMatchObject({
+      ok: true,
+      status: 'recovered'
+    });
+    await expect(repository.flush(scope())).resolves.toEqual({ ok: true });
+    expect(host.stored()).toEqual(envelope(confirmedState(3), false));
+  });
+
+  it('serializes changes made during a native save and flushes the last revision', async () => {
+    const host = hostHarness(envelope(confirmedState(2)));
+    const repository = createDurableCloudWorkbookSyncStorage({ invoke: host.invoke });
+    const { userId, workbookId } = scope();
+    await repository.hydrate(scope());
+    const firstWrite = Promise.withResolvers();
+    host.invoke.mockClear().mockReturnValueOnce(firstWrite.promise);
+    writeCloudWorkbookSyncState(repository.storage, userId, workbookId, confirmedState(3));
+    const flushed = repository.flush(scope());
+    await vi.waitFor(() => expect(host.invoke).toHaveBeenCalledTimes(1));
+
+    writeCloudWorkbookSyncState(repository.storage, userId, workbookId, confirmedState(4));
+    writeCloudWorkbookAutoSyncPreference(repository.storage, userId, workbookId, false);
+    firstWrite.resolve({ ok: true, envelope: envelope(confirmedState(3)) });
+
+    await expect(flushed).resolves.toEqual({ ok: true });
+    expect(host.invoke).toHaveBeenCalledTimes(2);
+    expect(host.stored()).toEqual(envelope(confirmedState(4), false));
   });
 
   it('defaults autosave to on when both stores are empty', async () => {

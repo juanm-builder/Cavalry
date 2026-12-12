@@ -1,18 +1,19 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
-import { renderInBody } from '../../shared/render-in-body.js';
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
 import { BudgetEditorModal } from './BudgetEditorModal.jsx';
 import { BudgetTransactionsModal } from './BudgetTransactionsModal.jsx';
 import {
   BudgetCategoryAvatar,
+  BudgetTabs,
   formatMoney,
   getCategoryColor,
   getPlanTypeCopy,
-  getRowStatusDetail,
-  getUsageTone
+  getRowStatusDetail
 } from './budget-view-helpers.jsx';
 
 function Icon({ name, className = '' }) {
@@ -64,6 +65,7 @@ function PlanOverview({ summary, currency, onSelect }) {
       >
         {cards.map((card) => (
           <button
+            aria-haspopup="dialog"
             className={`plan-summary-card ${card.key} ${card.key === 'left-to-save' ? (leftToSave < 0 ? 'bad' : 'good') : ''}`}
             key={card.key}
             onClick={() => onSelect(card.key)}
@@ -110,7 +112,7 @@ function TrustNotice({ trust }) {
       <Icon name="warning" />
       <span>
         <PrivateValue as="strong">
-          {unresolvedCount} item{unresolvedCount === 1 ? '' : 's'} need review
+          {unresolvedCount} {unresolvedCount === 1 ? 'item needs' : 'items need'} review
         </PrivateValue>
         <small>Review these before relying on the total.</small>
       </span>
@@ -232,7 +234,6 @@ function getMetricDefinition(metricKey, summary, currency) {
 }
 
 function PlanMetricModal({ metricKey, summary, sections, currency, onClose, onSelectRow }) {
-  const dialogRef = useRef(null);
   const definition = getMetricDefinition(metricKey, summary, currency);
   const rows = getMetricRows(metricKey, sections);
   useEffect(() => {
@@ -242,9 +243,6 @@ function PlanMetricModal({ metricKey, summary, sections, currency, onClose, onSe
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
-  useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, []);
   return renderInBody(
     <div className="budget-drawer-layer budget-detail-modal-layer">
       <PrivateValue
@@ -259,7 +257,7 @@ function PlanMetricModal({ metricKey, summary, sections, currency, onClose, onSe
         aria-label={`${definition.title} details`}
         aria-modal="true"
         className="budget-dialog monthly-plan-metric-dialog"
-        ref={dialogRef}
+        ref={manageDialogFocus}
         role="dialog"
         tabIndex={-1}
       >
@@ -419,7 +417,6 @@ function BudgetCategoryTable({
           <PrivateValue as="div" className="budget-category-list">
             {createEntry}
             {rows.map((row, index) => {
-              const tone = getUsageTone(row);
               const statusLabel = row.statusLabel || 'Review';
               const statusDetail = getRowStatusDetail(row, currency);
               const rowDescriptionId = `budget-${type}-${String(
@@ -433,6 +430,7 @@ function BudgetCategoryTable({
                   : '';
               return (
                 <button
+                  aria-haspopup="dialog"
                   aria-describedby={rowDescriptionId}
                   className="budget-category-list-row"
                   key={row.category?.id || row.categoryId}
@@ -474,12 +472,8 @@ function BudgetCategoryTable({
                   >
                     {formatMoney(row.actual, currency)}
                   </PrivateValue>
-                  <span className={`budget-category-status sr-only ${tone}`}>
-                    <PrivateValue as="b">{statusLabel}</PrivateValue>
-                    <PrivateValue as="small">{statusDetail}</PrivateValue>
-                  </span>
                   <Icon name="chevron_right" />
-                  <PrivateValue as="span" className="sr-only" id={rowDescriptionId}>
+                  <PrivateValue as="span" hidden className="sr-only" id={rowDescriptionId}>
                     {copy.planLabel}: {formatMoney(row.planned, currency)}. {copy.actualLabel}:{' '}
                     {formatMoney(row.actual, currency)}. Status: {statusLabel}. {statusDetail}
                   </PrivateValue>
@@ -511,32 +505,19 @@ const PLAN_SECTION_TABS = Object.freeze([
 ]);
 
 function PlanSectionTabs({ activeType, sections, onChange }) {
+  const total = Object.values(sections).reduce((sum, rows) => sum + rows.length, 0);
   return (
-    <div aria-label="Monthly Plan sections" className="monthly-plan-tabs" role="tablist">
-      {PLAN_SECTION_TABS.map((tab) => {
-        const count =
-          tab.key === 'all'
-            ? PLAN_SECTION_TABS.reduce(
-                (total, entry) =>
-                  entry.key === 'all' ? total : total + (sections[entry.sectionKey] || []).length,
-                0
-              )
-            : (sections[tab.sectionKey] || []).length;
-        return (
-          <button
-            aria-selected={activeType === tab.key}
-            className={activeType === tab.key ? 'active' : ''}
-            key={tab.key}
-            onClick={() => onChange(tab.key)}
-            role="tab"
-            type="button"
-          >
-            <PrivateValue as="span">{tab.label}</PrivateValue>
-            <PrivateValue as="small">{count}</PrivateValue>
-          </button>
-        );
-      })}
-    </div>
+    <BudgetTabs
+      active={activeType}
+      className="monthly-plan-tabs"
+      label="Monthly Plan sections"
+      onChange={onChange}
+      panelId="monthly-plan-panel"
+      tabs={PLAN_SECTION_TABS.map((tab) => ({
+        ...tab,
+        count: tab.key === 'all' ? total : sections[tab.sectionKey].length
+      }))}
+    />
   );
 }
 
@@ -553,7 +534,7 @@ function DateRangeControl({ range, periodLabel }) {
       .onClick?.();
   };
   return (
-    <div className="budget-date-control" aria-label="Budget period">
+    <div className="budget-date-control" aria-label="Budget period" role="group">
       <button
         aria-label="Previous month"
         className="budget-date-arrow"
@@ -562,7 +543,9 @@ function DateRangeControl({ range, periodLabel }) {
       >
         <Icon name="chevron_left" />
       </button>
-      <PrivateValue as="span">{periodLabel}</PrivateValue>
+      <PrivateValue as="span" aria-live="polite">
+        {periodLabel}
+      </PrivateValue>
       <button
         aria-label="Next month"
         className="budget-date-arrow"
@@ -740,40 +723,46 @@ function BudgetRouteView({
             sections={sections}
           />
         </div>
-        <div className="plan-sort-toolbar">
-          <select
-            aria-label="Sort plan entries"
-            value={sortOrder}
-            onChange={(event) => setSortOrder(event.target.value)}
-          >
-            <option value="amount-desc">Sort: Amount — High to low</option>
-            <option value="amount-asc">Sort: Amount — Low to high</option>
-            <option value="name">Sort: Name — A to Z</option>
-          </select>
-        </div>
-        {activePlanType === 'all' ? (
-          <div className="monthly-plan-all-sections">
-            {PLAN_SECTION_TABS.filter((tab) => tab.key !== 'all').map((tab) => (
-              <BudgetCategoryTable
-                alwaysRender
-                currency={currency}
-                key={tab.key}
-                onSelect={openDetail}
-                rows={activeRowsByType[tab.key] || []}
-                showCreate
-                type={tab.key}
-              />
-            ))}
+        <div
+          id="monthly-plan-panel"
+          role="tabpanel"
+          aria-labelledby={`monthly-plan-panel-${activePlanType}-tab`}
+        >
+          <div className="plan-sort-toolbar">
+            <select
+              aria-label="Sort plan entries"
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value)}
+            >
+              <option value="amount-desc">Sort: Amount — High to low</option>
+              <option value="amount-asc">Sort: Amount — Low to high</option>
+              <option value="name">Sort: Name — A to Z</option>
+            </select>
           </div>
-        ) : (
-          <BudgetCategoryTable
-            currency={currency}
-            onSelect={openDetail}
-            rows={activeRowsByType[activePlanType] || []}
-            showCreate
-            type={activePlanType}
-          />
-        )}
+          {activePlanType === 'all' ? (
+            <div className="monthly-plan-all-sections">
+              {PLAN_SECTION_TABS.filter((tab) => tab.key !== 'all').map((tab) => (
+                <BudgetCategoryTable
+                  alwaysRender
+                  currency={currency}
+                  key={tab.key}
+                  onSelect={openDetail}
+                  rows={activeRowsByType[tab.key] || []}
+                  showCreate
+                  type={tab.key}
+                />
+              ))}
+            </div>
+          ) : (
+            <BudgetCategoryTable
+              currency={currency}
+              onSelect={openDetail}
+              rows={activeRowsByType[activePlanType] || []}
+              showCreate
+              type={activePlanType}
+            />
+          )}
+        </div>
       </section>
       <BudgetEditorModal editor={data.editor} categories={data.categoryOptions || []} />
       {selectedMetric ? (

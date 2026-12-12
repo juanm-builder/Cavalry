@@ -191,6 +191,21 @@ describe('account management interactions', () => {
     expect(creditCards.sort()).toEqual(['card', 'credit_card']);
   });
 
+  it('clears an account search with Escape and resets unmatched filters without showing archived rows', async () => {
+    const user = userEvent.setup();
+    render(<AccountHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);
+    const search = screen.getByRole('textbox', { name: 'Search accounts' });
+    await user.type(search, 'missing{Escape}');
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe('');
+    await chooseOption(user, screen.getByLabelText('Filter account type'), 'Bank');
+    await user.type(search, 'cash');
+    await user.click(screen.getByRole('button', { name: 'Clear account filters' }));
+    expect(rowFor('Bank')).not.toBeNull();
+    expect(rowFor('Cash')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^Open Old Wallet account/ })).toBeNull();
+  });
+
   it('keeps Create account inside the collection in list and grid views', async () => {
     const user = userEvent.setup();
     render(<AccountHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);

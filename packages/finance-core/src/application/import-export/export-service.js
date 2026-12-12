@@ -1,3 +1,5 @@
+import { getCsvPrimaryAccountId } from './csv-transaction-account.js';
+
 function asString(value) {
   return String(value == null ? '' : value).trim();
 }
@@ -32,37 +34,6 @@ export function formatCsv(rows) {
   return rows.map((row) => row.map(csvEscape).join(',')).join('\n') + '\n';
 }
 
-function getPrimaryAccount(workbook, transaction, accounts) {
-  const direct =
-    transaction && transaction.primaryAccountId
-      ? accounts.get(asString(transaction.primaryAccountId))
-      : null;
-  if (direct) {
-    return direct;
-  }
-  const lines = Array.isArray(transaction && transaction.lines) ? transaction.lines : [];
-  const template = asString(transaction && transaction.template);
-  if (template === 'income_received') {
-    const incomeLine = lines.find((line) => {
-      const account = accounts.get(asString(line && line.accountId));
-      return line && line.direction === 'debit' && account && account.group === 'asset';
-    });
-    return incomeLine ? accounts.get(asString(incomeLine.accountId)) : null;
-  }
-  if (template === 'expense_charged') {
-    const liabilityLine = lines.find((line) => {
-      const account = accounts.get(asString(line && line.accountId));
-      return line && line.direction === 'credit' && account && account.group === 'liability';
-    });
-    return liabilityLine ? accounts.get(asString(liabilityLine.accountId)) : null;
-  }
-  const assetLine = lines.find((line) => {
-    const account = accounts.get(asString(line && line.accountId));
-    return line && line.direction === 'credit' && account && account.group === 'asset';
-  });
-  return assetLine ? accounts.get(asString(assetLine.accountId)) : null;
-}
-
 export function exportTransactionsCsv(workbook, options = {}) {
   const accounts = accountById(workbook);
   const categories = categoryById(workbook);
@@ -87,7 +58,10 @@ export function exportTransactionsCsv(workbook, options = {}) {
     ? workbook.transactions
     : [];
   const includeSplits = transactions.some((transaction) => transaction?.categorySplits?.length);
-  if (includeSplits) rows[0].push('category_breakdown', 'category_splits', 'fx_rate_to_base');
+  const includeRates =
+    includeSplits || transactions.some((transaction) => transaction?.fxRateToBase > 0);
+  if (includeSplits) rows[0].push('category_breakdown', 'category_splits');
+  if (includeRates) rows[0].push('fx_rate_to_base');
   transactions.forEach((transaction) => {
     if (
       options.excludeTransfers === true &&
@@ -95,7 +69,7 @@ export function exportTransactionsCsv(workbook, options = {}) {
     ) {
       return;
     }
-    const account = getPrimaryAccount(workbook, transaction, accounts);
+    const account = accounts.get(getCsvPrimaryAccountId(transaction, accounts));
     const category = categories.get(asString(transaction && transaction.categoryId)) || null;
     rows.push([
       transaction && transaction.id,
@@ -121,10 +95,10 @@ export function exportTransactionsCsv(workbook, options = {}) {
                   (categories.get(categoryId)?.name || categoryId) + ' ' + Number(amount).toFixed(2)
               )
               .join(' / ') || '',
-            transaction.categorySplits?.length ? JSON.stringify(transaction.categorySplits) : '',
-            transaction.fxRateToBase || ''
+            transaction.categorySplits?.length ? JSON.stringify(transaction.categorySplits) : ''
           ]
-        : [])
+        : []),
+      ...(includeRates ? [transaction.fxRateToBase || ''] : [])
     ]);
   });
   return formatCsv(rows);

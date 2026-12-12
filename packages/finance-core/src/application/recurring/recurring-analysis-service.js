@@ -181,15 +181,14 @@ function getUnboundedRecurringOccurrenceDatesForMonth(item, monthKey) {
     return anchorDate >= monthStart && anchorDate <= monthEnd ? [anchorDate] : [];
   }
   if (frequency === 'Weekly' || frequency === 'Every 2 Weeks') {
-    const intervalDays = frequency === 'Weekly' ? 7 : 14;
+    // All dates are UTC midnights. Jump directly to the first eligible occurrence.
+    const interval = (frequency === 'Weekly' ? 7 : 14) * 86400000;
+    const elapsed = Date.parse(monthStart) - anchor.getTime();
+    const first = anchor.getTime() + Math.max(0, Math.ceil(elapsed / interval)) * interval;
+    const end = Date.parse(monthEnd);
     const dates = [];
-    let cursor = anchor;
-    while (formatDate(cursor) < monthStart) {
-      cursor = addDays(cursor, intervalDays);
-    }
-    while (formatDate(cursor) <= monthEnd) {
-      dates.push(formatDate(cursor));
-      cursor = addDays(cursor, intervalDays);
+    for (let cursor = first; cursor <= end; cursor += interval) {
+      dates.push(formatDate(new Date(cursor)));
     }
     return dates;
   }
@@ -447,8 +446,8 @@ export function getRecurringCommitmentSummaryByCategory(workbook, sheet) {
   const rows = getRecurringOccurrencesForSheet(workbook, sheet).filter(
     (row) => row.categoryType === 'expense'
   );
-  const totalsByCategory = {};
-  const unresolvedByCategory = {};
+  const totalsByCategory = Object.create(null);
+  const unresolvedByCategory = Object.create(null);
   rows.forEach((row) => {
     if (!row.baseAmountVerified) {
       if (!unresolvedByCategory[row.categoryId]) unresolvedByCategory[row.categoryId] = [];

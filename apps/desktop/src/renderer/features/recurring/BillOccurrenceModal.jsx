@@ -1,5 +1,6 @@
+import { renderInBody } from '../../shared/render-in-body.js';
 import React from 'react';
-import { createPortal } from 'react-dom';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
@@ -136,6 +137,8 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
         as="div"
         aria-label={`${row.name} occurrence details`}
         aria-modal="true"
+        ref={manageDialogFocus}
+        tabIndex={-1}
         className="modal-card bill-occurrence-modal"
         role="dialog"
       >
@@ -222,5 +225,5 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
       </PrivateValue>
     </div>
   );
-  return typeof document === 'undefined' ? content : createPortal(content, document.body);
+  return renderInBody(content);
 }

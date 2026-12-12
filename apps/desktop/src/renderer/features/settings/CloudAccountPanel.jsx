@@ -113,13 +113,21 @@ function LocalProfile() {
     // A blocked storage getter must not prevent the account settings from opening.
   }
   const [profile, setProfile] = useState(() => readAccountProfile(storage));
-  const [profileNotice, setProfileNotice] = useState('');
+  const [profileNotice, setProfileNotice] = useState(null);
 
   const saveProfile = (event) => {
     event.preventDefault();
     const saved = writeAccountProfile(storage, formPayload(event.currentTarget));
+    const stored = readAccountProfile(storage);
+    if (!storage || saved.name !== stored.name || saved.email !== stored.email) {
+      setProfileNotice({
+        role: 'alert',
+        message: 'Couldn’t save this profile on this Mac. Your edits are still here.'
+      });
+      return;
+    }
     setProfile(saved);
-    setProfileNotice('Profile saved on this Mac.');
+    setProfileNotice({ role: 'status', message: 'Profile saved on this Mac.' });
   };
 
   return (
@@ -136,13 +144,19 @@ function LocalProfile() {
       <p>
         This profile is stored on this Mac. It does not change the Apple Account used for syncing.
       </p>
-      <form className="settings-account-form" id="account-profile-form" onSubmit={saveProfile}>
+      <form
+        className="settings-account-form"
+        id="account-profile-form"
+        onChange={() => setProfileNotice(null)}
+        onSubmit={saveProfile}
+      >
         <div className="field">
           <label htmlFor="settings-account-name">Name</label>
           <input
             defaultValue={profile.name}
             id="settings-account-name"
             key={`name-${profile.name}`}
+            maxLength={80}
             name="name"
             placeholder="How Cavalry should greet you"
             type="text"
@@ -157,6 +171,7 @@ function LocalProfile() {
             id="settings-account-email"
             inputMode="email"
             key={`email-${profile.email}`}
+            maxLength={120}
             name="email"
             placeholder="you@example.com"
             type="text"
@@ -168,9 +183,9 @@ function LocalProfile() {
         </button>
       </form>
       {profileNotice ? (
-        <PrivateValue as="div" className="settings-inline-message" role="status">
-          <Icon name="check_circle" />
-          {profileNotice}
+        <PrivateValue as="div" className="settings-inline-message" role={profileNotice.role}>
+          <Icon name={profileNotice.role === 'alert' ? 'error' : 'check_circle'} />
+          {profileNotice.message}
         </PrivateValue>
       ) : null}
     </SettingsCard>
@@ -247,6 +262,7 @@ function ICloudConnection({ cloud }) {
               aria-label="Copy account reference"
               className="btn btn-icon"
               onClick={copyReference}
+              title="Copy account reference"
               type="button"
             >
               <Icon name="content_copy" />
@@ -281,6 +297,7 @@ function ICloudConnection({ cloud }) {
         ) : null}
         {hasAccount ? (
           <button
+            aria-expanded={confirmSignOut}
             className="btn settings-cloud-sign-out"
             disabled={pending || checking}
             onClick={() => setConfirmSignOut(true)}
@@ -624,6 +641,7 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
         ) : (
           <PrivateValue
             as="button"
+            aria-busy={pendingOperation === 'upload'}
             className="btn btn-primary settings-cloud-current-action"
             disabled={pending}
             type="button"
@@ -636,6 +654,7 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
         {linked && !legacyConflict ? (
           <PrivateValue
             as="button"
+            aria-expanded={confirmation === 'delete'}
             aria-label={`Remove ${workbookName} from iCloud`}
             className="btn settings-cloud-remove"
             disabled={pending}

@@ -2,6 +2,16 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.2.19 - 2026-12-13
+
+- Navigate dropdowns with the keyboard, type to find an option and confirm your choice. Closing a dialog returns focus to the previous control.
+- Search Accounts, Categories and Transactions with clearer filters and reset controls. Bills keeps your search and date while you change the sort order.
+- On smaller windows, the sidebar fits more comfortably and the Ask Cavalry button stays in the toolbar, clear of amounts and row actions. Press ⌘J to open or close it.
+- Budget keeps the underlying entries visible when a purchase and refund cancel out. Reports and statement checks respect date cutoffs and selected exchange rates.
+- CSV import and export preserve more payment and split details. Cavalry checks dates and amounts more closely and handles pending iCloud changes more reliably.
+
+Existing workbooks open without a format migration. Previously saved transactions keep their recorded values.
+
 ## 2.2.17 - 2026-11-27
 
 - Foreign-currency entries use the confirmed exchange rate in both directions. Fully spent foreign balances return to zero. Previously saved conversions keep their recorded values.

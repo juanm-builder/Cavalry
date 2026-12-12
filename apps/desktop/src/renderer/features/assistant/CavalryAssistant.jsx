@@ -344,9 +344,8 @@ export function CavalryAssistant({
   }, [conversationState, conversationStorage]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
-    const focusTimer = window.setTimeout(() => composerRef.current?.focus(), 30);
-    return () => window.clearTimeout(focusTimer);
+    if (!isOpen || document.querySelector('[aria-modal="true"]')) return;
+    composerRef.current?.focus({ preventScroll: true });
   }, [isOpen]);
 
   useEffect(() => {
@@ -357,7 +356,9 @@ export function CavalryAssistant({
   useEffect(() => {
     messageListRef.current?.scrollTo?.({
       top: messageListRef.current.scrollHeight,
-      behavior: 'smooth'
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth'
     });
   }, [assistantSettingsOpen, historyOpen, messages, pending, liveStatus]);
 
@@ -411,18 +412,23 @@ export function CavalryAssistant({
 
   useEffect(() => {
     const handleShortcut = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const toggle = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j';
+      if (!toggle && event.key !== 'Escape') return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (toggle) {
         event.preventDefault();
         if (isOpen) onClose?.();
         else onOpen?.();
       } else if (event.key === 'Escape' && isOpen) {
         if (assistantSettingsOpen) setAssistantSettingsOpen(false);
+        else if (historyOpen) setHistoryOpen(false);
         else onClose?.();
       }
     };
     document.addEventListener('keydown', handleShortcut);
     return () => document.removeEventListener('keydown', handleShortcut);
-  }, [assistantSettingsOpen, isOpen, onClose, onOpen]);
+  }, [assistantSettingsOpen, historyOpen, isOpen, onClose, onOpen]);
 
   async function addImageFiles(files) {
     if (processingImages || pending || !files?.length) return;

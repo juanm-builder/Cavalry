@@ -2,8 +2,8 @@ import {
   addCategoryTotals,
   getTransactionCategoryAllocations
 } from '../../domain/ledger/category-splits.js';
-import { roundMoney } from '../../domain/money.js';
-import { getTransactionContributions } from '../../domain/ledger/transaction-contributions.js';
+import { normalizeDateKey, roundMoney } from '../../domain/money.js';
+import { createTransactionContributionReader } from '../../domain/ledger/transaction-contributions.js';
 import {
   getRecurringAmountConversion,
   getRecurringCommitmentSummaryByCategory
@@ -48,9 +48,7 @@ function monthKeyFromSheet(workbook, sheet) {
 
 function transactionMonthKey(transaction) {
   const date = asString(transaction && transaction.date);
-  return /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? date.slice(0, 7)
-    : asString(transaction && transaction.monthKey);
+  return date ? normalizeDateKey(date).slice(0, 7) : asString(transaction && transaction.monthKey);
 }
 
 function convertAmountToBase(workbook, amount, currency) {
@@ -93,7 +91,7 @@ export function syncSheetBudgetsFromLineItems(workbook, sheet) {
   if (!sheet) {
     return [];
   }
-  const budgetMap = {};
+  const budgetMap = Object.create(null);
   asArray(sheet.budgetLineItems).forEach((item) => {
     if (!item.categoryId || item.isActive === false || item.recurringItemId) {
       return;
@@ -128,8 +126,8 @@ export function syncSheetBudgetsFromLineItems(workbook, sheet) {
 }
 
 export function getSheetPlanSources(workbook, sheet) {
-  const manualByCategory = {};
-  const manualSourcesByCategory = {};
+  const manualByCategory = Object.create(null);
+  const manualSourcesByCategory = Object.create(null);
   const unresolvedManualItems = [];
   const directCategoryIds = new Set();
 
@@ -244,23 +242,24 @@ export function getBudgetStatus(category, planned, actual) {
       };
     }
     if (!(nextPlanned > 0)) return { label: 'No target', tone: 'info' };
-    if (remaining < -0.01) return { label: 'Ahead', tone: 'good' };
-    if (remaining > 0.01) return { label: 'In progress', tone: 'info' };
+    if (remaining < 0) return { label: 'Ahead', tone: 'good' };
+    if (remaining > 0) return { label: 'In progress', tone: 'info' };
     return { label: 'Target reached', tone: 'good' };
   }
   if (!(nextPlanned > 0) && nextActual > 0) return { label: 'Unplanned', tone: 'bad' };
-  if (remaining < -0.01) return { label: 'Overspent', tone: 'bad' };
+  if (remaining < 0) return { label: 'Overspent', tone: 'bad' };
   if (nextPlanned > 0 && nextActual === 0) return { label: 'Funded', tone: 'info' };
-  if (remaining > 0.01) return { label: 'Available', tone: 'good' };
+  if (remaining > 0) return { label: 'Available', tone: 'good' };
   return { label: 'On plan', tone: 'info' };
 }
 
 export function getSheetActualByCategory(workbook, sheet) {
   const monthKey = monthKeyFromSheet(workbook, sheet);
   const totals = Object.create(null);
+  const readContribution = createTransactionContributionReader(workbook);
   asArray(workbook && workbook.transactions).forEach((transaction) => {
     if (transactionMonthKey(transaction) !== monthKey) return;
-    const contribution = getTransactionContributions(workbook, transaction);
+    const contribution = readContribution(transaction);
     if (!contribution.resolved) return;
     if (!['inflow', 'expense', 'savings', 'debt'].includes(contribution.flowKind)) return;
     addCategoryTotals(
@@ -280,6 +279,7 @@ export function buildBudgetSummary(workbook, sheet) {
     new Set(
       Object.keys(budgetMap)
         .concat(Object.keys(commitmentMap))
+        .concat(Object.keys(planSources.unresolvedCommitmentsByCategory))
         .concat(Object.keys(actualByCategory))
     )
   ).sort();
@@ -366,7 +366,7 @@ export function createBudget(workbook, sheetId, input = {}) {
   const category = getCategoryById(workbook, input.categoryId);
   if (!category) throw new Error('Budget category not found.');
   const planned = roundMoney(Number(input.planned) || 0);
-  if (!(Math.abs(planned) > 0.0001)) throw new Error('Enter a planned budget amount.');
+  if (!Number.isFinite(planned) || planned === 0) throw new Error('Enter a planned budget amount.');
   sheet.budgets = asArray(sheet.budgets).filter(
     (budget) => asString(budget && budget.categoryId) !== category.id
   );
@@ -387,7 +387,17 @@ export function editBudget(workbook, sheetId, categoryId, input = {}) {
     (item) => asString(item && item.categoryId) === targetId
   );
   if (!budget) throw new Error('Budget not found.');
-  budget.planned = roundMoney(Number(input.planned) || 0);
+  if (Object.hasOwn(input, 'planned')) {
+    const planned = Number(input.planned);
+    if (
+      !asString(input.planned) ||
+      !Number.isFinite(planned) ||
+      !Number.isFinite(roundMoney(planned))
+    ) {
+      throw new Error('Enter a valid planned budget amount.');
+    }
+    budget.planned = roundMoney(planned);
+  }
   if (Object.prototype.hasOwnProperty.call(input, 'createdAt')) {
     const createdAt = asString(input.createdAt);
     if (createdAt) budget.createdAt = createdAt;

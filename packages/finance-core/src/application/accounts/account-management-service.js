@@ -7,7 +7,7 @@ import {
   findInstitutionById,
   resolveInstitution
 } from '../../domain/institutions/institution-catalog.js';
-import { roundMoney } from '../../domain/money.js';
+import { normalizeDateKey, roundMoney } from '../../domain/money.js';
 import { createLedgerLine, normalizeLedgerTransaction } from '../../domain/ledger/transactions.js';
 
 export class AccountManagementError extends Error {
@@ -116,20 +116,7 @@ function sanitizedDetailDay(value) {
 }
 
 function sanitizedDetailDate(value) {
-  const text = sanitizedDetailText(value);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
-  if (!match) {
-    return '';
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-    ? text
-    : '';
+  return normalizeDateKey(sanitizedDetailText(value));
 }
 
 function sanitizedAccountIcon(value) {
@@ -535,6 +522,12 @@ export function createAccount(workbook, input = {}, services = {}) {
   }
   if (!clean.openedDate) {
     throw new AccountManagementError('account_date_required', 'Account date is required.');
+  }
+  if (!normalizeDateKey(clean.openedDate)) {
+    throw new AccountManagementError(
+      'account_date_invalid',
+      'Enter a valid account date in YYYY-MM-DD format.'
+    );
   }
   if (
     currency === 'USD' &&

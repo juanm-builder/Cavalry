@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 
+import { manageDialogFocus } from '../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../shared/CavalryIcon.jsx';
 
 import { NAVIGATION_ROUTES } from '../app/routes.js';
@@ -11,7 +12,8 @@ function Icon({ name, className = '' }) {
 
 function includesQuery(item, query) {
   if (!query) return true;
-  return `${item.label} ${item.description || ''}`.toLowerCase().includes(query);
+  const text = `${item.label} ${item.description || ''}`.toLowerCase();
+  return query.split(/\s+/).every((term) => text.includes(term));
 }
 
 export function CommandPalette({
@@ -26,18 +28,43 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState('');
   const searchRef = useRef(null);
+  const resultsRef = useRef(null);
+  const resultsId = useId();
 
-  useEffect(() => {
-    const focusTimer = setTimeout(() => searchRef.current?.focus(), 0);
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose?.();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      clearTimeout(focusTimer);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
+  function handleKeys(event) {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose?.();
+      return;
+    }
+    const buttons = Array.from(resultsRef.current.querySelectorAll('button'));
+    if (!buttons.length) return;
+    const index = buttons.indexOf(event.target);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next =
+        event.key === 'ArrowDown' ? index + 1 : index < 0 ? buttons.length - 1 : index - 1;
+      (buttons[next] || searchRef.current).focus();
+    } else if (event.target === searchRef.current && event.key === 'Enter') {
+      event.preventDefault();
+      buttons[0].click();
+    } else if (
+      index >= 0 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      (event.key === 'Backspace' || (event.key.length === 1 && event.key !== ' '))
+    ) {
+      event.preventDefault();
+      searchRef.current.focus();
+      setQuery((current) =>
+        event.key === 'Backspace' ? current.slice(0, -1) : current + event.key
+      );
+      resultsRef.current.scrollTop = 0;
+    }
+  }
 
   const quickActions = useMemo(() => {
     const askAssistant = onAskAssistant || onAskAdvisor;
@@ -83,12 +110,27 @@ export function CommandPalette({
   }, [onAddAccount, onAddTransaction, onAskAdvisor, onAskAssistant, onOpenSetupGuide]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const routes = NAVIGATION_ROUTES.filter((route) => includesQuery(route, normalizedQuery));
-  const actions = quickActions.filter((action) => includesQuery(action, normalizedQuery));
-  const hasResults = routes.length || actions.length;
-  const run = (callback) => {
+  // Page titles outrank incidental matches in descriptions, so typing
+  // "Transactions" and pressing Return never navigates to Notes.
+  const rank = (item) => {
+    const label = item.label.toLowerCase();
+    if (label === normalizedQuery) return 0;
+    if (label.startsWith(normalizedQuery)) return 1;
+    return label.includes(normalizedQuery) ? 2 : 3;
+  };
+  const matches = (items) =>
+    items.filter((item) => includesQuery(item, normalizedQuery)).sort((a, b) => rank(a) - rank(b));
+  const groups = [
+    { label: 'Quick actions', items: matches(quickActions) },
+    { label: 'Pages', items: matches(NAVIGATION_ROUTES) }
+  ]
+    .filter((group) => group.items.length)
+    .sort((a, b) => rank(a.items[0]) - rank(b.items[0]));
+  const count = groups.reduce((total, group) => total + group.items.length, 0);
+  const run = (item) => {
     onClose?.();
-    callback?.();
+    if (item.run) item.run();
+    else onNavigate?.(item.id);
   };
 
   return (
@@ -100,59 +142,52 @@ export function CommandPalette({
         aria-label="Command menu"
         aria-modal="true"
         className="command-palette"
+        ref={manageDialogFocus}
+        onKeyDown={handleKeys}
         role="dialog"
       >
         <div className="command-search">
           <Icon name="search" />
           <input
             aria-label="Search commands"
-            onChange={(event) => setQuery(event.target.value)}
+            data-initial-focus=""
+            aria-controls={resultsId}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              resultsRef.current.scrollTop = 0;
+            }}
             placeholder="Go to a page or run an action…"
             ref={searchRef}
             type="search"
             value={query}
           />
-          <kbd>esc</kbd>
+          <button
+            className="command-dismiss"
+            aria-label="Close command menu"
+            onClick={onClose}
+            type="button"
+          >
+            <kbd>esc</kbd>
+          </button>
         </div>
-        <div className="command-results">
-          {actions.length ? (
-            <div className="command-group">
-              <p>Quick actions</p>
-              {actions.map((action) => (
-                <button key={action.id} onClick={() => run(action.run)} type="button">
+        <div className="command-results" ref={resultsRef} id={resultsId}>
+          {groups.map((group) => (
+            <div className="command-group" key={group.label}>
+              <p>{group.label}</p>
+              {group.items.map((item) => (
+                <button key={item.id} onClick={() => run(item)} type="button">
                   <span className="command-result-icon">
-                    {action.companionLogo ? (
+                    {item.companionLogo ? (
                       <CavalryAssistantMark className="cavalry-assistant-inline-mark" />
                     ) : (
-                      <Icon name={action.icon} />
+                      <Icon name={item.icon} />
                     )}
                   </span>
                   <span>
-                    <strong>{action.label}</strong>
-                    <small>{action.description}</small>
+                    <strong>{item.label}</strong>
+                    <small>{item.description}</small>
                   </span>
-                  <Icon name="arrow_forward" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {routes.length ? (
-            <div className="command-group">
-              <p>Pages</p>
-              {routes.map((route) => (
-                <button
-                  key={route.id}
-                  onClick={() => run(() => onNavigate?.(route.id))}
-                  type="button"
-                >
-                  <span className="command-result-icon">
-                    <Icon name={route.icon} />
-                  </span>
-                  <span>
-                    <strong>{route.label}</strong>
-                    <small>{route.description}</small>
-                  </span>
-                  {route.id === activeRouteId ? (
+                  {item.id === activeRouteId ? (
                     <span className="command-current">Current</span>
                   ) : (
                     <Icon name="arrow_forward" />
@@ -160,8 +195,8 @@ export function CommandPalette({
                 </button>
               ))}
             </div>
-          ) : null}
-          {!hasResults ? (
+          ))}
+          {!count ? (
             <div className="command-empty">
               <Icon name="search_off" />
               <strong>No matching command</strong>
@@ -170,11 +205,16 @@ export function CommandPalette({
           ) : null}
         </div>
         <footer className="command-footer">
-          <span>
-            <kbd>⌘</kbd>
-            <kbd>K</kbd> open menu
+          <span role="status">
+            {count} {count === 1 ? 'result' : 'results'}
           </span>
-          <span>Type to filter</span>
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> Navigate
+          </span>
+          <span>
+            <kbd>↵</kbd> Open
+          </span>
         </footer>
       </section>
     </div>

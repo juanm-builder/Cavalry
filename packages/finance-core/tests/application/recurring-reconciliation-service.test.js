@@ -125,6 +125,23 @@ describe('recurring reconciliation service', () => {
     });
   });
 
+  it('validates confirmations against the account effective for the scheduled month', () => {
+    const card = makeExpense({ id: 'card' });
+    const cash = makeExpense({ id: 'cash', template: 'expense_paid' });
+    const { workbook, occurrence } = setup({ transactions: [card, cash] });
+    workbook.recurringItems[0].monthOverrides = { '2026-07': { accountId: 'cash' } };
+    const target = {
+      recurringItemId: occurrence.recurringItemId,
+      occurrenceDate: occurrence.dueDate
+    };
+    const confirm = (transactionId) =>
+      confirmRecurringReconciliationCommand(workbook, { ...target, transactionId });
+
+    expect(confirm(card.id)).toMatchObject({ ok: false });
+    expect(confirm(cash.id)).toMatchObject({ ok: true, record: { transactionId: cash.id } });
+    expect(workbook.recurringReconciliations).toEqual([]);
+  });
+
   it('uses a cross-month date window instead of restricting candidates to a sheet month', () => {
     const transaction = makeExpense({ id: 'txn-month-edge', date: '2026-06-30' });
     const { workbook, occurrence } = setup({
@@ -482,6 +499,29 @@ describe('recurring reconciliation service', () => {
         remainingBaseAmount: 0
       }
     });
+  });
+
+  it('uses transaction edits and retains ledger-only allocations in a batch', () => {
+    const first = makeExpense({ id: 'first', amount: 2000 });
+    const second = makeExpense({ id: 'second', amount: 4490 });
+    const { workbook, occurrence } = setup({
+      transactions: [first, second],
+      records: [first, second].map((transaction) => ({
+        recurringItemId: 'rec-chatgpt',
+        occurrenceDate: '2026-07-14',
+        transactionId: transaction.id,
+        decision: 'matched',
+        method: 'manual',
+        allocatedBaseAmount: transaction.amount
+      }))
+    });
+    const edited = makeExpense({ id: 'first', amount: 1000 });
+    const result = reconcileRecurringOccurrences(workbook, [occurrence], [edited]);
+    expect(result.results[0]).toMatchObject({
+      decision: 'partial',
+      settlement: { allocatedBaseAmount: 5490, remainingBaseAmount: 1000 }
+    });
+    expect(reconcileRecurringOccurrences(workbook, [occurrence]).matchedCount).toBe(1);
   });
 
   it('ignores orphaned proof records and never allocates more than the current transaction', () => {

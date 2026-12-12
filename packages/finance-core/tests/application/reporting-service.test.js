@@ -18,6 +18,54 @@ import {
 import { makeTransactionTableWorkbook } from '../fixtures/transaction-table-scenarios.js';
 
 describe('reporting service', () => {
+  it('uses the balance cutoff for account rows, totals and missing account references', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    workbook.transactions = [
+      makeTransaction({
+        id: 'first',
+        date: '2026-05-31',
+        amount: 10,
+        lines: [makeLine('cash', 'credit', 10), makeLine('food-expense', 'debit', 10)]
+      }),
+      makeTransaction({
+        id: 'future',
+        date: '2026-06-01',
+        amount: 50,
+        lines: [makeLine('cash', 'credit', 50), makeLine('missing', 'debit', 50)]
+      })
+    ];
+    const summary = buildAccountBalanceSummary(workbook, { asOfDate: '2026-05-31' });
+    expect(summary.accounts.find((row) => row.accountId === 'cash').balance).toBe(-10);
+    expect(summary.assets).toBe(-10);
+    expect(summary.missingAccountIds).toEqual([]);
+    expect(buildAccountBalanceSummary(workbook).missingAccountIds).toEqual(['missing']);
+  });
+
+  it('excludes impossible or missing dates from bounded report totals', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    workbook.transactions = ['2026-02-28', '2026-02-29', ''].map((date) => ({
+      ...makeTransaction({ categoryId: 'food', amount: 25 }),
+      date
+    }));
+    const options = { start: '2026-02-01', end: '2026-03-01' };
+    expect(buildMonthlyCashFlowReport(workbook, options).summary.expense).toBe(25);
+    expect(buildCategorySpendingReport(workbook, options).total).toBe(25);
+  });
+
+  it('keeps month-only records in monthly reports without rescuing impossible dates', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    workbook.transactions = ['2026-02-28', '2026-02-29', ''].map((date) => ({
+      ...makeTransaction({ categoryId: 'food', amount: 25 }),
+      date,
+      monthKey: '2026-02'
+    }));
+    const options = { startMonth: '2026-02', endMonth: '2026-02' };
+    expect(buildMonthlyCashFlowReport(workbook, options).summary.expense).toBe(50);
+    expect(
+      buildMonthlyCashFlowReport(workbook, { ...options, end: '2026-02-28' }).summary.expense
+    ).toBe(25);
+  });
+
   it('builds monthly cash flow while excluding transfers from income and spending', () => {
     const workbook = cloneFixture(makeIncomeAndExpenseWorkbook());
     workbook.transactions.push(

@@ -165,6 +165,43 @@ function completeFields(fields) {
 }
 
 describe('mixed-currency manual transaction balancing', () => {
+  it('uses the entered rate for non-USD transactions in either direction', () => {
+    const workbook = makeMixedCurrencyWorkbook();
+    workbook.accounts[0].currency = 'EUR';
+    const fields = completeFields({
+      template: 'income_received',
+      categoryId: 'salary',
+      primaryAccountId: 'cash-usd',
+      amount: 640,
+      currency: 'PHP',
+      fxRateToBase: 64
+    });
+    const php = buildManualLedgerTransaction(workbook, fields);
+    expect(php.lines[0]).toMatchObject({ amount: 10, currency: 'EUR', baseAmount: 640 });
+    const eur = buildManualLedgerTransaction(workbook, { ...fields, amount: 10, currency: 'EUR' });
+    expect(eur.lines[0]).toMatchObject({ amount: 10, currency: 'EUR', baseAmount: 640 });
+    expect(eur.lines[1].baseAmount).toBe(640);
+  });
+
+  it('does not silently post a foreign-currency amount at par when the rate is missing', () => {
+    const workbook = makeMixedCurrencyWorkbook();
+    workbook.accounts[0].currency = 'EUR';
+    const result = submitManualTransactionCommand(
+      workbook,
+      completeFields({
+        template: 'income_received',
+        categoryId: 'salary',
+        primaryAccountId: 'cash-usd',
+        amount: 10,
+        currency: 'EUR',
+        fxRateToBase: 0
+      })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.workbook).toBe(workbook);
+    expect(result.errors[0].message).toContain('EUR');
+  });
+
   it.each(mixedCurrencyScenarios)(
     'keeps a large $name transaction balanced in base currency',
     ({ fields }) => {

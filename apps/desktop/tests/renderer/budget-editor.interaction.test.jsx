@@ -215,7 +215,10 @@ describe('budget editor interactions', () => {
     expect(screen.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected')).toBe(
       'true'
     );
-    const overview = screen.getByRole('tabpanel');
+    const overview = within(screen.getByRole('dialog', { name: 'Food budget details' })).getByRole(
+      'tabpanel',
+      { name: 'Overview' }
+    );
     expect(within(overview).getByText('Planned')).not.toBeNull();
     expect(within(overview).getByText('Spent')).not.toBeNull();
     expect(within(overview).getByText('Left to spend')).not.toBeNull();

@@ -649,6 +649,31 @@ describe('workbook sync merge service', () => {
     );
   });
 
+  it('does not treat mismatched workbook identities as a resolvable conflict', () => {
+    const local = workbook([transaction('local')]);
+    const remote = { ...workbook([transaction('unrelated')]), id: 'unrelated-plan' };
+    const result = reconcileWorkbookSnapshots({
+      local,
+      remote,
+      choices: [{ path: 'id', side: 'local' }]
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'workbook_identity_mismatch' });
+    expect(result).not.toHaveProperty('workbook');
+  });
+
+  it('fails closed before attempting to resolve a malformed workbook or merge base', () => {
+    const local = workbook();
+    const remote = workbook();
+    expect(reconcileWorkbookSnapshots({ local, remote: null })).toMatchObject({
+      ok: false,
+      code: 'invalid_workbook'
+    });
+    expect(
+      reconcileWorkbookSnapshots({ base: { id: 'unrelated-plan' }, local, remote })
+    ).toMatchObject({ ok: false, code: 'merge_base_mismatch' });
+  });
+
   it('rejects partial, invalid, and stale choices without producing a workbook', () => {
     const base = workbook([
       transaction('first', { amount: 100 }),

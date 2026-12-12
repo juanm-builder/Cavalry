@@ -51,6 +51,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
       setNotice('');
       setError('');
       setUndoDraft(null);
+      setCanConfigureAi(false);
       setProcessing(false);
       return;
     }
@@ -191,6 +192,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
         editingEntry: null
       }));
       setError('');
+      setCanConfigureAi(false);
       setNotice(
         selected[0].transactionId
           ? 'Transaction updated.'
@@ -259,6 +261,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
       editingEntry: null
     }));
     setNotice('Details confirmed. Ready to add.');
+    setCanConfigureAi(false);
     setError('');
     focusEditButton(resolved.id);
   };
@@ -266,7 +269,21 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
     setUndoDraft(draft);
     setDraft({ text: '', entries: [], editingEntry: null, reviewedText: '' });
     setNotice('Note cleared. Saved transactions stay in the ledger.');
+    setCanConfigureAi(false);
     setError('');
+  };
+  const removeDraft = (entry, index) => {
+    const neighbor = entries[index + 1] || entries[index - 1];
+    setDraft((current) => ({
+      ...current,
+      entries: current.entries.filter((candidate) => candidate.id !== entry.id),
+      editingEntry: current.editingEntry?.id === entry.id ? null : current.editingEntry
+    }));
+    setNotice('Draft removed. Your note is unchanged.');
+    setCanConfigureAi(false);
+    setError('');
+    if (neighbor) focusEditButton(neighbor.id);
+    else transactionsHeadingRef.current?.focus();
   };
 
   return (
@@ -316,7 +333,10 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
           {!error && canConfigureAi ? (
             <button
               onClick={() =>
-                onAction?.({ type: 'route/navigate', payload: { routeId: 'settings' } })
+                onAction?.({
+                  type: 'route/navigate',
+                  payload: { routeId: 'settings', sectionId: 'settings-advisor' }
+                })
               }
               type="button"
             >
@@ -339,7 +359,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
               <h2>Your note</h2>
               <p>Write freely. Review transactions when you’re ready.</p>
             </div>
-            <span className="notes-save-status">
+            <span className={`notes-save-status${storageFailed ? ' is-error' : ''}`}>
               {storageFailed ? 'Unsaved' : 'Saved on this device'}
             </span>
           </header>
@@ -347,12 +367,18 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
             Transaction notes
           </label>
           <textarea
+            aria-describedby="notes-writing-help"
+            aria-keyshortcuts="Meta+Enter Control+Enter"
             autoCapitalize="sentences"
             id="notes-quick-entry"
             disabled={processing}
             onChange={(event) => updateText(event.target.value)}
             onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              if (
+                !event.nativeEvent.isComposing &&
+                (event.metaKey || event.ctrlKey) &&
+                event.key === 'Enter'
+              ) {
                 event.preventDefault();
                 void reviewNotes();
               }
@@ -364,7 +390,13 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
             value={text}
           />
           <footer className="notes-panel-footer notes-writing-actions">
-            <span>{processing ? 'Reading your note…' : 'Nothing is added until you review.'}</span>
+            <span aria-live="polite" id="notes-writing-help">
+              {processing
+                ? 'Reading your note…'
+                : editingEntry
+                  ? 'Finish your edit to review this note again.'
+                  : 'Nothing is added until you review.'}
+            </span>
             <div className="notes-button-group">
               <button
                 className="btn"
@@ -376,20 +408,27 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
                 Use AI
               </button>
               <button
+                aria-keyshortcuts="Meta+Enter Control+Enter"
                 className="btn btn-primary notes-process-button"
                 disabled={!lines || processing || Boolean(editingEntry)}
                 onClick={() => void reviewNotes()}
+                title="Review transactions (⌘Return)"
                 type="button"
               >
                 {processing ? 'Reviewing…' : 'Review transactions'}
+                {!processing && <kbd aria-hidden="true">⌘↵</kbd>}
               </button>
             </div>
           </footer>
         </section>
-        <section className="notes-panel notes-review-panel">
+        <section
+          aria-busy={processing}
+          aria-labelledby="notes-review-heading"
+          className="notes-panel notes-review-panel"
+        >
           <header>
             <div>
-              <h2 ref={transactionsHeadingRef} tabIndex={-1}>
+              <h2 id="notes-review-heading" ref={transactionsHeadingRef} tabIndex={-1}>
                 Review
               </h2>
             </div>
@@ -397,7 +436,9 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
               <PrivateValue
                 as="span"
                 className={
-                  pending.length ? 'notes-review-count needs-review' : 'notes-review-count'
+                  pending.length > ready.length
+                    ? 'notes-review-count needs-review'
+                    : 'notes-review-count'
                 }
               >
                 {pending.length
@@ -408,7 +449,9 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
           </header>
           {changedSinceReview ? (
             <p className="notes-stale-notice" role="status">
-              Your note changed. Review it again before adding.
+              {editingEntry
+                ? 'Your note changed. Cancel this edit to review the new text, or undo the change in your note.'
+                : 'Your note changed. Review it again before adding.'}
             </p>
           ) : null}
           <div className="notes-review-list">
@@ -429,13 +472,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
                         current.editingEntry?.id === selected.id ? null : { ...selected }
                     }));
                   }}
-                  onRemove={(id) =>
-                    setDraft((current) => ({
-                      ...current,
-                      entries: current.entries.filter((entry) => entry.id !== id),
-                      editingEntry: current.editingEntry?.id === id ? null : current.editingEntry
-                    }))
-                  }
+                  onRemove={() => removeDraft(entry, index)}
                   onEditCancel={() => {
                     const id = editingEntry?.id;
                     setDraft((current) => ({ ...current, editingEntry: null }));

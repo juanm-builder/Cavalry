@@ -305,6 +305,38 @@ describe('Notes route', () => {
     await user.click(screen.getByRole('button', { name: 'Remove draft 1' }));
     expect(screen.queryByRole('button', { name: /Edit transaction/ })).toBeNull();
     expect(screen.getByLabelText('Transaction notes').value).toBe(note);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Review' }));
+    expect(screen.getByRole('status').textContent).toContain('Draft removed');
+  });
+
+  it('focuses an invalid field, closes its menu before the editor and preserves an explicit add', async () => {
+    const user = userEvent.setup();
+    const onCommandResult = vi.fn();
+    render(
+      <NotesRoute
+        workbook={makeWorkbook()}
+        services={makeServices()}
+        onCommandResult={onCommandResult}
+      />
+    );
+    await review(user);
+    const edit = screen.getByRole('button', { name: /Edit transaction 1/ });
+    await user.click(edit);
+    const amount = screen.getByLabelText('Amount');
+    await user.clear(amount);
+    await user.click(screen.getByRole('button', { name: 'Confirm details' }));
+    expect(document.activeElement).toBe(amount);
+    expect(amount.getAttribute('aria-invalid')).toBe('true');
+    await user.click(screen.getByRole('combobox', { name: 'Currency' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(edit.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(edit));
+    await user.click(edit);
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(edit.getAttribute('aria-expanded')).toBe('false');
+    expect(onCommandResult).not.toHaveBeenCalled();
   });
 
   it('preserves legitimate duplicate lines but prevents adding the same prepared note twice', async () => {
@@ -427,6 +459,27 @@ describe('Notes route', () => {
     expect(advisor.invoke).toHaveBeenCalled();
     expect(onCommandResult).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Transaction notes').value).toBe(note);
+  });
+
+  it('opens the Assistant settings tab from a Notes connection notice', async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    const ports = createNullRendererPorts({
+      advisor: {
+        invoke: async (method) =>
+          method === 'getSettings'
+            ? { ok: true, settings: { provider: 'openai', hasApiKey: false } }
+            : { ok: false, unavailable: true }
+      },
+      clock: { now: services.now, today: services.today },
+      ids: { create: services.createId }
+    });
+    render(<AppShell initialWorkbook={makeWorkbook()} ports={ports} routeId="notes" />);
+    await user.type(screen.getByLabelText('Transaction notes'), note);
+    await user.click(screen.getByRole('button', { name: 'Use AI' }));
+    await user.click(await screen.findByRole('button', { name: 'AI settings' }));
+    expect(await screen.findByRole('tab', { name: 'Assistant', selected: true })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Model connection' })).not.toBeNull();
   });
 
   it('wires Notes through the app shell and persists only after reviewed transactions are added', async () => {

@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatUiDateTime } from '../../shared/date-format.js';
 import { localDateKey } from '../../platform/ports.js';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { ActionMenu } from '../../shared/ActionMenu.jsx';
+import { SearchField } from '../../shared/SearchField.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
 import {
@@ -196,6 +198,7 @@ function AccountCollection({
   actions,
   createBinding,
   onSelect,
+  onClearFilters,
   emptyCopy = 'No accounts yet.'
 }) {
   const listClassName = view === 'grid' ? 'account-card-grid' : 'account-compact-list';
@@ -214,6 +217,11 @@ function AccountCollection({
             <div className="empty-state compact-empty">
               <Icon name="account_balance" />
               <PrivateValue as="strong">{emptyCopy}</PrivateValue>
+              {onClearFilters ? (
+                <button className="btn" type="button" onClick={onClearFilters}>
+                  Clear account filters
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
@@ -367,8 +375,7 @@ function AccountHistoryVisual({
         <svg
           aria-label="Recent account balance history"
           className="account-history-chart"
-          focusable="false"
-          role="img"
+          role="group"
           viewBox={`0 0 ${width} ${height}`}
         >
           <defs>
@@ -504,7 +511,7 @@ function AccountHistoryVisual({
 function AccountDetailMenu({ selected, actions, onOpenModal }) {
   if (selected.isSystem && !selected.canCheckStatement) return null;
   return (
-    <details className="account-detail-menu">
+    <ActionMenu className="account-detail-menu">
       <summary
         aria-label="More account options"
         className="btn btn-icon"
@@ -553,7 +560,7 @@ function AccountDetailMenu({ selected, actions, onOpenModal }) {
           </>
         ) : null}
       </div>
-    </details>
+    </ActionMenu>
   );
 }
 
@@ -628,7 +635,12 @@ function AccountDetail({
             <Icon name="edit" /> Edit Account
           </button>
         ) : null}
-        <AccountDetailMenu actions={actions} onOpenModal={onOpenModal} selected={selected} />
+        <AccountDetailMenu
+          key={selected.id}
+          actions={actions}
+          onOpenModal={onOpenModal}
+          selected={selected}
+        />
       </div>
       {selected.latestStatement ? (
         <div className="panel-note" aria-label="Last checked statement">
@@ -715,6 +727,7 @@ function AccountRouteController({
   );
   const [accountSearch, setAccountSearch] = useState('');
   const [accountTypeFilter, setAccountTypeFilter] = useState('all');
+  const accountFiltersActive = Boolean(accountSearch.trim() || accountTypeFilter !== 'all');
   const [accountView, setAccountView] = useCollectionViewPreference(
     'accounts',
     viewPreferenceStorage
@@ -844,7 +857,7 @@ function AccountRouteController({
           <div className="accounts-register-toolbar">
             <div className="accounts-register-heading">
               <h3>All Accounts</h3>
-              <PrivateValue as="small">
+              <PrivateValue as="small" role="status">
                 {rows.length} account{rows.length === 1 ? '' : 's'}
               </PrivateValue>
             </div>
@@ -852,6 +865,7 @@ function AccountRouteController({
               <div aria-label="Account view" className="account-view-toggle" role="group">
                 <button
                   aria-label="Grid view"
+                  title="Grid view"
                   aria-pressed={accountView === 'grid'}
                   className={`btn btn-icon${accountView === 'grid' ? ' active' : ''}`}
                   onClick={() => setAccountView('grid')}
@@ -861,6 +875,7 @@ function AccountRouteController({
                 </button>
                 <button
                   aria-label="List view"
+                  title="List view"
                   aria-pressed={accountView === 'list'}
                   className={`btn btn-icon${accountView === 'list' ? ' active' : ''}`}
                   onClick={() => setAccountView('list')}
@@ -877,15 +892,16 @@ function AccountRouteController({
                 options={ACCOUNT_TYPE_FILTERS}
                 value={accountTypeFilter}
               />
-              <label className="accounts-search">
-                <Icon name="search" />
-                <input
-                  aria-label="Search accounts"
-                  onChange={(event) => setAccountSearch(event.target.value)}
-                  placeholder="Search accounts…"
-                  value={accountSearch}
-                />
-              </label>
+              <SearchField
+                className="accounts-search"
+                label="Search accounts"
+                clearLabel="Clear account search"
+                onChange={(event) => setAccountSearch(event.target.value)}
+                onClear={() => setAccountSearch('')}
+                placeholder="Search accounts…"
+                type="text"
+                value={accountSearch}
+              />
               <label className="toggle-inline active-only-toggle">
                 <input
                   checked={!showArchived}
@@ -903,7 +919,19 @@ function AccountRouteController({
           <AccountCollection
             actions={actions}
             createBinding={createBinding}
-            emptyCopy={allRows.length ? 'No accounts match these filters.' : 'No accounts yet.'}
+            emptyCopy={
+              accountFiltersActive || allRows.length
+                ? 'No accounts match these filters.'
+                : 'No accounts yet.'
+            }
+            onClearFilters={
+              accountFiltersActive
+                ? () => {
+                    setAccountSearch('');
+                    setAccountTypeFilter('all');
+                  }
+                : undefined
+            }
             onSelect={setSelectedAccountId}
             rows={rows}
             view={accountView}

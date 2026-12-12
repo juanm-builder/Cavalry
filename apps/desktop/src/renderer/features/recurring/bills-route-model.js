@@ -546,8 +546,11 @@ function buildReconciliationModel(workbook, occurrence, result) {
 function buildOccurrenceRows(workbook, sheet, today) {
   if (!sheet) return [];
   const occurrences = getRecurringOccurrencesForSheet(workbook, sheet);
+  if (!occurrences.length) return [];
   const allOccurrences = asArray(workbook && workbook.sheets).flatMap((candidateSheet) =>
-    getRecurringOccurrencesForSheet(workbook, candidateSheet)
+    candidateSheet === sheet
+      ? occurrences
+      : getRecurringOccurrencesForSheet(workbook, candidateSheet)
   );
   const transactions = asArray(workbook.transactions);
   const transactionCandidatesForOccurrence = createTransactionCandidateSelector(transactions);
@@ -589,10 +592,11 @@ function buildOccurrenceRows(workbook, sheet, today) {
       asArray(workbook.recurringItems).find(
         (item) => item && item.id === occurrence.recurringItemId
       ) || null;
+    const autoRenew = occurrence.recurringItem?.autoRenew === true;
     const isExpectedAutomaticCharge =
       occurrence.kind === 'subscription' ||
       occurrence.expectedTransactionKind === 'card_charge' ||
-      (recurringItem && recurringItem.autoRenew === true);
+      autoRenew;
     const status =
       reconciliationModel.state === 'matched'
         ? 'Paid'
@@ -629,8 +633,8 @@ function buildOccurrenceRows(workbook, sheet, today) {
       possibleMatchLabel: possibleTransaction
         ? 'Likely transaction found — confirm or reject this match'
         : '',
-      note: asString(occurrence.note || (recurringItem && recurringItem.note)),
-      autoRenew: recurringItem && recurringItem.autoRenew === true,
+      note: asString(occurrence.note),
+      autoRenew,
       paymentTemplate:
         occurrence.expectedTransactionKind === 'liability_payment'
           ? 'transfer'
@@ -759,21 +763,16 @@ function selectCompetingOccurrences(allOccurrences, selectedOccurrences, candida
   });
 
   const includedOccurrenceIndexes = new Set();
-  const queuedOccurrenceIndexes = [];
   occurrences.forEach((occurrence, occurrenceIndex) => {
-    if (selectedIds.has(asString(occurrence && occurrence.id))) {
-      includedOccurrenceIndexes.add(occurrenceIndex);
-      queuedOccurrenceIndexes.push(occurrenceIndex);
-    }
+    if (selectedIds.has(asString(occurrence?.id))) includedOccurrenceIndexes.add(occurrenceIndex);
   });
-  while (queuedOccurrenceIndexes.length) {
-    const occurrenceIndex = queuedOccurrenceIndexes.shift();
+  // Set iteration also visits newly added competitors, once each.
+  for (const occurrenceIndex of includedOccurrenceIndexes) {
     candidateIndexes[occurrenceIndex].forEach((transactionIndex) => {
-      asArray(occurrenceIndexesByTransaction.get(transactionIndex)).forEach((competitorIndex) => {
-        if (includedOccurrenceIndexes.has(competitorIndex)) return;
-        includedOccurrenceIndexes.add(competitorIndex);
-        queuedOccurrenceIndexes.push(competitorIndex);
-      });
+      const competitors = occurrenceIndexesByTransaction.get(transactionIndex);
+      if (!competitors) return;
+      occurrenceIndexesByTransaction.delete(transactionIndex);
+      competitors.forEach((competitorIndex) => includedOccurrenceIndexes.add(competitorIndex));
     });
   }
 

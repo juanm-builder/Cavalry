@@ -108,6 +108,38 @@ function makeTransferCreateWorkbook() {
 }
 
 describe('controlled transaction feature', () => {
+  it('opens a row with Space and returns focus from detail and filters with Escape', async () => {
+    const user = userEvent.setup();
+    render(<TransactionHarness initialWorkbook={makeTransactionTableWorkbook()} />);
+    const row = screen.getByText('Coffee beans').closest('tr');
+    row.focus();
+    await user.keyboard(' ');
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Transaction detail' }));
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(row);
+    const filters = screen.getByRole('button', { name: 'Filters' });
+    await user.click(filters);
+    expect(document.activeElement).toBe(screen.getByLabelText('Transaction filters'));
+    expect(screen.getByLabelText('Minimum date range').getAttribute('aria-valuetext')).toMatch(
+      /2026/
+    );
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(filters);
+    expect(filters.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('can reset sorting without an active filter', async () => {
+    const user = userEvent.setup();
+    render(<TransactionHarness initialWorkbook={makeTransactionTableWorkbook()} />);
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    await user.click(screen.getByRole('button', { name: 'Sort ascending' }));
+    expect(reset.disabled).toBe(false);
+    await user.click(reset);
+    expect(screen.getByRole('button', { name: 'Sort ascending' })).not.toBeNull();
+    expect(reset.disabled).toBe(true);
+  });
+
   it('opens the transaction detail side panel when a row is clicked', async () => {
     const user = userEvent.setup();
     render(<TransactionHarness initialWorkbook={makeTransactionTableWorkbook()} />);
@@ -193,7 +225,7 @@ describe('controlled transaction feature', () => {
     expect(commandResults[0].workbook.transactions[0].description).toBe('Coffee beans');
 
     await user.click(screen.getByText('Coffee beans edited'));
-    await user.click(screen.getByRole('button', { name: 'More transaction actions' }));
+    await user.click(screen.getByRole('button', { name: 'Delete transaction' }));
     const deleteDialog = screen.getByRole('dialog', { name: 'Delete transaction' });
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete Transaction' }));
 
@@ -400,6 +432,7 @@ describe('controlled transaction feature', () => {
     expect(screen.queryByText('Coffee beans')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Clear transaction search' }));
+    expect(document.activeElement).toBe(search);
     expect(search.value).toBe('');
     expect(await screen.findByText('Coffee beans')).not.toBeNull();
 
@@ -445,6 +478,8 @@ describe('controlled transaction feature', () => {
     await user.click(screen.getByRole('button', { name: 'Load CSV fixture' }));
     expect(screen.getByRole('dialog', { name: 'CSV import preview' })).not.toBeNull();
     expect(screen.getByText('1 of 1 rows ready')).not.toBeNull();
+    expect(screen.getByRole('table', { name: 'CSV row preview' })).not.toBeNull();
+    expect(screen.getByText('1 row shown')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: /Apply Ready Rows/ }));
 
     await waitFor(() => expect(screen.getByLabelText('transaction-count').textContent).toBe('1'));

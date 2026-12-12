@@ -72,6 +72,12 @@ export async function reconcileReviewedCloudWorkbookConflict({
   const downloadState = stateFromResult(download);
   if (downloadState) applyRemoteState(downloadState);
   if (!(download && download.ok && download.workbook)) return { result: download };
+  if (asString(download.workbook.id) !== workbookId) {
+    return fail(
+      'The downloaded workbook does not match this conflict. Sync and try again.',
+      'cloud_workbook_identity_mismatch'
+    );
+  }
   const remoteRevision = asRevision(asObject(download.metadata).revision);
   const sourceWorkbook = conflictPackage.sourceWorkbook;
   const mergeBase = conflictPackage.baseWorkbook || null;

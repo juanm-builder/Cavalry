@@ -1,5 +1,8 @@
 import { roundMoney } from '../../domain/money.js';
-import { buildTransactionCalculationReceipt } from '../../domain/ledger/transaction-contributions.js';
+import {
+  buildTransactionCalculationReceipt,
+  createTransactionContributionReader
+} from '../../domain/ledger/transaction-contributions.js';
 import { getPeriodActivitySummary } from '../../domain/ledger/summaries.js';
 import { getBudgetRemaining, getBudgetStatus, getSheetPlanSources } from './budget-service.js';
 
@@ -129,13 +132,6 @@ function metricForCategoryType(type) {
   return 'expense';
 }
 
-function getTransactionsInRange(workbook, range) {
-  return asArray(workbook && workbook.transactions).filter((transaction) => {
-    const date = asString(transaction && transaction.date);
-    return date && (!range.start || date >= range.start) && (!range.end || date <= range.end);
-  });
-}
-
 function makeCategoryModel(categoryId, category, fallbackType = 'expense') {
   if (category) return clonePlain(category);
   return {
@@ -157,11 +153,11 @@ function planSheetRelationship(visibleRange, sheetRange) {
 }
 
 function buildPlanData(workbook, visibleRange) {
-  const plannedByCategory = {};
-  const commitmentsByCategory = {};
-  const sourcesByCategory = {};
-  const commitmentRowsByCategory = {};
-  const unresolvedCommitmentsByCategory = {};
+  const plannedByCategory = Object.create(null);
+  const commitmentsByCategory = Object.create(null);
+  const sourcesByCategory = Object.create(null);
+  const commitmentRowsByCategory = Object.create(null);
+  const unresolvedCommitmentsByCategory = Object.create(null);
   const attention = [];
   const includedMonthKeys = [];
   const partialMonthKeys = [];
@@ -230,14 +226,27 @@ function buildCategoryRows(workbook, visibleRange, actual, planData) {
   const categoryIds = new Set([
     ...Object.keys(planData.plannedByCategory),
     ...Object.keys(planData.commitmentsByCategory),
+    ...Object.keys(planData.unresolvedCommitmentsByCategory),
     ...Object.keys(actual.categoryTotals || {})
   ]);
-  const transactions = getTransactionsInRange(workbook, visibleRange);
-  const transactionsById = new Map(
-    transactions.map((transaction) => [transaction.id, transaction])
-  );
+  // Partition the period once. Each receipt only needs its category's postings.
+  const transactions =
+    actual.transactions || getPeriodActivitySummary(workbook, visibleRange).transactions;
+  const transactionsById = new Map();
+  const transactionsByCategory = new Map();
+  const readContribution = createTransactionContributionReader(workbook);
+  for (const transaction of transactions) {
+    const categories = transaction.categorySplits?.length
+      ? transaction.categorySplits.map((split) => split.categoryId)
+      : [String(transaction.categoryId ?? '') || '__uncategorized'];
+    for (const categoryId of categories) {
+      if (!transactionsByCategory.has(categoryId)) transactionsByCategory.set(categoryId, []);
+      transactionsByCategory.get(categoryId).push(transaction);
+    }
+    transactionsById.set(String(transaction.id), transaction);
+  }
   const accountsById = new Map(asArray(workbook?.accounts).map((account) => [account.id, account]));
-  const paymentAccountId = (item, categoryType) => {
+  const paymentAccount = (item, categoryType) => {
     const transaction = transactionsById.get(item.transactionId);
     const direction = (
       categoryType === 'income'
@@ -246,12 +255,12 @@ function buildCategoryRows(workbook, visibleRange, actual, planData) {
     )
       ? 'debit'
       : 'credit';
-    const lines = asArray(transaction?.lines).filter((line) =>
-      ['asset', 'liability'].includes(accountsById.get(line.accountId)?.group)
+    const lines = asArray(transaction?.lines).filter(
+      (line) => line && ['asset', 'liability'].includes(accountsById.get(line.accountId)?.group)
     );
-    return (
-      lines.find((line) => line.direction === direction)?.accountId || lines[0]?.accountId || ''
-    );
+    const accountId =
+      lines.find((line) => line.direction === direction)?.accountId || lines[0]?.accountId || '';
+    return { accountId, accountName: accountsById.get(accountId)?.name || 'No account' };
   };
 
   return Array.from(categoryIds)
@@ -277,11 +286,16 @@ function buildCategoryRows(workbook, visibleRange, actual, planData) {
             ? 100
             : 0;
       const metric = metricForCategoryType(categoryType);
-      const receipt = buildTransactionCalculationReceipt(workbook, transactions, {
-        metric,
-        range: visibleRange,
-        categoryId
-      });
+      const receipt = buildTransactionCalculationReceipt(
+        workbook,
+        transactionsByCategory.get(categoryId) || [],
+        {
+          metric,
+          range: visibleRange,
+          categoryId
+        },
+        readContribution
+      );
       return {
         category: makeCategoryModel(categoryId, category, categoryType),
         categoryId,
@@ -312,16 +326,13 @@ function buildCategoryRows(workbook, visibleRange, actual, planData) {
           ...receipt,
           unresolved: receipt.unresolved.map((item) => ({
             ...item,
-            accountId: paymentAccountId(item, categoryType),
-            accountName:
-              accountsById.get(paymentAccountId(item, categoryType))?.name || 'No account'
+            ...paymentAccount(item, categoryType)
           }))
         },
         transactions: receipt.contributions.map((item) => ({
           id: item.transactionId,
           transactionId: item.transactionId,
-          accountId: paymentAccountId(item, categoryType),
-          accountName: accountsById.get(paymentAccountId(item, categoryType))?.name || 'No account',
+          ...paymentAccount(item, categoryType),
           description: item.description,
           date: item.date,
           eventKind: item.eventKind,
@@ -340,6 +351,8 @@ function buildCategoryRows(workbook, visibleRange, actual, planData) {
         Math.abs(row.planned) > 0.0001 ||
         Math.abs(row.committed) > 0.0001 ||
         Math.abs(row.actual) > 0.0001 ||
+        row.receipt.includedCount > 0 ||
+        row.receipt.unresolvedCount > 0 ||
         row.unresolvedCommitments.length > 0
     )
     .sort((a, b) => {
@@ -381,7 +394,7 @@ export function buildBudgetPlanVsActualViewModel(workbook, range, _options = {})
   const actual = buildBudgetPeriodSummaryViewModel(workbook, visibleRange);
   const planData = buildPlanData(workbook, visibleRange);
   const plannedByType = { income: 0, expense: 0, savings: 0, debt: 0 };
-  const trustedPlannedByCategory = {};
+  const trustedPlannedByCategory = Object.create(null);
 
   Object.entries(planData.plannedByCategory).forEach(([categoryId, amount]) => {
     const category = getCategoryById(workbook, categoryId);
@@ -409,7 +422,7 @@ export function buildBudgetPlanVsActualViewModel(workbook, range, _options = {})
     actual,
     plannedByType,
     plannedByCategory: clonePlain(planData.plannedByCategory),
-    trustedPlannedByCategory,
+    trustedPlannedByCategory: { ...trustedPlannedByCategory },
     commitmentsByCategory: clonePlain(planData.commitmentsByCategory),
     committedExpense,
     plannedOutflow,
@@ -440,7 +453,11 @@ export function buildBudgetRouteViewModel(workbook, options = {}) {
   const savingsRows = categoryRows.filter((row) => row.categoryType === 'savings');
   const debtRows = categoryRows.filter((row) => row.categoryType === 'debt');
   const attentionRows = categoryRows.filter(
-    (row) => row.isMissing || row.isArchived || row.unresolvedCommitments.length > 0
+    (row) =>
+      row.isMissing ||
+      row.isArchived ||
+      row.unresolvedCommitments.length > 0 ||
+      row.receipt.unresolvedCount > 0
   );
 
   const totalBudget = sumRows(

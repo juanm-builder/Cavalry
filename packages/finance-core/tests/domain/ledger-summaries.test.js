@@ -209,6 +209,19 @@ describe('ledger summaries', () => {
     expect(summary.categoryTotals).not.toHaveProperty('__uncategorized');
   });
 
+  it('validates posting dates without treating a null range boundary as the Unix epoch', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    workbook.transactions = ['2024-02-29', '2025-02-29', '2025-03-01', ''].map((date) => ({
+      ...makeTransaction({ categoryId: 'food', amount: 25 }),
+      date
+    }));
+    const range = { start: new Date(2024, 1, 29), end: null };
+    expect(getPeriodActivitySummary(workbook, range).transactions.map((row) => row.date)).toEqual([
+      '2024-02-29',
+      '2025-03-01'
+    ]);
+  });
+
   it('filters summaries by date range', () => {
     const workbook = addSummarySpecificTransactions(makeIncomeAndExpenseWorkbook());
     const summary = getPeriodActivitySummary(workbook, {

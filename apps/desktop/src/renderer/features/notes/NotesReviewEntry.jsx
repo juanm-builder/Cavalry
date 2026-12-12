@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -53,6 +53,13 @@ function accountTypeLabel(account) {
 }
 
 function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled }) {
+  const editor = useRef(null);
+  useLayoutEffect(() => {
+    const root = editor.current;
+    const invalid = root?.querySelector('[aria-invalid="true"]');
+    (invalid || root?.querySelector('input'))?.focus();
+  }, [entry.issues]);
+
   const isTransfer = entry.template === 'transfer';
   const categories = asArray(workbook && workbook.categories).filter(
     (category) =>
@@ -105,7 +112,24 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
   };
 
   return (
-    <div className="notes-review-editor">
+    <div
+      aria-label={`Edit line ${entry.lineNumber}`}
+      className="notes-review-editor"
+      id={`notes-editor-${entry.id}`}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !disabled) {
+          event.preventDefault();
+          onSave();
+        }
+      }}
+      ref={editor}
+      role="group"
+    >
       <PrivateValue as="blockquote" className="notes-source-text">
         {entry.sourceText}
       </PrivateValue>
@@ -127,6 +151,7 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
             id={`${entry.id}-amount`}
             inputMode="decimal"
             min="0"
+            step="0.01"
             onChange={(event) => onChange('amount', event.target.value)}
             type="number"
             value={entry.amount}
@@ -163,25 +188,7 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
               value={entry.categoryId}
             />
           </div>
-        ) : (
-          <div className="field">
-            <label htmlFor={`${entry.id}-destination`}>To account</label>
-            <CavalrySelect
-              {...fieldAccessibility('secondaryAccountId')}
-              aria-label="To account"
-              id={`${entry.id}-destination`}
-              leadingIcon="account_balance_wallet"
-              onChange={(event) => onChange('secondaryAccountId', event.target.value)}
-              options={eligibleAccounts.map((account) => ({
-                value: account.id,
-                label: accountTypeLabel(account),
-                icon: 'account_balance_wallet'
-              }))}
-              placeholder="Choose destination"
-              value={entry.secondaryAccountId || ''}
-            />
-          </div>
-        )}
+        ) : null}
         <div className="field">
           <label htmlFor={`${entry.id}-account`}>
             {isTransfer ? 'From account' : 'Payment account'}
@@ -201,6 +208,25 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
             value={entry.primaryAccountId}
           />
         </div>
+        {isTransfer ? (
+          <div className="field">
+            <label htmlFor={`${entry.id}-destination`}>To account</label>
+            <CavalrySelect
+              {...fieldAccessibility('secondaryAccountId')}
+              aria-label="To account"
+              id={`${entry.id}-destination`}
+              leadingIcon="account_balance_wallet"
+              onChange={(event) => onChange('secondaryAccountId', event.target.value)}
+              options={eligibleAccounts.map((account) => ({
+                value: account.id,
+                label: accountTypeLabel(account),
+                icon: 'account_balance_wallet'
+              }))}
+              placeholder="Choose destination"
+              value={entry.secondaryAccountId || ''}
+            />
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor={`${entry.id}-date`}>Date</label>
           <input
@@ -221,6 +247,7 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
               id={`${entry.id}-fx-rate`}
               inputMode="decimal"
               min="0"
+              step="any"
               onChange={(event) => onChange('fxRateToBase', event.target.value)}
               type="number"
               value={entry.fxRateToBase || ''}
@@ -248,10 +275,23 @@ function ReviewEditor({ entry, workbook, onCancel, onChange, onSave, disabled })
       ) : null}
       <div className="notes-editor-actions">
         <span />
-        <button className="btn" onClick={onCancel} type="button">
+        <button
+          aria-keyshortcuts="Escape"
+          className="btn"
+          onClick={onCancel}
+          title="Cancel (Esc)"
+          type="button"
+        >
           Cancel
         </button>
-        <button className="btn btn-primary" disabled={disabled} onClick={onSave} type="button">
+        <button
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          className="btn btn-primary"
+          disabled={disabled}
+          onClick={onSave}
+          title="Save this edit (⌘Return)"
+          type="button"
+        >
           {entry.transactionId ? 'Save changes' : 'Confirm details'}
         </button>
       </div>
@@ -283,9 +323,12 @@ export function ReviewEntry({
   const amountTone = isTransfer ? '' : entry.template === 'income_received' ? 'good' : 'bad';
   const amountDirection = isTransfer ? 'Transfer' : amountTone === 'good' ? 'Income' : 'Expense';
   const amountSign = isTransfer ? '' : amountTone === 'good' ? '+' : '−';
+  const accountLabel = isTransfer
+    ? `${paymentAccount?.name || 'From account'} → ${destination?.name || 'To account'}`
+    : paymentAccount?.name || entry.paymentLabel;
   return (
     <article
-      className={`notes-review-entry${entry.transactionId ? '' : ' needs-review'}${isEditing ? ' is-editing' : ''}`}
+      className={`notes-review-entry${entry.issues.length ? ' needs-review' : ''}${isEditing ? ' is-editing' : ''}`}
     >
       <div className="notes-review-summary">
         <span
@@ -297,8 +340,12 @@ export function ReviewEntry({
           <Icon name={categoryIcon(entry)} />
         </span>
         <span className="notes-entry-copy">
-          <PrivateValue as="strong">{entry.categoryName}</PrivateValue>
-          <PrivateValue as="small">{entry.description}</PrivateValue>
+          <PrivateValue as="strong" title={entry.categoryName}>
+            {entry.categoryName}
+          </PrivateValue>
+          <PrivateValue as="small" title={entry.description}>
+            {entry.description}
+          </PrivateValue>
           <PrivateValue as="small">
             {entry.date || 'Date needed'} ·{' '}
             {entry.transactionId ? 'Added' : entry.issues.length ? 'Check details' : 'Ready'}
@@ -317,19 +364,19 @@ export function ReviewEntry({
             ? `${amountSign}${formatAmount(entry.amount, entry.currency)}`
             : 'Check amount'}
         </PrivateValue>
-        <PrivateValue as="span" className="notes-payment-pill">
-          {isTransfer
-            ? `${paymentAccount?.name || 'From account'} → ${destination?.name || 'To account'}`
-            : paymentAccount?.name || entry.paymentLabel}
+        <PrivateValue as="span" className="notes-payment-pill" title={accountLabel}>
+          {accountLabel}
         </PrivateValue>
         <PrivateValue
           as="button"
+          aria-controls={isEditing ? `notes-editor-${entry.id}` : undefined}
           aria-expanded={isEditing}
           aria-label={`Edit transaction ${position}: ${entry.description}`}
           className="notes-edit-button"
           id={`notes-edit-${entry.id}`}
           disabled={disabled}
           onClick={() => onEdit(entry)}
+          title={isEditing ? 'Cancel edit' : 'Edit transaction'}
           type="button"
         >
           <Icon name={isEditing ? 'expand_less' : 'edit'} />

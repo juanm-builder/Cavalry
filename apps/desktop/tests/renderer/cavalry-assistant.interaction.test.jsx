@@ -2412,3 +2412,27 @@ describe('Cavalry assistant', () => {
     expect(dialog.style.getPropertyValue('--cavalry-assistant-panel-width')).toBe(`${max}px`);
   });
 });
+
+it('navigates enabled assistant menu items and dismisses one surface with each Escape', async () => {
+  const user = userEvent.setup();
+  render(
+    <AssistantHarness
+      advisor={{ subscribe: () => () => {} }}
+      executeTool={vi.fn()}
+      settings={{ provider: 'custom', model: 'Qwen' }}
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
+  const trigger = screen.getByRole('button', { name: 'More options' });
+  await user.click(trigger);
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Chat history' }));
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(trigger);
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.getByRole('heading', { name: 'Chat history' })).not.toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('heading', { name: 'Chat history' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Message Cavalry' })).not.toBeNull();
+});

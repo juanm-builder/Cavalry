@@ -44,6 +44,7 @@ export function WorkbookTopBar({
   workbook,
   save = {},
   navigationCompact = false,
+  assistantOpen = false,
   onAskAssistant,
   onAskAdvisor,
   onOpenCommandPalette,
@@ -62,7 +63,8 @@ export function WorkbookTopBar({
     <header className="top-strip">
       <button
         aria-label={navigationCompact ? 'Expand navigation' : 'Collapse navigation'}
-        aria-pressed={navigationCompact}
+        aria-controls="workbook-navigation"
+        aria-expanded={!navigationCompact}
         className="btn btn-icon top-navigation-toggle"
         onClick={onToggleNavigation}
         title={navigationCompact ? 'Expand navigation' : 'Collapse navigation'}
@@ -71,7 +73,7 @@ export function WorkbookTopBar({
         <CavalryIcon name={navigationCompact ? 'dock_to_right' : 'dock_to_left'} />
       </button>
       <div className="top-copy">
-        <h2>{workbookName}</h2>
+        <h2 title={workbookName}>{workbookName}</h2>
         <p>
           {subtitle ? <span>{subtitle}</span> : null}
           <span
@@ -106,9 +108,11 @@ export function WorkbookTopBar({
         </button>
         <button
           aria-label="Open command menu"
+          aria-keyshortcuts="Meta+k Control+k"
+          aria-haspopup="dialog"
           className="btn btn-soft command-menu-trigger"
           onClick={onOpenCommandPalette}
-          title="Search pages and actions"
+          title="Search pages and actions (⌘K)"
           type="button"
         >
           <CavalryIcon name="search" />
@@ -117,10 +121,15 @@ export function WorkbookTopBar({
         </button>
         <button
           aria-label={askLabel}
-          className="btn btn-soft"
+          aria-expanded={assistantOpen}
+          aria-haspopup="dialog"
+          className="btn btn-primary top-assistant-toggle"
           disabled={typeof askAssistant !== 'function'}
           onClick={askAssistant}
-          title="Open the Cavalry assistant"
+          aria-keyshortcuts="Meta+j Control+j"
+          title={
+            assistantOpen ? 'Close the Cavalry assistant (⌘J)' : 'Open the Cavalry assistant (⌘J)'
+          }
           type="button"
         >
           <CavalryAssistantMark className="cavalry-assistant-inline-mark" />

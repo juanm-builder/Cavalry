@@ -895,18 +895,6 @@ function resolutionFailure(code, conflicts, review) {
   };
 }
 
-function reviewForMergeFailure(base, local, remote, mergeResult) {
-  return (
-    mergeResult.review ||
-    describeWorkbookConflicts({
-      base,
-      local,
-      remote,
-      conflicts: mergeResult.conflicts
-    })
-  );
-}
-
 function choiceCoverage(review, choices) {
   if (!(review && Array.isArray(review.entries)) || review.omittedCount > 0) {
     return { ok: false, code: 'resolution_too_large' };
@@ -937,7 +925,10 @@ export function reconcileWorkbookSnapshots({ base = null, local, remote, choices
     }
     return { ...initial, resolvedPaths: [] };
   }
-  const review = reviewForMergeFailure(base, local, remote, initial);
+  // Only a valid pair of snapshots produces a review. A choice must never
+  // override a failed identity check or splice two unrelated workbooks.
+  const { review } = initial;
+  if (!review) return resolutionFailure(initial.conflicts[0].kind, initial.conflicts);
   const coverage = choiceCoverage(review, normalizedChoices.choices);
   if (!coverage.ok) return resolutionFailure(coverage.code, initial.conflicts, review);
 

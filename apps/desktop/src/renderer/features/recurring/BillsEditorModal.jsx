@@ -1,6 +1,7 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -30,27 +31,42 @@ function StatusPill({ status, tone }) {
 export function BillsEditorModal({ initialValues, options, onAction, onClose }) {
   const dismiss = useModalDismiss(() => onClose(true));
   const [values, setValues] = useState(initialValues);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const isSubscription = values.kind === 'subscription';
-  const update = (key, value) => setValues((current) => ({ ...current, [key]: value }));
+  const update = (key, value) => {
+    if (error && (!error.field || error.field === key)) setError(null);
+    setValues((current) => ({ ...current, [key]: value }));
+  };
+
+  function fieldProps(field) {
+    return {
+      id: `recurring-${field}`,
+      'aria-invalid': error?.field === field || undefined,
+      'aria-describedby': error?.field === field ? 'recurring-error' : undefined
+    };
+  }
 
   function submit(event) {
     event.preventDefault();
+    function showError(field, message) {
+      setError({ field, message });
+      event.currentTarget.querySelector(`#recurring-${field}`)?.focus();
+    }
     if (!String(values.name || '').trim()) {
-      setError('Name is required.');
+      showError('name', 'Name is required.');
       return;
     }
     if (!values.categoryId) {
-      setError('Pick an expense or debt category.');
+      showError('categoryId', 'Pick an expense or debt category.');
       return;
     }
     if (!values.dueDate) {
-      setError('Choose a valid due date.');
+      showError('dueDate', 'Choose a valid due date.');
       return;
     }
     const amount = Number(values.amount);
     if (!Number.isFinite(amount) || amount < 0) {
-      setError('Enter a valid amount.');
+      showError('amount', 'Enter a valid amount.');
       return;
     }
     const result = emit(onAction, 'save-recurring-item', {
@@ -60,11 +76,9 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
       isActive: values.isActive !== false
     });
     if (result && result.ok === false) {
-      setError(
-        result.errors && result.errors[0]
-          ? result.errors[0].message
-          : 'The recurring item could not be saved.'
-      );
+      setError({
+        message: result.errors?.[0]?.message || 'The recurring item could not be saved.'
+      });
       return;
     }
     onClose(false);
@@ -76,6 +90,8 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
         as="div"
         aria-label={`${values.recurringItemId ? 'Edit' : 'Add'} bill or subscription`}
         aria-modal="true"
+        ref={manageDialogFocus}
+        tabIndex={-1}
         className="modal-card modal-card-wide bill-form-modal"
         role="dialog"
       >
@@ -105,7 +121,7 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
           </button>
         </div>
         <form className="bill-subscription-form" noValidate onSubmit={submit}>
-          <div className="bill-kind-toggle">
+          <div className="bill-kind-toggle" role="radiogroup" aria-label="Recurring item type">
             <label className={!isSubscription ? 'active' : ''}>
               <input
                 checked={!isSubscription}
@@ -130,17 +146,25 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
             </label>
           </div>
           {error ? (
-            <PrivateValue as="div" className="panel-note status-bad" role="alert">
-              {error}
+            <PrivateValue
+              as="div"
+              className="panel-note status-bad"
+              id="recurring-error"
+              role="alert"
+            >
+              {error.message}
             </PrivateValue>
           ) : null}
           <div className="bill-form-body">
             <div className="bill-form-grid">
               <div className="field">
-                <PrivateValue as="label">
+                <PrivateValue as="label" htmlFor="recurring-name">
                   {isSubscription ? 'Service Name *' : 'Name *'}
                 </PrivateValue>
                 <input
+                  {...fieldProps('name')}
+                  data-initial-focus
+                  required
                   aria-label="Recurring name"
                   name="name"
                   onChange={(event) => update('name', event.currentTarget.value)}
@@ -149,9 +173,10 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 />
               </div>
               <div className="field">
-                <label>Amount *</label>
+                <label htmlFor="recurring-amount">Amount *</label>
                 <FinancialValueInput
                   allowNegative={false}
+                  {...fieldProps('amount')}
                   aria-label="Recurring amount"
                   min="0"
                   name="amount"
@@ -160,10 +185,12 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 />
               </div>
               <div className="field">
-                <PrivateValue as="label">
+                <PrivateValue as="label" htmlFor="recurring-dueDate">
                   {isSubscription ? 'Billing Anchor Date *' : 'Due Date *'}
                 </PrivateValue>
                 <input
+                  {...fieldProps('dueDate')}
+                  required
                   aria-label="Recurring due date"
                   name="dueDate"
                   onChange={(event) => update('dueDate', event.currentTarget.value)}
@@ -171,16 +198,15 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                   value={values.dueDate || ''}
                 />
                 {isSubscription ? (
-                  <small>
-                    Used to calculate each expected charge; it may be a past known date.
-                  </small>
+                  <small>Use a past or upcoming charge date to set the billing cycle.</small>
                 ) : null}
               </div>
               <div className="field">
-                <PrivateValue as="label">
+                <PrivateValue as="label" htmlFor="recurring-frequency">
                   {isSubscription ? 'Billing Cycle *' : 'Frequency *'}
                 </PrivateValue>
                 <CavalrySelect
+                  id="recurring-frequency"
                   aria-label="Recurring frequency"
                   name="frequency"
                   onChange={(event) => update('frequency', event.currentTarget.value)}
@@ -193,8 +219,9 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 />
               </div>
               <div className="field">
-                <label>Category *</label>
+                <label htmlFor="recurring-categoryId">Category *</label>
                 <CategorizedSelect
+                  id="recurring-categoryId"
                   aria-label="Recurring category"
                   createCategoryType="expense"
                   createCategoryTypes={RECURRING_CATEGORY_TYPES}
@@ -207,8 +234,9 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 />
               </div>
               <div className="field">
-                <label>Payment Method</label>
+                <label htmlFor="recurring-accountId">Payment Method</label>
                 <CavalrySelect
+                  id="recurring-accountId"
                   aria-label="Recurring payment account"
                   leadingIcon="account_balance_wallet"
                   name="accountId"
@@ -241,10 +269,11 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 </label>
               ) : null}
               <div className="field bill-form-full">
-                <label>
+                <label htmlFor="recurring-note">
                   Notes <span className="label-optional">(Optional)</span>
                 </label>
                 <textarea
+                  id="recurring-note"
                   name="note"
                   onChange={(event) => update('note', event.currentTarget.value)}
                   value={values.note || ''}
@@ -272,7 +301,10 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 </PrivateValue>
               </div>
               <div className="bill-preview-footer">
-                <StatusPill status="Upcoming" tone="warn" />
+                <StatusPill
+                  status={values.isActive === false ? 'Inactive' : 'Upcoming'}
+                  tone={values.isActive === false ? 'neutral' : 'warn'}
+                />
               </div>
             </aside>
           </div>
@@ -286,7 +318,7 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
               />
               <span>
                 <strong>Active</strong>
-                <small>Inactive items stay saved but stay out of Due Next.</small>
+                <small>Inactive items stay saved and can be restored later.</small>
               </span>
             </label>
             <div className="modal-actions">
@@ -302,5 +334,5 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
       </PrivateValue>
     </div>
   );
-  return typeof document === 'undefined' ? content : createPortal(content, document.body);
+  return renderInBody(content);
 }

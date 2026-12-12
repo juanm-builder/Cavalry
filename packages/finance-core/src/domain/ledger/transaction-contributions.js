@@ -1,5 +1,5 @@
 import { getTransactionCategoryAllocations } from './category-splits.js';
-import { roundMoney } from '../money.js';
+import { normalizeDateKey, roundMoney } from '../money.js';
 
 export const TRANSACTION_EVENT_KINDS = Object.freeze([
   'purchase',
@@ -403,17 +403,17 @@ export function getCategoryContribution(transaction, contribution, categoryId) {
 export function buildTransactionCalculationReceipt(
   workbook,
   transactions,
-  { metric = 'expense', range = null, categoryId = '' } = {}
+  { metric = 'expense', range = null, categoryId = '' } = {},
+  readContribution = createTransactionContributionReader(workbook)
 ) {
   const selectedCategoryId = asIdentifier(categoryId);
   const start = asString(range && (range.start || range.startDate));
   const end = asString(range && (range.end || range.endDate));
-  const readContribution = createTransactionContributionReader(workbook);
   const evaluated = asArray(transactions)
     .filter((transaction) => {
-      const date = asString(transaction && transaction.date);
-      if ((start || end) && !date) return false;
-      return (!start || date >= start) && (!end || date <= end);
+      if (!start && !end) return true;
+      const date = normalizeDateKey(transaction && transaction.date);
+      return !!date && (!start || date >= start) && (!end || date <= end);
     })
     .map((transaction) => {
       const contribution = getCategoryContribution(

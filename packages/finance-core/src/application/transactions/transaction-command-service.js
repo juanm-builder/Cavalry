@@ -5,6 +5,7 @@ import { normalizeTransactionComposerInput } from './transaction-composer-form-m
 import { buildManualTransactionSubmitIntent } from './transaction-submit-intent-service.js';
 import { getAccountCurrencyIntegrity } from '../../domain/ledger/account-currency-integrity.js';
 import { getLedgerTransactionBaseAmount } from '../../domain/ledger/transactions.js';
+import { getRecurringItemForMonth } from '../recurring/recurring-schedule.js';
 import {
   confirmRecurringReconciliationCommand,
   getRecurringCandidateEligibility
@@ -69,10 +70,12 @@ function syncRecurringAllocationsAfterEdit(workbook, previousTransaction, transa
     ) {
       return record;
     }
-    const recurringItem = (
-      Array.isArray(workbook.recurringItems) ? workbook.recurringItems : []
-    ).find((item) => asString(item && item.id) === asString(record.recurringItemId));
+    const sourceItem = (Array.isArray(workbook.recurringItems) ? workbook.recurringItems : []).find(
+      (item) => asString(item && item.id) === asString(record.recurringItemId)
+    );
     const occurrenceDate = asString(record.occurrenceDate);
+    const recurringItem =
+      sourceItem && getRecurringItemForMonth(sourceItem, occurrenceDate.slice(0, 7));
     const method = asString(record.method).toLowerCase();
     const validationTransaction =
       method === 'explicit'

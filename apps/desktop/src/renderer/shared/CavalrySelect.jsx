@@ -1,5 +1,5 @@
 import { PrivateValue } from './PrivateValue.jsx';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { CavalryIcon } from './CavalryIcon.jsx';
@@ -64,6 +64,9 @@ export function CavalrySelect({
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
   className = '',
+  clearLabel = '',
+  createLabel = '',
+  onCreate,
   disabled = false,
   id,
   leadingIcon = '',
@@ -83,52 +86,86 @@ export function CavalrySelect({
   const triggerRef = useRef(null);
   const typeaheadRef = useRef({ query: '', at: 0 });
   const [open, setOpen] = useState(false);
-  const [menuStyle, setMenuStyle] = useState({});
   const [activeIndex, setActiveIndex] = useState(-1);
 
-  const normalized = useMemo(() => normalizeOptions(options), [options]);
-  const grouped = useMemo(() => groupOptions(normalized), [normalized]);
+  const grouped = useMemo(() => {
+    const groups = groupOptions(normalizeOptions(options));
+    if (clearLabel) {
+      groups.unshift({
+        action: 'clear',
+        options: [{ label: clearLabel, value: '', icon: 'select_all' }]
+      });
+    }
+    if (createLabel && onCreate) {
+      groups.push({
+        action: 'create',
+        options: [{ label: createLabel, icon: 'add_circle' }]
+      });
+    }
+    return groups;
+  }, [options, clearLabel, createLabel, onCreate]);
+  // The keyboard follows the rendered order even when callers interleave groups.
+  const normalized = grouped.flatMap((entry) => entry.options);
+  const optionIndexes = new Map(normalized.map((option, index) => [option, index]));
   const selectedValue = asString(value);
-  const selected = normalized.find((option) => option.value === selectedValue) || null;
+  const selected =
+    clearLabel && !selectedValue
+      ? null
+      : normalized.find((option) => option.value === selectedValue);
   const selectableIndexes = normalized
     .map((option, index) => (option.disabled ? -1 : index))
     .filter((index) => index >= 0);
   const hasIcons = showLeadingIcon && (leadingIcon || normalized.some((option) => option.icon));
+  const activeId = open && normalized[activeIndex] ? `${listboxId}-${activeIndex}` : undefined;
 
-  const positionMenu = () => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (rect) setMenuStyle(selectMenuPosition(rect));
-  };
-
-  useEffect(() => {
-    if (!open) return undefined;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const menu = menuRef.current;
+    const positionMenu = (event) => {
+      if (event?.type === 'scroll' && menu.contains(event.target)) return;
+      const rect = rootRef.current.getBoundingClientRect();
+      Object.assign(menu.style, selectMenuPosition(rect));
+    };
     positionMenu();
     const closeOutside = (event) => {
-      if (!rootRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) {
+      if (!rootRef.current?.contains(event.target) && !menu.contains(event.target)) {
         setOpen(false);
       }
     };
-    const reposition = () => positionMenu();
     document.addEventListener('mousedown', closeOutside);
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
+    document.addEventListener('focusin', closeOutside);
+    window.addEventListener('resize', positionMenu);
+    window.addEventListener('scroll', positionMenu, true);
     return () => {
       document.removeEventListener('mousedown', closeOutside);
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
+      document.removeEventListener('focusin', closeOutside);
+      window.removeEventListener('resize', positionMenu);
+      window.removeEventListener('scroll', positionMenu, true);
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
+
   // Opening highlights the current choice so arrow keys continue from there.
   function openMenu() {
-    const current = normalized.findIndex((option) => option.value === selectedValue);
+    typeaheadRef.current = { query: '', at: 0 };
+    triggerRef.current?.focus({ preventScroll: true });
+    const current = normalized.findIndex(
+      (option) => !option.disabled && option.value === selectedValue
+    );
     setActiveIndex(current >= 0 ? current : (selectableIndexes[0] ?? -1));
     setOpen(true);
   }
 
   function commit(nextValue) {
     setOpen(false);
-    queueMicrotask(() => triggerRef.current?.focus());
+    triggerRef.current?.focus({ preventScroll: true });
+    if (nextValue === undefined) {
+      onCreate?.();
+      return;
+    }
     if (nextValue === selectedValue) return;
     // Shaped like a change event so existing `actions.change(...)` bindings,
     // which read currentTarget.value, keep working unchanged.
@@ -163,6 +200,11 @@ export function CavalrySelect({
   }
 
   function onTriggerKeyDown(event) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Tab') {
+      if (open) setOpen(false);
+      return;
+    }
     if (event.key === 'Escape') {
       if (!open) return;
       event.preventDefault();
@@ -214,7 +256,10 @@ export function CavalrySelect({
           id={listboxId}
           ref={menuRef}
           role="listbox"
-          style={menuStyle}
+          aria-labelledby={ariaLabel ? undefined : ariaLabelledBy || controlId}
+          onMouseDown={(event) => {
+            if (event.target.closest('[role="option"]')) event.preventDefault();
+          }}
         >
           {normalized.length ? (
             grouped.map((entry) => (
@@ -222,8 +267,8 @@ export function CavalrySelect({
                 as="section"
                 aria-label={entry.group || undefined}
                 className="categorized-select-group"
-                key={entry.group || '__ungrouped'}
-                role="group"
+                key={entry.action || `group-${entry.group}`}
+                role={entry.group ? 'group' : undefined}
               >
                 {entry.group ? (
                   <PrivateValue as="div" className="categorized-select-group-label">
@@ -231,20 +276,28 @@ export function CavalrySelect({
                   </PrivateValue>
                 ) : null}
                 {entry.options.map((option) => {
-                  const index = normalized.indexOf(option);
+                  const index = optionIndexes.get(option);
                   const isSelected = option.value === selectedValue;
+                  const optionClass = [
+                    entry.action === 'clear' && 'categorized-select-clear',
+                    entry.action === 'create' && 'categorized-select-create-option',
+                    isSelected && 'selected',
+                    index === activeIndex && 'is-active'
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
                   return (
                     <PrivateValue
                       as="button"
                       aria-label={option.meta ? `${option.label} — ${option.meta}` : option.label}
                       aria-selected={isSelected}
-                      className={`${isSelected ? 'selected' : ''}${
-                        index === activeIndex ? ' is-active' : ''
-                      }`}
+                      className={optionClass}
                       disabled={option.disabled}
+                      id={`${listboxId}-${index}`}
+                      tabIndex={-1}
                       key={option.value || option.label}
                       onClick={() => commit(option.value)}
-                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseMove={() => !option.disabled && setActiveIndex(index)}
                       role="option"
                       type="button"
                     >
@@ -257,7 +310,9 @@ export function CavalrySelect({
                       <PrivateValue as="small" className="cavalry-select-option-meta">
                         {option.meta}
                       </PrivateValue>
-                      {isSelected ? (
+                      {entry.action === 'create' ? (
+                        <CavalryIcon name="arrow_forward" />
+                      ) : isSelected ? (
                         <CavalryIcon className="categorized-select-check" name="check" />
                       ) : (
                         <span aria-hidden="true" />
@@ -284,6 +339,7 @@ export function CavalrySelect({
       <PrivateValue
         as="button"
         {...rest}
+        aria-activedescendant={activeId}
         aria-controls={open ? listboxId : undefined}
         aria-expanded={open}
         aria-haspopup="listbox"
