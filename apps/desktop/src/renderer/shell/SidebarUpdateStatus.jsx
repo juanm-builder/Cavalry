@@ -10,7 +10,9 @@ function versionSuffix(version) {
 
 function getPresentation(state, update) {
   const version = String(state.version || '').trim();
-  const percent = Math.min(100, Math.max(0, Math.round(Number(state.percent) || 0)));
+  const percent = Number.isFinite(state.percent)
+    ? Math.min(100, Math.max(0, Math.round(state.percent)))
+    : null;
 
   if (state.status === 'available') {
     return {
@@ -27,6 +29,21 @@ function getPresentation(state, update) {
       icon: 'downloading',
       percent,
       title: 'Downloading update'
+    };
+  }
+  if (state.status === 'installing') {
+    return {
+      detail: version ? `Version ${version}` : 'Cavalry will restart shortly',
+      icon: 'autorenew',
+      title: 'Installing update',
+      percent: null
+    };
+  }
+  if (state.status === 'error' && state.kind === 'install') {
+    return {
+      action: update.restartAndInstall,
+      actionLabel: `Retry installing Cavalry update${versionSuffix(version)}`,
+      icon: 'sync_problem'
     };
   }
   if (state.status === 'ready') {
@@ -53,7 +70,9 @@ function getPresentation(state, update) {
 export function isSidebarUpdateVisible(state = {}) {
   const status = String(state.status || 'disabled');
   if (HIDDEN_STATUSES.has(status)) return false;
-  return status !== 'error' || String(state.kind || '').toLowerCase() === 'download';
+  return (
+    status !== 'error' || ['download', 'install'].includes(String(state.kind || '').toLowerCase())
+  );
 }
 
 export function SidebarUpdateStatus({ update = {} }) {
@@ -62,12 +81,16 @@ export function SidebarUpdateStatus({ update = {} }) {
   const presentation = getPresentation(state, update);
   if (!presentation) return null;
 
-  if (state.status === 'downloading') {
+  if (state.status === 'downloading' || state.status === 'installing') {
     return (
       <span
         aria-hidden="true"
-        className="rail-update-indicator downloading"
-        title={`${presentation.title}, ${presentation.percent}%`}
+        className={`rail-update-indicator ${state.status}`}
+        title={
+          presentation.percent == null
+            ? presentation.title
+            : `${presentation.title}, ${presentation.percent}%`
+        }
       >
         <CavalryIcon name={presentation.icon} />
       </span>
@@ -90,9 +113,10 @@ export function SidebarUpdateStatus({ update = {} }) {
 
 export function SidebarUpdateProgress({ update = {} }) {
   const state = update.state || {};
-  if (state.status !== 'downloading') return null;
+  if (state.status !== 'downloading' && state.status !== 'installing') return null;
   const presentation = getPresentation(state, update);
-  if (!presentation) return null;
+  const action = state.status === 'installing' ? 'Installing' : 'Downloading';
+  const label = `${action} Cavalry update${versionSuffix(state.version)}`;
 
   return (
     <section aria-label="Software update" className="rail-update-progress-card">
@@ -102,19 +126,27 @@ export function SidebarUpdateProgress({ update = {} }) {
           <strong>{presentation.title}</strong>
           <small>{presentation.detail}</small>
         </span>
-        <b aria-hidden="true">{presentation.percent}%</b>
+        {presentation.percent != null && <b aria-hidden="true">{presentation.percent}%</b>}
       </div>
-      <div
-        aria-label={`Downloading Cavalry update${versionSuffix(state.version)}`}
-        aria-valuemax="100"
-        aria-valuemin="0"
-        aria-valuenow={presentation.percent}
-        aria-valuetext={`${presentation.percent}% downloaded`}
-        className="rail-update-progress"
-        role="progressbar"
-      >
-        <span style={{ width: `${presentation.percent}%` }} />
-      </div>
+      {presentation.percent == null ? (
+        <progress
+          aria-label={label}
+          className="rail-update-progress"
+          style={{ width: '100%', accentColor: 'var(--info)' }}
+        />
+      ) : (
+        <div
+          aria-label={label}
+          aria-valuemax="100"
+          aria-valuemin="0"
+          aria-valuenow={presentation.percent}
+          aria-valuetext={`${presentation.percent}% downloaded`}
+          className="rail-update-progress"
+          role="progressbar"
+        >
+          <span style={{ width: `${presentation.percent}%` }} />
+        </div>
+      )}
     </section>
   );
 }
