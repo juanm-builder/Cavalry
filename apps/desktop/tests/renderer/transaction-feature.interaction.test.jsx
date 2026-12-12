@@ -129,6 +129,20 @@ describe('controlled transaction feature', () => {
     expect(filters.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('switches directly from detail to filters whether or not filters were already open', async () => {
+    const user = userEvent.setup();
+    render(<TransactionHarness initialWorkbook={makeTransactionTableWorkbook()} />);
+    const filters = screen.getByRole('button', { name: 'Filters' });
+    for (const description of ['Coffee beans', 'Uncategorized adjustment']) {
+      await user.click(screen.getByText(description));
+      expect(filters.getAttribute('aria-expanded')).toBe('false');
+      await user.click(filters);
+      expect(screen.queryByRole('dialog', { name: 'Transaction detail' })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByLabelText('Transaction filters'));
+      expect(filters.getAttribute('aria-expanded')).toBe('true');
+    }
+  });
+
   it('can reset sorting without an active filter', async () => {
     const user = userEvent.setup();
     render(<TransactionHarness initialWorkbook={makeTransactionTableWorkbook()} />);

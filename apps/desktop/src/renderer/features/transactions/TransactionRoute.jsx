@@ -14,6 +14,7 @@ import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import { TransactionCell } from './TransactionCell.jsx';
 import { TransactionEditModal } from './TransactionEditModal.jsx';
 import {
+  Pagination,
   TypeTabs,
   FilterSidePanel,
   InlineFilterToolbar,
@@ -23,12 +24,6 @@ import {
 function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
 }
-
-const PAGE_SIZE_OPTIONS = Object.freeze([
-  { value: '12', label: '12' },
-  { value: '25', label: '25' },
-  { value: '50', label: '50' }
-]);
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -184,55 +179,6 @@ function TransactionTable({
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function Pagination({ pagination }) {
-  const data = asObject(pagination);
-  const actions = useActionBindings();
-  if (!data.visible) {
-    return null;
-  }
-  return (
-    <div className="table-pagination">
-      <button
-        className="btn"
-        type="button"
-        {...actions.action('ledger-prev-page')}
-        disabled={data.currentPage <= 1}
-      >
-        <Icon name="chevron_left" />
-        Previous
-      </button>
-      {data.currentPage > 1 ? (
-        <button className="btn" type="button" {...actions.action('ledger-first-page')}>
-          <Icon name="first_page" />
-          Page 1
-        </button>
-      ) : null}
-      <PrivateValue as="span" className="table-page-copy" role="status">
-        {data.copy}
-      </PrivateValue>
-      <span className="rows-per-page">
-        Rows per page:
-        <CavalrySelect
-          aria-label="Transaction rows per page"
-          options={PAGE_SIZE_OPTIONS}
-          showLeadingIcon={false}
-          value={String(data.pageSize || 12)}
-          {...actions.change('set-ledger-page-size', {}, { valueType: 'number' })}
-        />
-      </span>
-      <button
-        className="btn"
-        type="button"
-        {...actions.action('ledger-next-page')}
-        disabled={data.currentPage >= data.totalPages}
-      >
-        Next
-        <Icon name="chevron_right" />
-      </button>
     </div>
   );
 }
@@ -1010,6 +956,25 @@ function TransactionRouteView({ model }) {
   const selectedRowRef = React.useRef(null);
   const filterTriggerRef = React.useRef(null);
   const sidePanelOpen = detailOpen || data.filterOpen;
+  const filtersRequested = React.useRef(false);
+
+  // Detail and filters share a slot. Finish closing detail before opening
+  // filters, which may already be active behind the detail panel.
+  React.useEffect(() => {
+    if (detailOpen || !filtersRequested.current) return;
+    filtersRequested.current = false;
+    if (!data.filterOpen) actions.dispatch('toggle-ledger-filter');
+  }, [actions, detailOpen, data.filterOpen]);
+
+  function toggleFilters() {
+    if (detailOpen) {
+      filtersRequested.current = true;
+      actions.dispatch('close-modal');
+    } else {
+      actions.dispatch('toggle-ledger-filter');
+    }
+  }
+
   return (
     <>
       <section className="transactions-page" data-react-route="transactions">
@@ -1040,6 +1005,7 @@ function TransactionRouteView({ model }) {
             <InlineFilterToolbar
               activeFilterCount={data.activeFilterCount}
               filterOpen={!detailOpen && Boolean(data.filterOpen)}
+              onToggleFilters={toggleFilters}
               triggerRef={filterTriggerRef}
               filters={data.filters}
               options={data.filterOptions}

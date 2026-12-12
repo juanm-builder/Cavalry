@@ -228,6 +228,13 @@ describe('feature action callbacks', () => {
     });
     await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
 
+    await user.click(screen.getByRole('button', { name: 'Outflows' }));
+    expect(juneInflows.style.height).toBe('0%');
+    expect(screen.getByRole('button', { name: /June outflows/ }).style.height).toBe('100%');
+    expect(screen.queryByRole('img', { name: 'Net movement trend' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All flows' }));
+    expect(screen.getByRole('img', { name: 'Net movement trend' })).not.toBeNull();
+
     await user.click(screen.getByRole('button', { name: /Food/ }));
     expect(
       screen.getByRole('dialog', { name: 'Food spending transaction summary' })

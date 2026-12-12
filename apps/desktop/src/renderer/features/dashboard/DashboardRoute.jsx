@@ -778,15 +778,17 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                 group={selectedGroup ? null : hoveredGroup}
                 currency={model.currency}
               />
-              <svg
-                className="timeline-trend-line"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                role="img"
-                aria-label="Net movement trend"
-              >
-                <polyline points={trendPoints} />
-              </svg>
+              {flowFilter === 'both' && (
+                <svg
+                  className="timeline-trend-line"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="Net movement trend"
+                >
+                  <polyline points={trendPoints} />
+                </svg>
+              )}
               <div
                 className="timeline-bars"
                 style={{
@@ -797,12 +799,8 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                   const totals = asObject(item.totals);
                   const income = Math.abs(Number(totals.income) || 0);
                   const outflow = Math.abs(Number(totals.outflow) || 0);
-                  const incomeHeight = income
-                    ? Math.max(8, Math.round((income / flowScale) * 100))
-                    : 0;
-                  const expenseHeight = outflow
-                    ? Math.max(8, Math.round((outflow / flowScale) * 100))
-                    : 0;
+                  const incomeHeight = showInflow ? (income / flowScale) * 100 : 0;
+                  const expenseHeight = showOutflow ? (outflow / flowScale) * 100 : 0;
                   const label = item.label || item.monthLabel || item.shortLabel || 'Period';
                   const inflowGroup = buildTransactionGroup(item, 'inflow', `${label} inflows`);
                   const outflowGroup = buildTransactionGroup(item, 'outflow', `${label} outflows`);

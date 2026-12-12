@@ -1439,6 +1439,15 @@ body > .modal-backdrop {
 
 .timeline-bars .combo-bar {
   width: min(34%, 14px);
+  min-height: 2px;
+}
+
+.timeline-bars .timeline-bar.is-filtered {
+  display: none;
+}
+
+.dashboard-transaction-summary-modal .modal-actions {
+  margin-top: 12px;
 }
 
 .timeline-bars .combo-label {
@@ -3307,11 +3316,6 @@ html:has([aria-modal='true']) {
 .categorized-select-create-dialog input[aria-invalid='true'] {
   border-color: var(--bad);
   box-shadow: inset 0 0 0 1px var(--bad);
-}
-
-button:disabled,
-[role='combobox']:disabled {
-  cursor: not-allowed;
 }
 
 .command-dismiss {

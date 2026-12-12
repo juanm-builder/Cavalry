@@ -52,7 +52,9 @@ export function manageDialogFocus(dialog) {
     const wasTop = openDialogs.at(-1) === dialog;
     const index = openDialogs.lastIndexOf(dialog);
     if (index !== -1) openDialogs.splice(index, 1);
-    if (wasTop && previous?.isConnected && !dialog.contains(previous)) {
+    // A command can deliberately hand focus to an existing panel.
+    const restore = dialog.contains(owner.activeElement) || owner.activeElement === owner.body;
+    if (wasTop && restore && previous?.isConnected && !dialog.contains(previous)) {
       previous.focus({ preventScroll: true });
     }
   };

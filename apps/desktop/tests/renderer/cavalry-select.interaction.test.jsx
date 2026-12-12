@@ -171,7 +171,7 @@ it('keeps an edge dropdown on screen and navigates in visual group order', async
     </>
   );
   const control = screen.getByRole('combobox');
-  vi.spyOn(control, 'getBoundingClientRect').mockReturnValue({
+  vi.spyOn(control.parentElement, 'getBoundingClientRect').mockReturnValue({
     top: window.innerHeight - 62,
     bottom: window.innerHeight - 20,
     width: 80,

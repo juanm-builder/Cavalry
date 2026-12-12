@@ -226,7 +226,13 @@ function FilterFields({ filters, options }) {
   );
 }
 
-export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount, triggerRef }) {
+export function InlineFilterToolbar({
+  filters,
+  filterOpen,
+  activeFilterCount,
+  triggerRef,
+  onToggleFilters
+}) {
   const actions = useActionBindings();
   const data = asObject(filters);
   return (
@@ -248,7 +254,7 @@ export function InlineFilterToolbar({ filters, filterOpen, activeFilterCount, tr
         className="btn transaction-filter-button"
         ref={triggerRef}
         type="button"
-        {...actions.action('toggle-ledger-filter')}
+        onClick={onToggleFilters}
       >
         <Icon name="filter_alt" />
         Filters
@@ -374,6 +380,61 @@ export function TypeTabs({ activeType }) {
           {label}
         </PrivateValue>
       ))}
+    </div>
+  );
+}
+
+const PAGE_SIZE_OPTIONS = Object.freeze([
+  { value: '12', label: '12' },
+  { value: '25', label: '25' },
+  { value: '50', label: '50' }
+]);
+
+export function Pagination({ pagination }) {
+  const data = asObject(pagination);
+  const actions = useActionBindings();
+  if (!data.visible) {
+    return null;
+  }
+  return (
+    <div className="table-pagination">
+      <button
+        className="btn"
+        type="button"
+        {...actions.action('ledger-prev-page')}
+        disabled={data.currentPage <= 1}
+      >
+        <Icon name="chevron_left" />
+        Previous
+      </button>
+      {data.currentPage > 1 ? (
+        <button className="btn" type="button" {...actions.action('ledger-first-page')}>
+          <Icon name="first_page" />
+          Page 1
+        </button>
+      ) : null}
+      <PrivateValue as="span" className="table-page-copy" role="status">
+        {data.copy}
+      </PrivateValue>
+      <span className="rows-per-page">
+        Rows per page:
+        <CavalrySelect
+          aria-label="Transaction rows per page"
+          options={PAGE_SIZE_OPTIONS}
+          showLeadingIcon={false}
+          value={String(data.pageSize || 12)}
+          {...actions.change('set-ledger-page-size', {}, { valueType: 'number' })}
+        />
+      </span>
+      <button
+        className="btn"
+        type="button"
+        {...actions.action('ledger-next-page')}
+        disabled={data.currentPage >= data.totalPages}
+      >
+        Next
+        <Icon name="chevron_right" />
+      </button>
     </div>
   );
 }

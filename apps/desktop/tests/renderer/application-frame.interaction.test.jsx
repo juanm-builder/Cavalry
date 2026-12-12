@@ -416,6 +416,22 @@ describe('keyboard navigation', () => {
     expect(onNavigate).toHaveBeenLastCalledWith('ledger');
   });
 
+  it('moves focus from the command menu to an already open assistant', async () => {
+    const user = userEvent.setup();
+    const onAskAssistant = vi.fn();
+    render(
+      <ApplicationFrame assistantOpen onAskAssistant={onAskAssistant} workbook={workbook}>
+        <div className="cavalry-assistant-composer">
+          <textarea aria-label="Message" />
+        </div>
+      </ApplicationFrame>
+    );
+    await user.click(screen.getByRole('button', { name: 'Open command menu' }));
+    await user.keyboard('ask cavalry{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+    expect(onAskAssistant).not.toHaveBeenCalled();
+  });
+
   it('keeps global shortcuts out of an open modal', async () => {
     const user = userEvent.setup();
     render(
