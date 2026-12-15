@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  COMPANION_IMAGE_ATTACHMENT_MAX_COUNT,
+  COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES
+} from '../../src/renderer/features/assistant/companion-image-attachments.js';
+import {
   getCavalryAssistantConversationActivityStorageKey,
   getCavalryAssistantConversationStorageKey,
   hasCavalryAssistantConversationActivity,
@@ -74,6 +78,29 @@ describe('Cavalry assistant conversations', () => {
     );
   });
 
+  it('reads old activity hints without letting them overwrite another workbook’s transcript', () => {
+    const storage = createMemoryStorage();
+    const workbook = { id: 'one' };
+    const sibling = { id: 'one.activity.v1' };
+    const oldHint = getCavalryAssistantConversationStorageKey(workbook) + '.activity.v1';
+    storage.setItem(oldHint, '1');
+    expect(hasCavalryAssistantConversationActivity(workbook, { storage })).toBe(true);
+    for (const source of [sibling, workbook]) {
+      const state = updateActiveCavalryAssistantConversation(
+        loadCavalryAssistantConversationState(source, { storage }),
+        [{ role: 'user', text: source.id }]
+      );
+      saveCavalryAssistantConversationState(state, { storage });
+    }
+    expect(getCavalryAssistantConversationActivityStorageKey(workbook)).not.toBe(
+      getCavalryAssistantConversationStorageKey(sibling)
+    );
+    for (const source of [sibling, workbook]) {
+      const restored = loadCavalryAssistantConversationState(source, { storage });
+      expect(restored.conversations[0].messages[0].text).toBe(source.id);
+    }
+  });
+
   it('starts a blank chat without deleting history and can select an earlier conversation', () => {
     const initial = {
       scopeKey: 'test',
@@ -85,6 +112,110 @@ describe('Cavalry assistant conversations', () => {
     expect(blank.conversations).toEqual(initial.conversations);
     expect(selectCavalryAssistantConversation(blank, 'conversation-one').activeConversationId).toBe(
       'conversation-one'
+    );
+  });
+
+  it('recovers stale selections without overriding an intentionally blank chat', () => {
+    const workbook = { id: 'stale-selection' };
+    const storage = createMemoryStorage();
+    const key = getCavalryAssistantConversationStorageKey(workbook);
+    storage.setItem(
+      key,
+      JSON.stringify({
+        version: 1,
+        activeConversationId: 'removed',
+        conversations: [
+          null,
+          { id: 'removed', messages: [null, { role: 'system', text: 'internal' }] },
+          { id: 'older', updatedAt: '2026-06-01', messages: [{ role: 'user', content: 'First' }] },
+          { id: 'latest', updatedAt: '2026-06-03', messages: [{ role: 'user', text: 'Third' }] },
+          { id: 'middle', updatedAt: '2026-06-02', messages: [{ role: 'user', content: 'Second' }] }
+        ]
+      })
+    );
+    const recovered = loadCavalryAssistantConversationState(workbook, { storage });
+    expect(recovered.activeConversationId).toBe('latest');
+    expect(recovered.conversations.map((item) => item.id)).toEqual(['older', 'latest', 'middle']);
+    saveCavalryAssistantConversationState(startNewCavalryAssistantConversation(recovered), {
+      storage
+    });
+    expect(loadCavalryAssistantConversationState(workbook, { storage }).activeConversationId).toBe(
+      ''
+    );
+  });
+
+  it('keeps valid messages and independently selectable chats when IDs or records are damaged', () => {
+    const storage = createMemoryStorage();
+    const workbook = { id: 'damaged' };
+    const invalid = { toString: null };
+    storage.setItem(
+      getCavalryAssistantConversationStorageKey(workbook),
+      JSON.stringify({
+        activeConversationId: 'thread',
+        conversations: [
+          {
+            id: 'thread',
+            messages: [
+              { id: 'turn', role: 'user', text: 'Question', attachments: [null, {}, true] },
+              { role: 'user', text: invalid },
+              { role: 'assistant', content: [{ type: invalid, text: 'bad' }] },
+              { role: 'assistant', final: false, text: 'draft' },
+              { role: 'assistant', recordType: 'transient', text: 'delta' },
+              {
+                id: 'turn',
+                role: 'assistant',
+                text: 'Answer',
+                references: [{ kind: invalid }],
+                receipts: [{ kind: 'action_receipt', amount: invalid }]
+              }
+            ]
+          },
+          { id: 'thread', messages: [{ role: 'user', text: 'Keep me too' }] },
+          { id: 'thread_2', messages: [{ role: 'user', text: 'Already unique' }] }
+        ]
+      })
+    );
+    const loaded = loadCavalryAssistantConversationState(workbook, { storage });
+    const [first, second, third] = loaded.conversations;
+    expect(first.messages.map(({ id, text }) => [id, text])).toEqual([
+      ['turn', 'Question'],
+      ['turn_2', 'Answer']
+    ]);
+    expect(first.messages[0].attachments).toEqual([]);
+    expect(first.messages[1].receipts[0].amount).toBeNull();
+    expect(third.id).toBe('thread_2');
+    expect(new Set([first.id, second.id, third.id]).size).toBe(3);
+    const updated = updateActiveCavalryAssistantConversation(
+      selectCavalryAssistantConversation(loaded, second.id),
+      [{ role: 'user', text: 'Changed' }]
+    );
+    saveCavalryAssistantConversationState(updated, { storage });
+    const restored = loadCavalryAssistantConversationState(workbook, { storage });
+    expect(restored.conversations.map((chat) => chat.messages[0].text)).toEqual([
+      'Question',
+      'Changed',
+      'Already unique'
+    ]);
+    expect(restored.conversations[0].messages[1].receipts[0].amount).toBeNull();
+  });
+
+  it('does not overwrite stored conversations with an empty drawer after a failed read', () => {
+    const workbook = { id: 'temporary-failure' };
+    const storage = createMemoryStorage();
+    const key = getCavalryAssistantConversationStorageKey(workbook);
+    storage.setItem(
+      key,
+      JSON.stringify({
+        conversations: [{ id: 'old', messages: [{ role: 'user', text: 'Still here' }] }]
+      })
+    );
+    storage.getItem.mockImplementationOnce(() => {
+      throw new Error('temporarily unavailable');
+    });
+    const empty = loadCavalryAssistantConversationState(workbook, { storage });
+    saveCavalryAssistantConversationState(empty, { storage });
+    expect(loadCavalryAssistantConversationState(workbook, { storage }).activeConversationId).toBe(
+      'old'
     );
   });
 
@@ -149,6 +280,34 @@ describe('Cavalry assistant conversations', () => {
     ]);
   });
 
+  it('resolves active chats and interrupted turns after merging workbook and local history', () => {
+    const storage = createMemoryStorage();
+    const question = { id: 'question', role: 'user', text: 'Review this' };
+    const workbook = {
+      id: 'mixed-history',
+      advisorThreads: [
+        {
+          id: 'shared',
+          messages: [question, { id: 'answer', role: 'assistant', text: 'Reviewed' }]
+        },
+        { id: 'workbook-only', messages: [{ role: 'user', text: 'Previous chat' }] }
+      ]
+    };
+    storage.setItem(
+      getCavalryAssistantConversationStorageKey(workbook),
+      JSON.stringify({
+        activeConversationId: 'workbook-only',
+        conversations: [{ id: 'shared', messages: [question] }]
+      })
+    );
+    const state = loadCavalryAssistantConversationState(workbook, { storage });
+    expect(state.activeConversationId).toBe('workbook-only');
+    expect(state.conversations[0].messages.map((message) => message.text)).toEqual([
+      'Review this',
+      'Reviewed'
+    ]);
+  });
+
   it('never persists embedded image bytes and retries with tighter limits on quota failure', () => {
     const entries = new Map();
     const storage = {
@@ -185,6 +344,138 @@ describe('Cavalry assistant conversations', () => {
     expect(
       JSON.parse(entries.get('image-history')).conversations[0].messages[0].attachments[0]
     ).toMatchObject({ dataUrl: '', storageUnavailable: true });
+  });
+
+  it('keeps only file metadata in live and restored messages alongside legacy images', () => {
+    const workbook = { id: 'mixed-attachments' };
+    const storage = createMemoryStorage();
+    const files = [
+      ['audio', 'sample.mp3', 'audio/mpeg'],
+      ['video', 'clip.mov', 'video/quicktime'],
+      ['document', 'invoice.pdf', 'application/pdf'],
+      ['text', 'notes.txt', 'text/plain'],
+      ['file', 'data.xyz', 'application/octet-stream']
+    ].map(([kind, name, mimeType]) => ({ id: kind, kind, name, mimeType, sizeBytes: 123 }));
+    const attachments = files.map((file) => ({
+      ...file,
+      path: '/private/file',
+      dataUrl: 'data:application/octet-stream;base64,SECRET',
+      content: 'private body',
+      extractedText: 'private notes',
+      bytes: new Uint8Array([1, 2, 3])
+    }));
+    attachments.push({
+      id: 'old-image',
+      filename: 'photo.png',
+      mime_type: 'image/png',
+      size: 42,
+      dataUrl: 'data:image/png;base64,AAAA'
+    });
+    const state = updateActiveCavalryAssistantConversation(
+      loadCavalryAssistantConversationState(workbook, { storage }),
+      [{ role: 'user', attachments }]
+    );
+    expect(state.conversations[0].title).toBe('sample.mp3');
+    expect(state.conversations[0].messages[0].attachments.slice(0, -1)).toEqual(files);
+    saveCavalryAssistantConversationState(state, { storage });
+    expect(storage.getItem(state.scopeKey)).not.toMatch(/private|data:|SECRET|extractedText|bytes/);
+    const restored = loadCavalryAssistantConversationState(workbook, { storage });
+    expect(restored.conversations[0].messages[0].attachments).toEqual([
+      ...files,
+      {
+        id: 'old-image',
+        kind: 'image',
+        name: 'photo.png',
+        mimeType: 'image/png',
+        size: 42,
+        dataUrl: '',
+        storageUnavailable: true
+      }
+    ]);
+  });
+
+  it('keeps recent images within the session budget without mutating older chat snapshots', () => {
+    const image = { name: 'sample.png', dataUrl: 'data:image/png;base64,AAAA' };
+    const older = updateActiveCavalryAssistantConversation({ scopeKey: 'image-budget' }, [
+      { role: 'user', attachments: [image] }
+    ]);
+    const fresh = updateActiveCavalryAssistantConversation(
+      startNewCavalryAssistantConversation(older),
+      [{ role: 'user', attachments: Array(COMPANION_IMAGE_ATTACHMENT_MAX_COUNT).fill(image) }]
+    );
+    expect(older.conversations[0].messages[0].attachments[0].dataUrl).toBe(image.dataUrl);
+    expect(fresh.conversations[0].messages[0].attachments[0]).toMatchObject({
+      name: image.name,
+      dataUrl: '',
+      storageUnavailable: true
+    });
+    expect(fresh.conversations[1].messages[0].attachments.every((item) => item.dataUrl)).toBe(true);
+    const huge =
+      'data:image/png;base64,' + 'A'.repeat(COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES * 2);
+    const latest = updateActiveCavalryAssistantConversation(fresh, (messages) =>
+      messages.concat({
+        role: 'user',
+        text: 'Huge image',
+        attachments: [{ ...image, dataUrl: huge }]
+      })
+    );
+    expect(latest.conversations[1].messages.at(-1).attachments[0].dataUrl).toBe('');
+    const storage = createMemoryStorage();
+    saveCavalryAssistantConversationState(latest, { storage });
+    expect(storage.getItem(latest.scopeKey).length).toBeLessThan(20_000);
+  });
+
+  it('retains the active turn under a tight quota and leaves the last good write intact when full', () => {
+    const storage = createMemoryStorage();
+    const workbook = { id: 'quota' };
+    const key = getCavalryAssistantConversationStorageKey(workbook);
+    let limit = 800;
+    storage.setItem.mockImplementation((name, value) => {
+      if (value.length > limit) throw new DOMException('Storage full', 'QuotaExceededError');
+      storage.entries.set(name, value);
+    });
+    const state = {
+      scopeKey: key,
+      activeConversationId: 'active',
+      conversations: [
+        {
+          id: 'active',
+          updatedAt: '2026-03-01',
+          messages: [
+            { role: 'user', text: 'Earlier' },
+            { role: 'assistant', text: 'Long'.repeat(1_000) },
+            { role: 'user', text: 'Latest' },
+            { role: 'assistant', text: 'Answer' }
+          ]
+        },
+        {
+          id: 'newer',
+          updatedAt: '2026-03-02',
+          messages: [{ role: 'user', text: 'Large'.repeat(300) }]
+        }
+      ]
+    };
+    expect(saveCavalryAssistantConversationState(state, { storage })).toEqual({
+      ok: true,
+      degraded: true
+    });
+    const restored = loadCavalryAssistantConversationState(workbook, { storage });
+    expect(restored.activeConversationId).toBe('active');
+    expect(restored.conversations[0].messages.map((item) => item.text)).toEqual([
+      'Latest',
+      'Answer'
+    ]);
+    expect(hasCavalryAssistantConversationActivity(workbook, { storage })).toBe(true);
+    expect(state.conversations[0].messages).toHaveLength(4);
+
+    const previous = storage.getItem(key);
+    limit = 0;
+    state.conversations[0].messages[3].text = 'Changed';
+    expect(saveCavalryAssistantConversationState(state, { storage })).toMatchObject({
+      ok: false,
+      reason: 'write_failed'
+    });
+    expect(storage.getItem(key)).toBe(previous);
   });
 
   it('bounds stored conversation and message history while retaining the active chat', () => {

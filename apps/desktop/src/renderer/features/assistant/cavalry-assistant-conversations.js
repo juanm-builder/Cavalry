@@ -1,15 +1,28 @@
 import { normalizeCavalryAssistantReferences } from './cavalry-assistant-references.js';
 import { projectLegacyAssistantText } from './cavalry-assistant-runtime-content.js';
 import { sanitizeCavalryAssistantPublicMessage } from './cavalry-assistant-action-results.js';
+import {
+  COMPANION_IMAGE_ATTACHMENT_MAX_COUNT,
+  COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES
+} from './companion-image-attachments.js';
 
 const STORAGE_PREFIX = 'cavalry.assistant.conversations.v1.';
 const STORAGE_VERSION = 2;
-const ACTIVITY_STORAGE_SUFFIX = '.activity.v1';
+// A literal colon cannot occur inside an encoded workbook ID. The old dot separator
+// could overwrite another workbook whose ID ended in ".activity.v1".
+const ACTIVITY_STORAGE_SUFFIX = ':activity.v1';
+const LEGACY_ACTIVITY_STORAGE_SUFFIX = '.activity.v1';
 const TITLE_LIMIT = 48;
 const MAX_STORED_CONVERSATIONS = 24;
 const MAX_STORED_MESSAGES_PER_CONVERSATION = 160;
-const FALLBACK_STORED_CONVERSATIONS = 8;
-const FALLBACK_STORED_MESSAGES_PER_CONVERSATION = 80;
+const QUOTA_LIMITS = [
+  [MAX_STORED_CONVERSATIONS, 80],
+  [8, 80],
+  [8, 20],
+  [8, 2],
+  [1, 2]
+];
+const FILE_KINDS = new Set(['file', 'audio', 'video', 'text', 'document']);
 const INTERRUPTED_TURN_MESSAGE =
   'This request was interrupted before Cavalry completed it. No completion was confirmed.';
 
@@ -41,7 +54,13 @@ function asObject(value) {
 }
 
 function asText(value) {
-  return String(value == null ? '' : value).trim();
+  if (typeof value === 'string') return value.trim();
+  return Number.isFinite(value) ? String(value) : '';
+}
+
+function optionalNumber(value) {
+  const text = asText(value);
+  return text && Number.isFinite(Number(text)) ? Number(text) : null;
 }
 
 function plain(value, fallback) {
@@ -53,7 +72,7 @@ function plain(value, fallback) {
 }
 
 function encodeScope(value) {
-  return encodeURIComponent(asText(value) || 'workbook');
+  return encodeURIComponent((asText(value) || 'workbook').toWellFormed());
 }
 
 function defaultStorage() {
@@ -66,21 +85,39 @@ function defaultStorage() {
 
 function normalizeAttachment(attachment, index, options = {}) {
   const source = asObject(attachment);
-  const dataUrl = asText(source.dataUrl);
-  const includeImageData = options.includeImageData !== false;
-  const hasImageData = dataUrl.startsWith('data:image/');
+  const kind = asText(source.kind).toLowerCase();
+  const mimeType = asText(source.mimeType || source.mime_type);
+  const name = asText(source.name || source.filename);
+  if (!name && !mimeType && !asText(source.id) && !source.dataUrl) return null;
+  const id = asText(source.id) || `assistant_attachment_${index + 1}`;
+  if (kind ? kind !== 'image' : mimeType && !/^image\//i.test(mimeType)) {
+    // A transcript can describe arbitrary files without holding their bytes or extracted contents.
+    const sizeBytes = optionalNumber(source.sizeBytes ?? source.size ?? source.byteSize);
+    return {
+      id,
+      name: name || `File ${index + 1}`,
+      kind: FILE_KINDS.has(kind) ? kind : 'file',
+      mimeType,
+      ...(Number.isSafeInteger(sizeBytes) && sizeBytes >= 0 ? { sizeBytes } : {})
+    };
+  }
+  const dataUrl = typeof source.dataUrl === 'string' ? source.dataUrl : '';
+  const keepPreview = options.includeImageData !== false && dataUrl.startsWith('data:image/');
   const normalized = {
-    id: asText(source.id) || `assistant_attachment_${index + 1}`,
-    name: asText(source.name || source.filename) || `Image ${index + 1}`,
-    kind: asText(source.kind) || 'image',
-    mimeType: asText(source.mimeType || source.mime_type),
-    dataUrl: includeImageData && hasImageData ? dataUrl : ''
+    id,
+    name: name || `Image ${index + 1}`,
+    kind: 'image',
+    mimeType,
+    dataUrl: keepPreview ? dataUrl : ''
   };
+  if (keepPreview && typeof source.visionSession === 'symbol') {
+    normalized.visionSession = source.visionSession;
+  }
   ['size', 'width', 'height'].forEach((field) => {
-    const number = Number(source[field]);
-    if (Number.isFinite(number) && number >= 0) normalized[field] = number;
+    const number = optionalNumber(source[field]);
+    if (number !== null && number >= 0) normalized[field] = number;
   });
-  if (source.storageUnavailable === true || (hasImageData && !includeImageData)) {
+  if (source.storageUnavailable === true || !keepPreview) {
     normalized.storageUnavailable = true;
   }
   return normalized;
@@ -120,7 +157,7 @@ function normalizeReceipt(value) {
       type: asText(asObject(source.entity).type),
       label: asText(asObject(source.entity).label)
     },
-    amount: Number.isFinite(Number(source.amount)) ? Number(source.amount) : null,
+    amount: optionalNumber(source.amount),
     currency: asText(source.currency).toUpperCase(),
     date: asText(source.date),
     accounts: normalizeAccounts(source.accounts),
@@ -130,7 +167,7 @@ function normalizeReceipt(value) {
         return {
           id: asText(itemSource.id),
           label: asText(itemSource.label),
-          amount: Number.isFinite(Number(itemSource.amount)) ? Number(itemSource.amount) : null,
+          amount: optionalNumber(itemSource.amount),
           currency: asText(itemSource.currency).toUpperCase(),
           date: asText(itemSource.date),
           accounts: normalizeAccounts(itemSource.accounts)
@@ -142,7 +179,7 @@ function normalizeReceipt(value) {
   const normalizeIssues = (issues, fallback) =>
     asArray(issues).map((issue) => ({
       code: asText(asObject(issue).code),
-      message: sanitizeCavalryAssistantPublicMessage(asObject(issue).message, fallback),
+      message: sanitizeCavalryAssistantPublicMessage(asText(asObject(issue).message), fallback),
       ...(asText(asObject(issue).field) ? { field: asText(asObject(issue).field) } : {})
     }));
   receipt.warnings = normalizeIssues(source.warnings, 'Cavalry omitted an unsafe warning message.');
@@ -169,9 +206,29 @@ function normalizeClarification(value) {
   };
 }
 
+function uniqueRecords(records) {
+  if (records.length < 2) return records;
+  const reserved = new Set(records.map((record) => record.id));
+  const nextSuffix = new Map();
+  return records.map((record) => {
+    const id = record.id;
+    if (!nextSuffix.has(id)) {
+      nextSuffix.set(id, 2);
+      return record;
+    }
+    let suffix = nextSuffix.get(id);
+    while (reserved.has(`${id}_${suffix}`)) suffix += 1;
+    nextSuffix.set(id, suffix + 1);
+    const uniqueId = `${id}_${suffix}`;
+    reserved.add(uniqueId);
+    return { ...record, id: uniqueId };
+  });
+}
+
 function normalizeMessage(message, index, options = {}) {
   const source = asObject(message);
   const role = source.role === 'user' ? 'user' : source.role === 'assistant' ? 'assistant' : '';
+  if (!role) return null;
   const technicalType = asText(source.type || source.kind || source.phase).toLocaleLowerCase();
   if (
     role === 'assistant' &&
@@ -190,20 +247,28 @@ function normalizeMessage(message, index, options = {}) {
   }
   const rawText = source.text || source.content;
   const text = role === 'assistant' ? projectLegacyAssistantText(rawText) : asText(rawText);
-  if (!role || (!text && !asArray(source.attachments).length)) return null;
+  const attachments = asArray(source.attachments)
+    .map((attachment, attachmentIndex) => normalizeAttachment(attachment, attachmentIndex, options))
+    .filter(Boolean);
+  if (!text && !attachments.length) return null;
   const normalized = {
     id: asText(source.id) || `assistant_message_${index + 1}`,
     role,
     recordType: role === 'user' ? 'user' : 'final',
     text,
     createdAt: asText(source.createdAt || source.created_at),
-    attachments: asArray(source.attachments).map((attachment, attachmentIndex) =>
-      normalizeAttachment(attachment, attachmentIndex, options)
-    ),
-    references: role === 'assistant' ? normalizeCavalryAssistantReferences(source.references) : [],
+    attachments: uniqueRecords(attachments),
+    references: [],
     receipts:
       role === 'assistant' ? asArray(source.receipts).map(normalizeReceipt).filter(Boolean) : []
   };
+  if (role === 'assistant') {
+    try {
+      normalized.references = normalizeCavalryAssistantReferences(source.references);
+    } catch (_error) {
+      // Corrupt optional references must not hide a readable transcript.
+    }
+  }
   const clarification = role === 'assistant' ? normalizeClarification(source.clarification) : null;
   if (clarification) normalized.clarification = clarification;
   if (options.includeRuntimeFields !== false) {
@@ -216,37 +281,22 @@ export function getCavalryAssistantConversationTitle(messages = []) {
   const firstQuestion = asArray(messages).find(
     (message) => message?.role === 'user' && asText(message?.text || message?.content)
   );
-  const text = asText(firstQuestion?.text || firstQuestion?.content).replace(/\s+/g, ' ');
+  const subject =
+    firstQuestion?.text ||
+    firstQuestion?.content ||
+    asArray(messages).find((message) => message?.role === 'user' && message.attachments?.[0]?.name)
+      ?.attachments[0].name;
+  const text = asText(subject).replace(/\s+/g, ' ');
   if (!text) return 'New chat';
   return text.length > TITLE_LIMIT ? `${text.slice(0, TITLE_LIMIT - 1).trimEnd()}…` : text;
 }
 
-function normalizeConversation(conversation, index, options = {}) {
+function normalizeConversation(conversation, index) {
   const source = asObject(conversation);
-  let messages = asArray(source.messages)
-    .map((message, messageIndex) => normalizeMessage(message, messageIndex, options))
-    .filter(Boolean);
-  if (options.reconcileInterruptedTurn === true && messages.at(-1)?.role === 'user') {
-    const trailingUser = messages.at(-1);
-    const usedIds = new Set(messages.map((message) => message.id));
-    const baseId = `${asText(trailingUser.id) || `assistant_message_${messages.length}`}_interrupted`;
-    let interruptedId = baseId;
-    let suffix = 2;
-    while (usedIds.has(interruptedId)) {
-      interruptedId = `${baseId}_${suffix}`;
-      suffix += 1;
-    }
-    messages = messages.concat({
-      id: interruptedId,
-      role: 'assistant',
-      recordType: 'final',
-      text: INTERRUPTED_TURN_MESSAGE,
-      createdAt: asText(trailingUser.createdAt),
-      attachments: [],
-      references: [],
-      receipts: []
-    });
-  }
+  const messages = uniqueRecords(
+    asArray(source.messages).map(normalizePersistedMessage).filter(Boolean)
+  );
+  if (!messages.length) return null;
   const createdAt = asText(source.createdAt || source.created_at || messages[0]?.createdAt);
   const updatedAt = asText(
     source.updatedAt || source.updated_at || messages.at(-1)?.createdAt || createdAt
@@ -285,44 +335,44 @@ export function createCavalryAssistantConversationState(workbook = {}) {
   };
 }
 
-function normalizeState(source, workbook) {
+function normalizeState(source) {
   const raw = asObject(source);
-  const conversations = asArray(raw.conversations).map((conversation, index) =>
-    normalizeConversation(conversation, index, {
-      includeImageData: false,
-      includeRuntimeFields: false,
-      reconcileInterruptedTurn: true
-    })
-  );
-  const hasActiveConversation = Object.prototype.hasOwnProperty.call(raw, 'activeConversationId');
-  const requestedActiveId = asText(raw.activeConversationId);
-  const activeConversationId = conversations.some(
-    (conversation) => conversation.id === requestedActiveId
-  )
-    ? requestedActiveId
-    : hasActiveConversation
-      ? ''
-      : conversations[0]?.id || '';
   return {
-    scopeKey: getCavalryAssistantConversationStorageKey(workbook),
-    activeConversationId,
-    conversations
+    activeConversationId:
+      raw.activeConversationId === '' ? '' : asText(raw.activeConversationId) || null,
+    conversations: uniqueRecords(
+      asArray(raw.conversations).map(normalizeConversation).filter(Boolean)
+    )
   };
 }
 
-function legacyWorkbookState(workbook) {
-  const source = asObject(workbook);
-  const conversations = asArray(source.advisorThreads).map(normalizeConversation);
-  if (!conversations.length) return null;
-  const activeConversationId = asText(source.settings?.activeAdvisorThreadId);
+function reconcileInterruptedTurn(conversation) {
+  const { messages } = conversation;
+  const trailingUser = messages.at(-1);
+  if (trailingUser?.role !== 'user') return conversation;
+  const usedIds = new Set(messages.map((message) => message.id));
+  const baseId = `${trailingUser.id}_interrupted`;
+  let interruptedId = baseId;
+  let suffix = 2;
+  while (usedIds.has(interruptedId)) interruptedId = `${baseId}_${suffix++}`;
   return {
-    conversations,
-    ...(activeConversationId ? { activeConversationId } : {})
+    ...conversation,
+    messages: messages.concat({
+      id: interruptedId,
+      role: 'assistant',
+      recordType: 'final',
+      text: INTERRUPTED_TURN_MESSAGE,
+      createdAt: trailingUser.createdAt,
+      attachments: [],
+      references: [],
+      receipts: []
+    })
   };
 }
 
 function mergeConversationStates(localState, legacyState) {
   if (!legacyState?.conversations?.length) return localState;
+  if (!localState.conversations.length) return legacyState;
   const legacyById = new Map(
     legacyState.conversations.map((conversation) => [conversation.id, conversation])
   );
@@ -352,30 +402,49 @@ function mergeConversationStates(localState, legacyState) {
 
 export function loadCavalryAssistantConversationState(workbook = {}, options = {}) {
   const storage = options.storage || defaultStorage();
-  const empty = createCavalryAssistantConversationState(workbook);
-  const legacy = legacyWorkbookState(workbook);
+  const scopeKey = getCavalryAssistantConversationStorageKey(workbook);
+  const legacy = normalizeState({
+    conversations: workbook?.advisorThreads,
+    activeConversationId: asText(workbook?.settings?.activeAdvisorThreadId) || null
+  });
+  let state = legacy;
   if (storage && typeof storage.getItem === 'function') {
     try {
-      const serialized = storage.getItem(empty.scopeKey);
-      if (serialized) {
-        const localState = normalizeState(JSON.parse(serialized), workbook);
-        const legacyState = legacy ? normalizeState(legacy, workbook) : null;
-        return mergeConversationStates(localState, legacyState);
-      }
+      const serialized = storage.getItem(scopeKey);
+      if (serialized)
+        state = mergeConversationStates(normalizeState(JSON.parse(serialized)), legacy);
     } catch (_error) {
       // A damaged or inaccessible local entry must not prevent the assistant from opening.
     }
   }
-  return legacy ? normalizeState(legacy, workbook) : empty;
+  // Resolve the selection and any missing replies only after considering both history sources.
+  // An explicit empty ID means New chat. A stale ID should reopen the newest usable chat.
+  let { activeConversationId } = state;
+  const { conversations } = state;
+  if (
+    activeConversationId !== '' &&
+    !conversations.some((item) => item.id === activeConversationId)
+  ) {
+    const newest = conversations.reduce(
+      (latest, item) => (!latest || item.updatedAt > latest.updatedAt ? item : latest),
+      null
+    );
+    activeConversationId = newest?.id || '';
+  }
+  return {
+    scopeKey,
+    activeConversationId,
+    conversations: conversations.map(reconcileInterruptedTurn)
+  };
 }
 
 function stateHasUserMessage(state) {
   return asArray(state?.conversations).some((conversation) =>
-    asArray(conversation.messages).some((message) => message?.role === 'user')
+    asArray(conversation?.messages).some((message) => message?.role === 'user')
   );
 }
 
-function messageForStorage(message, index) {
+function normalizePersistedMessage(message, index) {
   const source = asObject(message);
   if (
     source.transient === true ||
@@ -384,47 +453,62 @@ function messageForStorage(message, index) {
   ) {
     return null;
   }
-  return normalizeMessage(source, index, {
-    includeImageData: false,
-    includeRuntimeFields: false
-  });
+  try {
+    return normalizeMessage(source, index, {
+      includeImageData: false,
+      includeRuntimeFields: false
+    });
+  } catch (_error) {
+    // Isolate malformed legacy content to this message when reading or writing a workbook.
+    return null;
+  }
 }
 
-function compactConversations(state, limits = {}) {
-  const conversationLimit = limits.conversationLimit || MAX_STORED_CONVERSATIONS;
-  const messageLimit = limits.messageLimit || MAX_STORED_MESSAGES_PER_CONVERSATION;
-  const source = asArray(state?.conversations);
-  const activeConversationId = asText(state?.activeConversationId);
+function recentConversations(source, activeId, limit) {
+  if (source.length <= limit) return source;
   const newest = source
     .slice()
-    .sort((left, right) => asText(right?.updatedAt).localeCompare(asText(left?.updatedAt)));
-  const retained = newest.slice(0, conversationLimit);
-  const active = source.find((conversation) => asText(conversation?.id) === activeConversationId);
-  if (active && !retained.some((conversation) => conversation === active)) {
-    retained[retained.length ? retained.length - 1 : 0] = active;
-  }
-  const retainedIds = new Set(retained.map((conversation) => asText(conversation?.id)));
-  return source
-    .filter((conversation) => retainedIds.has(asText(conversation?.id)))
-    .map((conversation, conversationIndex) => ({
-      id: asText(conversation?.id) || `assistant_conversation_${conversationIndex + 1}`,
-      title:
-        asText(conversation?.title) || getCavalryAssistantConversationTitle(conversation?.messages),
-      createdAt: asText(conversation?.createdAt || conversation?.created_at),
-      updatedAt: asText(conversation?.updatedAt || conversation?.updated_at),
-      messages: asArray(conversation.messages)
-        .map(messageForStorage)
-        .filter(Boolean)
-        .slice(-messageLimit)
-    }));
+    .sort((left, right) => asText(right.updatedAt).localeCompare(asText(left.updatedAt)));
+  const retained = newest.slice(0, limit);
+  const active = source.find((conversation) => asText(conversation.id) === activeId);
+  if (active && !retained.includes(active)) retained[limit - 1] = active;
+  return source.filter((conversation) => retained.includes(conversation));
 }
 
-function stateForStorage(state, limits) {
-  const conversations = compactConversations(state, limits);
+function prepareHistory(state) {
+  const activeConversationId = asText(state.activeConversationId);
+  const source = asArray(state.conversations).filter(
+    (conversation) => asArray(conversation?.messages).length
+  );
+  let degraded = source.length > MAX_STORED_CONVERSATIONS;
+  const conversations = recentConversations(source, activeConversationId, MAX_STORED_CONVERSATIONS)
+    .map((conversation, index) => {
+      // Work backwards so old receipts and attachments outside the retention window are never cloned.
+      const messages = [];
+      for (let i = conversation.messages.length - 1; i >= 0; i -= 1) {
+        if (messages.length === MAX_STORED_MESSAGES_PER_CONVERSATION) {
+          degraded = true;
+          break;
+        }
+        const message = conversation.messages[i];
+        const stored = normalizePersistedMessage(message, i);
+        if (!stored) continue;
+        if (asArray(message.attachments).some((attachment) => attachment?.dataUrl)) degraded = true;
+        messages.push(stored);
+      }
+      return {
+        id: asText(conversation.id) || `assistant_conversation_${index + 1}`,
+        title:
+          asText(conversation.title) || getCavalryAssistantConversationTitle(conversation.messages),
+        createdAt: asText(conversation.createdAt || conversation.created_at),
+        updatedAt: asText(conversation.updatedAt || conversation.updated_at),
+        messages: messages.reverse()
+      };
+    })
+    .filter((conversation) => conversation.messages.length);
   return {
-    version: STORAGE_VERSION,
-    activeConversationId: asText(state?.activeConversationId),
-    conversations
+    payload: { version: STORAGE_VERSION, activeConversationId, conversations },
+    degraded
   };
 }
 
@@ -433,50 +517,47 @@ export function saveCavalryAssistantConversationState(state, options = {}) {
   if (!storage || typeof storage.setItem !== 'function' || !asText(state?.scopeKey)) {
     return { ok: false, reason: 'unavailable' };
   }
-  const hasUserMessage = stateHasUserMessage(state);
-  const activityKey = `${state.scopeKey}${ACTIVITY_STORAGE_SUFFIX}`;
-  const sourceConversations = asArray(state?.conversations);
-  const hasEmbeddedImageData = sourceConversations.some((conversation) =>
-    asArray(conversation.messages).some((message) =>
-      asArray(message.attachments).some((attachment) => Boolean(attachment?.dataUrl))
-    )
-  );
-  const wasCompacted =
-    sourceConversations.length > MAX_STORED_CONVERSATIONS ||
-    sourceConversations.some(
-      (conversation) => asArray(conversation.messages).length > MAX_STORED_MESSAGES_PER_CONVERSATION
-    );
-  try {
-    storage.setItem(state.scopeKey, JSON.stringify(stateForStorage(state)));
+  const { payload, degraded } = prepareHistory(state);
+  // Opening an empty drawer (including after a failed read) should never erase saved chats.
+  if (!payload.conversations.length) return { ok: true, degraded };
+
+  // Reuse the sanitized summaries for quota retries. Preserve the active chat and its last
+  // turn throughout. If even that cannot fit, setItem leaves the previous value intact.
+  let retried = false;
+  while (true) {
     try {
-      storage.setItem(activityKey, hasUserMessage ? '1' : '0');
-    } catch (_error) {
-      // Conversation persistence remains authoritative if the tiny activity hint is blocked.
-    }
-    notifyConversationsChanged(state.scopeKey, hasUserMessage);
-    return { ok: true, degraded: hasEmbeddedImageData || wasCompacted };
-  } catch (_error) {
-    try {
-      storage.setItem(
-        state.scopeKey,
-        JSON.stringify(
-          stateForStorage(state, {
-            conversationLimit: FALLBACK_STORED_CONVERSATIONS,
-            messageLimit: FALLBACK_STORED_MESSAGES_PER_CONVERSATION
-          })
-        )
-      );
-      try {
-        storage.setItem(activityKey, hasUserMessage ? '1' : '0');
-      } catch (_activityError) {
-        // See the primary persistence path above.
-      }
-      notifyConversationsChanged(state.scopeKey, hasUserMessage);
-      return { ok: true, degraded: true };
+      storage.setItem(state.scopeKey, JSON.stringify(payload));
+      break;
     } catch (error) {
-      return { ok: false, reason: 'write_failed', error: asText(error?.message) };
+      const limits = QUOTA_LIMITS.find(
+        ([maxChats, maxMessages]) =>
+          payload.conversations.length > maxChats ||
+          payload.conversations.some((chat) => chat.messages.length > maxMessages)
+      );
+      if ((!limits && retried) || !/quota/i.test(`${error?.name} ${error?.message}`)) {
+        return { ok: false, reason: 'write_failed', error: asText(error?.message) };
+      }
+      retried = true;
+      if (!limits) continue;
+      const [maxChats, maxMessages] = limits;
+      payload.conversations = recentConversations(
+        payload.conversations,
+        payload.activeConversationId,
+        maxChats
+      ).map((conversation) => ({
+        ...conversation,
+        messages: conversation.messages.slice(-maxMessages)
+      }));
     }
   }
+  const hasUserMessage = stateHasUserMessage(payload);
+  try {
+    storage.setItem(`${state.scopeKey}${ACTIVITY_STORAGE_SUFFIX}`, hasUserMessage ? '1' : '0');
+  } catch (_error) {
+    // Conversation persistence remains authoritative if the tiny activity hint is blocked.
+  }
+  notifyConversationsChanged(state.scopeKey, hasUserMessage);
+  return { ok: true, degraded: degraded || retried };
 }
 
 export function hasCavalryAssistantConversationActivity(workbook = {}, options = {}) {
@@ -487,7 +568,10 @@ export function hasCavalryAssistantConversationActivity(workbook = {}, options =
   const storage = options.storage || defaultStorage();
   if (!storage || typeof storage.getItem !== 'function') return false;
   try {
-    return storage.getItem(getCavalryAssistantConversationActivityStorageKey(workbook)) === '1';
+    const hint = storage.getItem(getCavalryAssistantConversationActivityStorageKey(workbook));
+    if (hint !== null) return hint === '1';
+    const key = getCavalryAssistantConversationStorageKey(workbook);
+    return storage.getItem(`${key}${LEGACY_ACTIVITY_STORAGE_SUFFIX}`) === '1';
   } catch (_error) {
     return false;
   }
@@ -503,6 +587,45 @@ function uniqueConversationId(conversations, createId) {
   return `${base}_${suffix}`;
 }
 
+// Keep follow-up images available without accumulating a full upload budget per turn or chat.
+function boundImagePreviews(conversations, active) {
+  let remaining = COMPANION_IMAGE_ATTACHMENT_MAX_COUNT;
+  let characters = 4 * Math.ceil(COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES / 3);
+  const summaries = new Map();
+  const others = conversations
+    .filter((conversation) => conversation !== active)
+    .sort((a, b) => asText(b.updatedAt).localeCompare(asText(a.updatedAt)));
+  for (const conversation of [active, ...others]) {
+    const messages = asArray(conversation.messages);
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      const attachments = asArray(message.attachments);
+      for (const [index, attachment] of attachments.entries()) {
+        if (!attachment.dataUrl) continue;
+        // Count encoded characters directly. Decoding or copying the image here is expensive.
+        const length = attachment.dataUrl.length;
+        if (remaining && length <= characters) {
+          remaining -= 1;
+          characters -= length;
+          continue;
+        }
+        if (!summaries.has(message)) summaries.set(message, attachments.slice());
+        summaries.get(message)[index] = { ...attachment, dataUrl: '', storageUnavailable: true };
+      }
+    }
+  }
+  if (!summaries.size) return conversations;
+  return conversations.map((conversation) => {
+    if (!conversation.messages.some((message) => summaries.has(message))) return conversation;
+    return {
+      ...conversation,
+      messages: conversation.messages.map((message) =>
+        summaries.has(message) ? { ...message, attachments: summaries.get(message) } : message
+      )
+    };
+  });
+}
+
 export function updateActiveCavalryAssistantConversation(state, updater, options = {}) {
   const current = asObject(state);
   const conversations = asArray(current.conversations);
@@ -516,13 +639,17 @@ export function updateActiveCavalryAssistantConversation(state, updater, options
   const updatedMessages = asArray(
     typeof updater === 'function' ? updater(currentMessages) : updater
   );
-  const nextMessages = updatedMessages
-    .map((message, index) =>
-      message === currentMessages[index]
-        ? message
-        : normalizeMessage(message, index, { includeRuntimeFields: true })
-    )
-    .filter(Boolean);
+  let newImages = false;
+  const nextMessages = uniqueRecords(
+    updatedMessages
+      .map((message, index) => {
+        if (message === currentMessages[index]) return message;
+        const next = normalizeMessage(message, index, { includeRuntimeFields: true });
+        if (next?.attachments.some((attachment) => attachment.dataUrl)) newImages = true;
+        return next;
+      })
+      .filter(Boolean)
+  );
 
   if (!active && !nextMessages.length) return current;
   if (!active) {
@@ -552,7 +679,9 @@ export function updateActiveCavalryAssistantConversation(state, updater, options
   return {
     ...current,
     activeConversationId,
-    conversations: nextConversations
+    conversations: newImages
+      ? boundImagePreviews(nextConversations, updatedConversation)
+      : nextConversations
   };
 }
 

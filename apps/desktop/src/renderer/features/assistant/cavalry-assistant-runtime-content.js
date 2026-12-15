@@ -175,10 +175,11 @@ function compactImageLabel(image, index) {
   return `Attachment ${index + 1}: id=${id}; filename=${filename}.`;
 }
 
-export function buildResponsesUserContent(question, images) {
-  if (!images.length) return question;
+export function buildResponsesUserContent(question, images, documents = []) {
+  if (!images.length && !documents.length) return question;
   return [
     { type: 'input_text', text: question },
+    ...documents,
     ...images.flatMap((image, index) => {
       const imagePart = {
         type: 'input_image',

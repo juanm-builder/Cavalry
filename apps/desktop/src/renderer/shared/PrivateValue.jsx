@@ -15,6 +15,8 @@ function privateProps(props) {
 // Rich text may contain nested native elements. Redact their display and labels
 // without changing link targets, event handlers, input values or component data.
 function privateChildren(children) {
+  // An empty array still counts as children on void elements such as img.
+  if (children == null) return children;
   const merged = [];
   React.Children.forEach(children, (child) => {
     const previous = merged.at(-1);

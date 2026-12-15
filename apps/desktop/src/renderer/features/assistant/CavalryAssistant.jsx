@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import advisorSettings from '@cavalry/advisor/domain/advisor/settings.cjs';
 
 import { getRouteById } from '../../app/routes.js';
+import { COMPANION_IMAGE_ATTACHMENT_MAX_COUNT } from './companion-image-attachments.js';
 import {
-  COMPANION_IMAGE_ATTACHMENT_MAX_COUNT,
-  processCompanionImageAttachments
-} from './companion-image-attachments.js';
+  fitAttachmentHistory,
+  prepareCompanionTurn,
+  processCompanionAttachments
+} from './companion-file-attachments.js';
 import { getCavalryAssistantToolDefinitions } from './cavalry-assistant-tools.js';
 import {
   createCavalryAssistantConversationState,
@@ -212,8 +214,8 @@ export function CavalryAssistant({
   const [composer, setComposer] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [attachmentNotice, setAttachmentNotice] = useState('');
-  const [processingImages, setProcessingImages] = useState(false);
-  const [draggingImages, setDraggingImages] = useState(false);
+  const [processingFiles, setProcessingFiles] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [pending, setPending] = useState(false);
   const [pendingConfirmations, setPendingConfirmations] = useState([]);
   const pendingConfirmation = pendingConfirmations[0] || null;
@@ -233,8 +235,8 @@ export function CavalryAssistant({
     resizingPanel
   } = useCavalryAssistantPanelResize(conversationStorage);
   const composerRef = useRef(null);
-  const imageInputRef = useRef(null);
-  const imagePreparationVersionRef = useRef(0);
+  const fileInputRef = useRef(null);
+  const filePreparationVersionRef = useRef(0);
   const assistantWasOpenRef = useRef(isOpen);
   const messageListRef = useRef(null);
   const requestIdRef = useRef('');
@@ -244,6 +246,9 @@ export function CavalryAssistant({
   const conversationScopeRef = useRef(conversationScopeKey);
   const loadedConversationScopeRef = useRef('');
   const conversationStateRef = useRef(conversationState);
+  const savedConversationRef = useRef(conversationState);
+  const [saveWarning, setSaveWarning] = useState('');
+  const [fileError, setFileError] = useState('');
   const route = getRouteById(activeRouteId);
   const provider = providerPresentation(settings);
   const suggestions = ROUTE_PROMPTS[route.id] || ROUTE_PROMPTS.dashboard;
@@ -268,26 +273,36 @@ export function CavalryAssistant({
   const voice = useCompanionVoice({
     advisor,
     createId: makeId,
-    disabled: pending || processingImages,
+    disabled: pending || processingFiles,
     disabledReason: pending
       ? 'Wait for the current Companion response before starting voice input.'
-      : processingImages
-        ? 'Wait for the selected images to finish processing.'
+      : processingFiles
+        ? 'Wait for the selected files to finish processing.'
         : '',
     onTranscript: () => composerRef.current?.focus(),
     setComposer,
     settings
   });
   const cancelVoice = voice.cancel;
+  // A different endpoint must not silently receive prior image bytes.
+  const visionSession = useMemo(
+    () =>
+      settings.provider === 'openai' || (settings.provider === 'custom' && settings.mmprojPath)
+        ? Symbol(settings.endpoint || settings.provider)
+        : null,
+    [settings.provider, settings.endpoint, settings.mmprojPath]
+  );
   const history = useMemo(
     () =>
       messages.map(({ role, text, references, attachments: messageAttachments }) => ({
         role,
         content: text,
         references,
-        images: asArray(messageAttachments)
+        images: visionSession
+          ? asArray(messageAttachments).filter((item) => item.visionSession === visionSession)
+          : []
       })),
-    [messages]
+    [messages, visionSession]
   );
 
   useEffect(() => {
@@ -301,6 +316,7 @@ export function CavalryAssistant({
     }
     if (
       scopeChanged &&
+      savedConversationRef.current !== conversationStateRef.current &&
       loadedConversationScopeRef.current === conversationStateRef.current.scopeKey
     ) {
       saveCavalryAssistantConversationState(conversationStateRef.current, {
@@ -308,21 +324,23 @@ export function CavalryAssistant({
       });
     }
     conversationScopeRef.current = conversationScopeKey;
-    imagePreparationVersionRef.current += 1;
-    setProcessingImages(false);
-    if (imageInputRef.current) imageInputRef.current.value = '';
+    filePreparationVersionRef.current += 1;
+    setProcessingFiles(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     requestAbortRef.current?.abort();
     requestVersionRef.current += 1;
     loadedConversationScopeRef.current = isOpen ? conversationScopeKey : '';
-    setConversationState(
-      isOpen
-        ? loadCavalryAssistantConversationState(workbook, { storage: conversationStorage })
-        : createCavalryAssistantConversationState(workbook)
-    );
+    const loaded = isOpen
+      ? loadCavalryAssistantConversationState(workbook, { storage: conversationStorage })
+      : createCavalryAssistantConversationState(workbook);
+    savedConversationRef.current = loaded;
+    setConversationState(loaded);
+    setSaveWarning('');
     setHistoryOpen(false);
     setAssistantSettingsOpen(false);
     setComposer('');
     setAttachments([]);
+    setFileError('');
     setAttachmentNotice('');
     setPending(false);
     setPendingConfirmations([]);
@@ -334,14 +352,24 @@ export function CavalryAssistant({
   }, [conversationScopeKey, conversationStorage, isOpen, workbook]);
 
   useEffect(() => {
-    if (loadedConversationScopeRef.current !== conversationState.scopeKey) return undefined;
+    if (
+      savedConversationRef.current === conversationState ||
+      conversationStateRef.current !== conversationState ||
+      conversationScopeKey !== conversationState.scopeKey ||
+      loadedConversationScopeRef.current !== conversationState.scopeKey
+    )
+      return undefined;
     const persistenceTimer = window.setTimeout(() => {
-      saveCavalryAssistantConversationState(conversationState, {
+      const result = saveCavalryAssistantConversationState(conversationState, {
         storage: conversationStorage
       });
+      if (result.ok) savedConversationRef.current = conversationState;
+      setSaveWarning(
+        result.ok ? '' : 'Chat history could not be saved. Export this chat before closing Cavalry.'
+      );
     }, 150);
     return () => window.clearTimeout(persistenceTimer);
-  }, [conversationState, conversationStorage]);
+  }, [conversationState, conversationStorage, conversationScopeKey]);
 
   useEffect(() => {
     if (!isOpen || document.querySelector('[aria-modal="true"]')) return;
@@ -400,8 +428,11 @@ export function CavalryAssistant({
   useEffect(
     () => () => {
       requestAbortRef.current?.abort();
-      imagePreparationVersionRef.current += 1;
-      if (loadedConversationScopeRef.current === conversationStateRef.current.scopeKey) {
+      filePreparationVersionRef.current += 1;
+      if (
+        savedConversationRef.current !== conversationStateRef.current &&
+        loadedConversationScopeRef.current === conversationStateRef.current.scopeKey
+      ) {
         saveCavalryAssistantConversationState(conversationStateRef.current, {
           storage: conversationStorage
         });
@@ -430,18 +461,39 @@ export function CavalryAssistant({
     return () => document.removeEventListener('keydown', handleShortcut);
   }, [assistantSettingsOpen, historyOpen, isOpen, onClose, onOpen]);
 
-  async function addImageFiles(files) {
-    if (processingImages || pending || !files?.length) return;
-    const version = ++imagePreparationVersionRef.current;
-    setProcessingImages(true);
-    setAttachmentNotice('Preparing images…');
+  useEffect(() => {
+    // HTML drops are handled by the composer. Never navigate to a local file
+    // if it misses the panel, even while the assistant is closed.
+    function guard(event) {
+      if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+      if (!event.defaultPrevented && event.type === 'dragover')
+        event.dataTransfer.dropEffect = 'none';
+      event.preventDefault();
+      if (event.type === 'drop') setDraggingFiles(false);
+    }
+    window.addEventListener('dragover', guard);
+    window.addEventListener('drop', guard);
+    return () => {
+      window.removeEventListener('dragover', guard);
+      window.removeEventListener('drop', guard);
+    };
+  }, []);
+
+  async function addFiles(files) {
+    if (processingFiles || pending || !files?.length) return;
+    const version = ++filePreparationVersionRef.current;
+    setHistoryOpen(false);
+    setAssistantSettingsOpen(false);
+    setFileError('');
+    setProcessingFiles(true);
+    setAttachmentNotice('Preparing files…');
     setError('');
     try {
-      const result = await processCompanionImageAttachments(files, {
+      const result = await processCompanionAttachments(files, {
         createId: makeId,
         existingAttachments: attachments
       });
-      if (version !== imagePreparationVersionRef.current) return;
+      if (version !== filePreparationVersionRef.current) return;
       if (result.attachments.length) {
         setAttachments((current) =>
           current.concat(result.attachments).slice(0, COMPANION_IMAGE_ATTACHMENT_MAX_COUNT)
@@ -449,26 +501,23 @@ export function CavalryAssistant({
       }
       if (result.errors.length) {
         const extra = result.errors.length > 1 ? ` (+${result.errors.length - 1} more)` : '';
-        setError(`${result.errors[0].message}${extra}`);
+        setFileError(`${result.errors[0].message}${extra}`);
       }
-      setAttachmentNotice(
-        result.attachments.length
-          ? `${result.attachments.length} ${result.attachments.length === 1 ? 'image' : 'images'} ready${result.warnings.length ? '; some originals could not be resized' : ''}.`
-          : ''
-      );
+      setAttachmentNotice(result.warnings.length ? ' · Some originals could not be resized' : '');
     } catch (imageError) {
-      if (version !== imagePreparationVersionRef.current) return;
-      setError(asText(imageError?.message) || 'The selected images could not be prepared.');
+      if (version !== filePreparationVersionRef.current) return;
+      setFileError(asText(imageError?.message) || 'The selected files could not be prepared.');
       setAttachmentNotice('');
     } finally {
-      if (version === imagePreparationVersionRef.current) {
-        setProcessingImages(false);
-        if (imageInputRef.current) imageInputRef.current.value = '';
+      if (version === filePreparationVersionRef.current) {
+        setProcessingFiles(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
       }
     }
   }
 
-  function removeImage(attachmentId) {
+  function removeFile(attachmentId) {
+    setFileError('');
     setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
     setAttachmentNotice('');
   }
@@ -476,7 +525,7 @@ export function CavalryAssistant({
   async function submit(questionOverride = '') {
     const question = asText(questionOverride || composer);
     const selectedAttachments = attachments.slice();
-    if ((!question && !selectedAttachments.length) || pending || processingImages) return;
+    if ((!question && !selectedAttachments.length) || pending || processingFiles) return;
     if (!questionOverride && !selectedAttachments.length && pendingConfirmation) {
       if (isConfirmationReply(question)) {
         setComposer('');
@@ -513,36 +562,61 @@ export function CavalryAssistant({
           createdAt: now()
         }
       : null;
-    if (clearedConfirmationMessage) setPendingConfirmations([]);
-    setPendingClarification(null);
+
     const version = ++requestVersionRef.current;
     const requestId = makeId('assistant_request');
     const abortController = new AbortController();
     requestIdRef.current = requestId;
     requestAbortRef.current = abortController;
     streamBufferRef.current = { requestId, rawText: '' };
-    const userMessage = {
-      id: makeId('assistant_message'),
-      role: 'user',
-      text:
-        question ||
-        `Attached ${selectedAttachments.length} ${selectedAttachments.length === 1 ? 'image' : 'images'} for review.`,
-      attachments: selectedAttachments,
-      createdAt: now()
-    };
-    setMessages((current) =>
-      current.concat(
-        clearedConfirmationMessage ? [clearedConfirmationMessage, userMessage] : [userMessage]
-      )
-    );
-    setComposer('');
-    setAttachments([]);
-    setAttachmentNotice('');
-    setError('');
+    const hasFiles = selectedAttachments.some((item) => item.kind !== 'image');
     setPending(true);
+    setError('');
+    setFileError('');
     setStreamingText('');
-    setLiveStatus(provider.connected ? 'Thinking…' : 'A model connection is required.');
+    let preparing = hasFiles;
     try {
+      if (hasFiles && !provider.connected) {
+        setError('Connect a model before sending files.');
+        return;
+      }
+      if (hasFiles) setLiveStatus('Preparing files…');
+      const prepared = hasFiles
+        ? await prepareCompanionTurn(selectedAttachments, {
+            advisor,
+            settings,
+            requestId,
+            signal: abortController.signal
+          })
+        : { images: selectedAttachments };
+      if (version !== requestVersionRef.current || abortController.signal.aborted) return;
+      preparing = false;
+      if (clearedConfirmationMessage) setPendingConfirmations([]);
+      setPendingClarification(null);
+      const noun = hasFiles ? 'file' : 'image';
+      const userMessage = {
+        id: makeId('assistant_message'),
+        role: 'user',
+        text:
+          question ||
+          `Attached ${selectedAttachments.length} ${noun}${selectedAttachments.length === 1 ? '' : 's'} for review.`,
+        attachments: selectedAttachments.map((item) => {
+          if (item.kind === 'image') return { ...item, visionSession };
+          const { id, name, mimeType, sizeBytes, kind } = item;
+          return { id, name, mimeType, sizeBytes, kind };
+        }),
+        createdAt: now()
+      };
+      setMessages((current) =>
+        current.concat(
+          clearedConfirmationMessage ? [clearedConfirmationMessage, userMessage] : [userMessage]
+        )
+      );
+      setComposer('');
+      setAttachments([]);
+      setFileError('');
+      setAttachmentNotice('');
+      setLiveStatus(provider.connected ? 'Thinking…' : 'A model connection is required.');
       const todayValue = typeof today === 'function' ? today() : today;
       const workspaceSnapshot = buildCavalryAssistantWorkspaceSnapshot(workbook, {
         today: todayValue
@@ -552,12 +626,18 @@ export function CavalryAssistant({
         advisor,
         createId: makeId,
         executeTool,
-        history: clearedConfirmationMessage
-          ? history.concat({ role: 'assistant', content: clearedConfirmationMessage.text })
-          : history,
+        history: fitAttachmentHistory(
+          clearedConfirmationMessage
+            ? history.concat({ role: 'assistant', content: clearedConfirmationMessage.text })
+            : history,
+          prepared.images,
+          prepared.documentBytes
+        ),
         pendingConfirmationMessage: '',
-        question,
-        images: selectedAttachments,
+        question: question || (hasFiles ? 'Review the attached files.' : ''),
+        images: prepared.images,
+        documents: prepared.documents,
+        fileEvidence: prepared.evidence,
         requestId,
         signal: abortController.signal,
         settings: { ...settings, replyStyle },
@@ -655,6 +735,13 @@ export function CavalryAssistant({
       }
     } catch (turnError) {
       if (version === requestVersionRef.current) {
+        if (preparing) {
+          if (!abortController.signal.aborted)
+            setFileError(
+              asText(turnError?.message) || 'Could not prepare files. Please try again.'
+            );
+          return;
+        }
         const failureMessage = unexpectedFailureMessage(
           turnError,
           'Cavalry could not complete that request.'
@@ -869,11 +956,12 @@ export function CavalryAssistant({
 
   function clearConversationDraft() {
     void voice.cancel();
-    imagePreparationVersionRef.current += 1;
-    setProcessingImages(false);
-    if (imageInputRef.current) imageInputRef.current.value = '';
+    filePreparationVersionRef.current += 1;
+    setProcessingFiles(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setComposer('');
     setAttachments([]);
+    setFileError('');
     setAttachmentNotice('');
     setError('');
     setPendingConfirmations([]);
@@ -922,11 +1010,14 @@ export function CavalryAssistant({
 
   return (
     <CavalryAssistantPanel
-      addImageFiles={addImageFiles}
+      addFiles={addFiles}
       advisor={advisor}
       applyPanelWidth={applyPanelWidth}
       assistantSettingsOpen={assistantSettingsOpen}
       attachmentNotice={attachmentNotice}
+      attachmentSettings={settings}
+      fileError={fileError}
+      saveWarning={saveWarning}
       attachments={attachments}
       beginPanelResize={beginPanelResize}
       cancel={cancel}
@@ -938,12 +1029,12 @@ export function CavalryAssistant({
       conversationState={conversationState}
       conversations={conversations}
       downloads={downloads}
-      draggingImages={draggingImages}
+      draggingFiles={draggingFiles}
       endPanelResize={endPanelResize}
       error={error}
       exportConversation={exportConversation}
       historyOpen={historyOpen}
-      imageInputRef={imageInputRef}
+      fileInputRef={fileInputRef}
       isOpen={isOpen}
       liveStatus={liveStatus}
       maxPanelWidth={maxPanelWidth}
@@ -960,9 +1051,9 @@ export function CavalryAssistant({
       pendingClarification={pendingClarification}
       pendingConfirmation={pendingConfirmation}
       pendingConfirmationCount={pendingConfirmations.length}
-      processingImages={processingImages}
+      processingFiles={processingFiles}
       provider={provider}
-      removeImage={removeImage}
+      removeFile={removeFile}
       replyStyle={replyStyle}
       resizePanelWithKeyboard={resizePanelWithKeyboard}
       resizingPanel={resizingPanel}
@@ -970,7 +1061,7 @@ export function CavalryAssistant({
       route={route}
       setAssistantSettingsOpen={setAssistantSettingsOpen}
       setComposer={setComposer}
-      setDraggingImages={setDraggingImages}
+      setDraggingFiles={setDraggingFiles}
       setHistoryOpen={setHistoryOpen}
       startConversation={startConversation}
       streamingText={streamingText}

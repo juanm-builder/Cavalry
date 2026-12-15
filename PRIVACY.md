@@ -70,6 +70,10 @@ the local file until you edit or clear it; Cavalry does not provide a separate m
 
 Advisor is optional. When a remote provider or custom network endpoint is configured, prompts, relevant workbook facts, conversation content, and user-selected images needed for the request are sent to that endpoint. The provider's own retention and training terms apply. Use only providers and endpoints you trust.
 
+Picking, pasting or dropping files prepares a draft locally. Sending it shares filenames, types, sizes and the content indicated in the composer. Text excerpts are limited to 32 KB per file and 64 KB in total. With OpenAI selected, supported recordings are sent for transcription and the transcript is included in the model request. The OpenAI Responses connection can also receive supported documents such as PDFs, Word files and spreadsheets. A video is sampled on the Mac and only selected frames go to a vision model. Its soundtrack and the original video stay on the device. Files marked “File details only” share their metadata.
+
+Local chat history stores attachment summaries. Reattach a file to analyze it again. Replies in saved or exported chats may quote sensitive information from an attachment. Image previews may also be used as context in follow-up messages while the chat remains in memory.
+
 For budget planning, Cavalry calculates monthly and category totals locally and sends the results to the selected provider. The assistant can request individual records for more detail. A follow-up may include the IDs of records cited earlier in that conversation.
 
 Advisor API keys remain in the privileged desktop process. Saved keys use operating-system encryption when available; if the app cannot safely recover an encrypted or legacy key, it clears or rejects it rather than intentionally persisting plaintext.

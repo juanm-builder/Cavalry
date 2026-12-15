@@ -2,6 +2,15 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.2.21 - 2026-12-15
+
+- Open chat history directly in Ask Cavalry. Resume a conversation, switch between workbooks and use the menu with a mouse or keyboard. The app warns you if local storage cannot save the conversation.
+- Attach images with amounts hidden without losing the window. Large photos use smaller previews, and unreadable images show an error.
+- Drop, paste or choose files in chat. Review what will be shared before sending. Supported recordings use OpenAI transcription, videos contribute sample frames, and files the selected model cannot read are labeled “File details only”.
+- Edit bills, subscriptions and categories from their row menus without the menu closing before your click lands.
+
+Existing workbooks open without a format migration.
+
 ## 2.2.20 - 2026-12-13
 
 - Navigate dropdowns with the keyboard, type to find an option and confirm your choice. Closing a dialog returns focus to the previous control.

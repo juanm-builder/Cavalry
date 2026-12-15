@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CavalryAssistant } from '../../src/renderer/features/assistant/CavalryAssistant.jsx';
 import {
@@ -11,6 +11,7 @@ import {
 import { getCavalryAssistantConversationStorageKey } from '../../src/renderer/features/assistant/cavalry-assistant-conversations.js';
 import { normalizeCavalryAssistantActionResult } from '../../src/renderer/features/assistant/cavalry-assistant-action-results.js';
 import { AppShell } from '../../src/renderer/app/AppShell.jsx';
+import { AmountVisibilityProvider } from '../../src/renderer/app/AmountVisibilityProvider.jsx';
 import { createNullRendererPorts } from '../../src/renderer/platform/ports.js';
 import {
   makeBasicSpendingWorkbook,
@@ -66,6 +67,34 @@ function createMemoryStorage() {
     setItem: (key, value) => entries.set(key, value),
     entries
   };
+}
+
+const receiptPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+
+function receiptFile(name) {
+  return new File([receiptPng], name, { type: 'image/png' });
+}
+
+// jsdom reads real File bytes but has no native image decoder or canvas encoder.
+function stubImageCodec() {
+  const decode = vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() }));
+  vi.stubGlobal('createImageBitmap', decode);
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    fillRect: vi.fn(),
+    drawImage: vi.fn()
+  });
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => {
+    done(new Blob([receiptPng], { type: 'image/png' }));
+  });
+  onTestFinished(() => {
+    encode.mockRestore();
+    context.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  return decode;
 }
 
 function completedActionResult({
@@ -1106,7 +1135,8 @@ describe('Cavalry assistant', () => {
     });
   });
 
-  it('accepts 40 selected images and sends all of them to the Responses API', async () => {
+  it('accepts 40 selected images and sends all of them to the Responses API with amounts hidden', async () => {
+    stubImageCodec();
     const user = userEvent.setup();
     const advisor = {
       subscribe: () => () => {},
@@ -1120,22 +1150,21 @@ describe('Cavalry assistant', () => {
       }))
     };
     render(
-      <AssistantHarness
-        advisor={advisor}
-        executeTool={vi.fn()}
-        settings={{ provider: 'openai', apiMode: 'responses', hasApiKey: true }}
-      />
+      <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: vi.fn() }}>
+        <AssistantHarness
+          advisor={advisor}
+          executeTool={vi.fn()}
+          settings={{ provider: 'openai', apiMode: 'responses', hasApiKey: true }}
+        />
+      </AmountVisibilityProvider>
     );
 
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
-    const files = Array.from(
-      { length: 40 },
-      (_, index) => new File([`image-${index}`], `receipt-${index + 1}.png`, { type: 'image/png' })
-    );
-    await user.upload(screen.getByLabelText('Choose images'), files);
+    const files = Array.from({ length: 40 }, (_, index) => receiptFile(`receipt-${index + 1}.png`));
+    await user.upload(screen.getByLabelText('Choose files'), files);
 
-    expect(await screen.findByText(/40\/50 attached/)).not.toBeNull();
-    expect(screen.getByLabelText('Images ready to send').children).toHaveLength(40);
+    expect(await screen.findByText(/40\/50 attached/, {}, { timeout: 3000 })).not.toBeNull();
+    expect(screen.getByLabelText('Files ready to send').children).toHaveLength(40);
     await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     expect(await screen.findByText('I reviewed all 40 images.')).not.toBeNull();
@@ -1149,65 +1178,58 @@ describe('Cavalry assistant', () => {
     'discards images still being prepared when the %s changes',
     async (scope) => {
       const user = userEvent.setup();
-      let finishRead;
-      const reader = vi.spyOn(globalThis, 'FileReader').mockImplementation(function () {
-        return {
-          readAsDataURL() {
-            finishRead = () => {
-              this.result = 'data:image/png;base64,cmVjZWlwdA==';
-              this.onload();
-            };
-          }
-        };
-      });
-      try {
-        const props = {
-          activeRouteId: 'ledger',
-          advisor: {
-            subscribe: () => () => {},
-            invoke: vi.fn(async () => ({
-              ok: true,
-              response: { output_text: 'Ready for your receipt.', output: [] }
-            }))
-          },
-          conversationStorage: createMemoryStorage(),
-          executeTool: vi.fn(),
-          isOpen: true,
-          settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
-          workbook: { id: 'first-workbook', name: 'First workbook' }
-        };
-        const view = render(<CavalryAssistant {...props} />);
-        await user.type(screen.getByRole('textbox', { name: 'Message Cavalry' }), 'Hello');
-        await user.click(screen.getByRole('button', { name: 'Send message' }));
-        await screen.findByText('Ready for your receipt.');
-        await user.upload(
-          screen.getByLabelText('Choose images'),
-          new File(['receipt'], 'receipt.png', { type: 'image/png' })
+      const decode = stubImageCodec();
+      const close = vi.fn();
+      let finishDecode;
+      decode.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDecode = () => resolve({ width: 1, height: 1, close });
+          })
+      );
+      const props = {
+        activeRouteId: 'ledger',
+        advisor: {
+          subscribe: () => () => {},
+          invoke: vi.fn(async () => ({
+            ok: true,
+            response: { output_text: 'Ready for your receipt.', output: [] }
+          }))
+        },
+        conversationStorage: createMemoryStorage(),
+        executeTool: vi.fn(),
+        isOpen: true,
+        settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
+        workbook: { id: 'first-workbook', name: 'First workbook' }
+      };
+      const view = render(<CavalryAssistant {...props} />);
+      await user.type(screen.getByRole('textbox', { name: 'Message Cavalry' }), 'Hello');
+      await user.click(screen.getByRole('button', { name: 'Send message' }));
+      await screen.findByText('Ready for your receipt.');
+      await user.upload(screen.getByLabelText('Choose files'), receiptFile('receipt.png'));
+      await waitFor(() => expect(finishDecode).toBeTypeOf('function'));
+      if (scope === 'workbook') {
+        view.rerender(
+          <CavalryAssistant
+            {...props}
+            workbook={{ id: 'second-workbook', name: 'Second workbook' }}
+          />
         );
-        expect(finishRead, screen.queryByRole('alert')?.textContent).toBeTypeOf('function');
-        if (scope === 'workbook') {
-          view.rerender(
-            <CavalryAssistant
-              {...props}
-              workbook={{ id: 'second-workbook', name: 'Second workbook' }}
-            />
-          );
-        } else {
-          await user.click(screen.getByRole('button', { name: 'New conversation' }));
-        }
-
-        await act(async () => finishRead());
-
-        expect(screen.queryByLabelText('Images ready to send')).toBeNull();
-        expect(screen.queryByText(/image ready/)).toBeNull();
-        expect(screen.queryByText('Preparing images…')).toBeNull();
-      } finally {
-        reader.mockRestore();
+      } else {
+        await user.click(screen.getByRole('button', { name: 'New conversation' }));
       }
+
+      await act(async () => finishDecode());
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+
+      expect(screen.queryByLabelText('Files ready to send')).toBeNull();
+      expect(screen.queryByText(/file ready/)).toBeNull();
+      expect(screen.queryByText('Preparing files…')).toBeNull();
     }
   );
 
   it('accepts a 40-image drag-and-drop batch', async () => {
+    stubImageCodec();
     const user = userEvent.setup();
     render(
       <AssistantHarness
@@ -1219,16 +1241,13 @@ describe('Cavalry assistant', () => {
 
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     const panel = screen.getByRole('dialog', { name: 'Cavalry assistant' });
-    const files = Array.from(
-      { length: 40 },
-      (_, index) => new File([`drop-${index}`], `drop-${index + 1}.jpg`, { type: 'image/jpeg' })
-    );
+    const files = Array.from({ length: 40 }, (_, index) => receiptFile(`drop-${index + 1}.png`));
     fireEvent.dragEnter(panel, { dataTransfer: { types: ['Files'] } });
-    expect(screen.getByText('Drop images to attach them')).not.toBeNull();
+    expect(screen.getByText('Drop files to attach them')).not.toBeNull();
     fireEvent.drop(panel, { dataTransfer: { types: ['Files'], files } });
 
-    expect(await screen.findByText(/40\/50 attached/)).not.toBeNull();
-    expect(screen.getByLabelText('Images ready to send').children).toHaveLength(40);
+    expect(await screen.findByText(/40\/50 attached/, {}, { timeout: 3000 })).not.toBeNull();
+    expect(screen.getByLabelText('Files ready to send').children).toHaveLength(40);
   });
 
   it('pauses for clarification and continues when a quick answer is selected', async () => {

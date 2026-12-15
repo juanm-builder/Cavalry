@@ -1,14 +1,13 @@
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
-import {
-  COMPANION_IMAGE_ATTACHMENT_ACCEPT,
-  COMPANION_IMAGE_ATTACHMENT_MAX_COUNT
-} from './companion-image-attachments.js';
+import { COMPANION_IMAGE_ATTACHMENT_MAX_COUNT } from './companion-image-attachments.js';
+import { attachmentSharingLabel, filesFromTransfer } from './companion-file-attachments.js';
 import { CavalryAssistantMark } from './CavalryAssistantMark.jsx';
 import { AssistantSettings } from './CavalryAssistantSettings.jsx';
 import {
   AssistantHeaderMenu,
+  AttachmentDetails,
   ConversationHistory,
   Icon,
   Message
@@ -20,11 +19,14 @@ function asText(value) {
 }
 
 export function CavalryAssistantPanel({
-  addImageFiles,
+  addFiles,
   advisor,
   applyPanelWidth,
   assistantSettingsOpen,
   attachmentNotice,
+  attachmentSettings,
+  fileError,
+  saveWarning,
   attachments,
   beginPanelResize,
   cancel,
@@ -36,12 +38,12 @@ export function CavalryAssistantPanel({
   conversationState,
   conversations,
   downloads,
-  draggingImages,
+  draggingFiles,
   endPanelResize,
   error,
   exportConversation,
   historyOpen,
-  imageInputRef,
+  fileInputRef,
   isOpen,
   liveStatus,
   maxPanelWidth,
@@ -58,9 +60,9 @@ export function CavalryAssistantPanel({
   pendingClarification,
   pendingConfirmation,
   pendingConfirmationCount = 0,
-  processingImages,
+  processingFiles,
   provider,
-  removeImage,
+  removeFile,
   replyStyle,
   resizePanelWithKeyboard,
   resizingPanel,
@@ -68,7 +70,7 @@ export function CavalryAssistantPanel({
   route,
   setAssistantSettingsOpen,
   setComposer,
-  setDraggingImages,
+  setDraggingFiles,
   setHistoryOpen,
   startConversation,
   streamingText,
@@ -77,6 +79,41 @@ export function CavalryAssistantPanel({
   voice,
   workbook
 }) {
+  const historyId = React.useId();
+  const historyButtonRef = React.useRef(null);
+  const historyReturnFocus = React.useRef(null);
+
+  React.useLayoutEffect(() => {
+    if (isOpen && historyOpen) {
+      historyReturnFocus.current = historyButtonRef.current;
+      return;
+    }
+    if (isOpen && !assistantSettingsOpen) {
+      historyReturnFocus.current?.focus({ preventScroll: true });
+    }
+    historyReturnFocus.current = null;
+  }, [assistantSettingsOpen, historyOpen, isOpen]);
+
+  function toggleHistory() {
+    if (!historyOpen) {
+      void voice.cancel();
+      setAssistantSettingsOpen(false);
+    } else if (!composerRef.current?.disabled) {
+      historyReturnFocus.current = composerRef.current;
+    }
+    setHistoryOpen(!historyOpen);
+  }
+
+  function selectHistoryChat(id) {
+    // Resuming clears the draft. Returning to the current chat must keep it.
+    if (id === conversationState.activeConversationId) {
+      toggleHistory();
+    } else if (!pending) {
+      historyReturnFocus.current = null;
+      resumeConversation(id);
+    }
+  }
+
   const activeConfirmationMessageId = pendingConfirmation
     ? pendingConfirmation.messageId ||
       [...messages]
@@ -109,26 +146,36 @@ export function CavalryAssistantPanel({
       {isOpen ? (
         <aside
           aria-label="Cavalry assistant"
-          className={`cavalry-assistant-panel${draggingImages ? ' dragging-images' : ''}`}
+          className={`cavalry-assistant-panel${draggingFiles ? ' dragging-images' : ''}`}
           onDragEnter={(event) => {
-            if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
+            if (
+              !pending &&
+              !processingFiles &&
+              Array.from(event.dataTransfer?.types || []).includes('Files')
+            ) {
               event.preventDefault();
-              setDraggingImages(true);
+              setDraggingFiles(true);
             }
           }}
           onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setDraggingImages(false);
+            if (!event.currentTarget.contains(event.relatedTarget)) setDraggingFiles(false);
           }}
           onDragOver={(event) => {
-            if (Array.from(event.dataTransfer?.types || []).includes('Files')) {
+            if (
+              !pending &&
+              !processingFiles &&
+              Array.from(event.dataTransfer?.types || []).includes('Files')
+            ) {
               event.preventDefault();
               event.dataTransfer.dropEffect = 'copy';
             }
           }}
           onDrop={(event) => {
+            setDraggingFiles(false);
+            const files = filesFromTransfer(event.dataTransfer);
+            if (!files.length) return;
             event.preventDefault();
-            setDraggingImages(false);
-            void addImageFiles(Array.from(event.dataTransfer?.files || []));
+            void addFiles(files);
           }}
           role="dialog"
           style={{ '--cavalry-assistant-panel-width': `${panelWidth}px` }}
@@ -160,6 +207,19 @@ export function CavalryAssistantPanel({
               </PrivateValue>
             </div>
             <button
+              ref={historyButtonRef}
+              aria-controls={historyOpen ? historyId : undefined}
+              aria-expanded={historyOpen}
+              aria-label={historyOpen ? 'Back to chat' : 'Chat history'}
+              className="btn cavalry-assistant-history-toggle"
+              onClick={toggleHistory}
+              title={historyOpen ? 'Back to chat' : 'Chat history'}
+              type="button"
+            >
+              <Icon name={historyOpen ? 'arrow_back' : 'history'} />
+              {historyOpen ? 'Back' : 'History'}
+            </button>
+            <button
               aria-label="New conversation"
               className="btn btn-icon"
               disabled={pending || (!messages.length && !historyOpen && !assistantSettingsOpen)}
@@ -178,11 +238,7 @@ export function CavalryAssistantPanel({
                 setHistoryOpen(false);
                 setAssistantSettingsOpen(true);
               }}
-              onToggleHistory={() => {
-                setAssistantSettingsOpen(false);
-                setHistoryOpen((current) => !current);
-              }}
-              pending={pending}
+              onToggleHistory={toggleHistory}
             />
             <button
               aria-label="Close Cavalry assistant"
@@ -209,7 +265,9 @@ export function CavalryAssistantPanel({
             <ConversationHistory
               activeConversationId={conversationState.activeConversationId}
               conversations={conversations}
-              onSelect={resumeConversation}
+              id={historyId}
+              onSelect={selectHistoryChat}
+              pending={pending}
             />
           ) : null}
           {assistantSettingsOpen ? (
@@ -238,6 +296,14 @@ export function CavalryAssistantPanel({
                   onOpenReference={onOpenReference}
                 />
               ))
+            ) : attachments.length ? (
+              <div className="cavalry-assistant-empty has-files">
+                <CavalryAssistantMark className="cavalry-assistant-empty-mark" />
+                <h2>What should I look for?</h2>
+                <p>
+                  Review the attachments below. Files stay on this Mac until you send your message.
+                </p>
+              </div>
             ) : (
               <div className="cavalry-assistant-empty">
                 <CavalryAssistantMark className="cavalry-assistant-empty-mark" />
@@ -313,8 +379,19 @@ export function CavalryAssistantPanel({
             className="cavalry-assistant-composer-wrap"
             hidden={historyOpen || assistantSettingsOpen}
           >
-            {draggingImages ? (
-              <div className="cavalry-assistant-drop-overlay">Drop images to attach them</div>
+            {draggingFiles ? (
+              <div className="cavalry-assistant-drop-overlay">Drop files to attach them</div>
+            ) : null}
+            {saveWarning ? (
+              <div className="cavalry-assistant-attachment-summary" role="status">
+                {saveWarning}
+              </div>
+            ) : null}
+            {fileError ? (
+              <div className="cavalry-assistant-error" role="alert">
+                <Icon name="error" />
+                <PrivateValue>{fileError}</PrivateValue>
+              </div>
             ) : null}
             {error ? (
               <div className="cavalry-assistant-error" role="alert">
@@ -328,18 +405,33 @@ export function CavalryAssistantPanel({
               </div>
             ) : null}
             {attachments.length ? (
-              <div className="cavalry-assistant-composer-images" aria-label="Images ready to send">
+              <div className="cavalry-assistant-composer-images" aria-label="Files ready to send">
                 {attachments.map((attachment, index) => (
-                  <div className="cavalry-assistant-composer-image" key={attachment.id}>
-                    <PrivateValue
-                      as="img"
-                      alt={attachment.name || `Image ${index + 1}`}
-                      src={attachment.dataUrl}
-                    />
+                  <div
+                    className={
+                      attachment.kind === 'image'
+                        ? 'cavalry-assistant-composer-image'
+                        : 'cavalry-assistant-composer-file'
+                    }
+                    key={attachment.id}
+                  >
+                    {attachment.kind === 'image' ? (
+                      <PrivateValue
+                        as="img"
+                        alt={attachment.name || `Image ${index + 1}`}
+                        src={attachment.dataUrl}
+                      />
+                    ) : (
+                      <AttachmentDetails
+                        attachment={attachment}
+                        description={attachmentSharingLabel(attachment, attachmentSettings)}
+                      />
+                    )}
                     <PrivateValue
                       as="button"
                       aria-label={`Remove ${attachment.name || `image ${index + 1}`}`}
-                      onClick={() => removeImage(attachment.id)}
+                      disabled={pending || processingFiles}
+                      onClick={() => removeFile(attachment.id)}
                       type="button"
                     >
                       <Icon name="close" />
@@ -348,13 +440,13 @@ export function CavalryAssistantPanel({
                 ))}
               </div>
             ) : null}
-            {processingImages || attachmentNotice ? (
+            {processingFiles || attachments.length || attachmentNotice ? (
               <div className="cavalry-assistant-attachment-summary" role="status">
-                <Icon name={processingImages ? 'progress_activity' : 'imagesmode'} />
+                <Icon name={processingFiles ? 'progress_activity' : 'upload_file'} />
                 <PrivateValue as="span">
-                  {processingImages
-                    ? 'Preparing images…'
-                    : `${attachments.length}/${COMPANION_IMAGE_ATTACHMENT_MAX_COUNT} attached. ${attachmentNotice}`}
+                  {processingFiles
+                    ? 'Preparing files…'
+                    : `${attachments.length}/${COMPANION_IMAGE_ATTACHMENT_MAX_COUNT} attached${attachmentNotice}`}
                 </PrivateValue>
               </div>
             ) : null}
@@ -379,17 +471,23 @@ export function CavalryAssistantPanel({
               }}
             >
               <input
-                accept={COMPANION_IMAGE_ATTACHMENT_ACCEPT}
-                aria-label="Choose images"
+                aria-label="Choose files"
                 hidden
                 multiple
-                onChange={(event) => void addImageFiles(Array.from(event.target.files || []))}
-                ref={imageInputRef}
+                onChange={(event) => void addFiles(Array.from(event.target.files || []))}
+                ref={fileInputRef}
                 type="file"
               />
               <textarea
                 aria-label="Message Cavalry"
-                disabled={pending || processingImages}
+                disabled={pending || processingFiles}
+                onPaste={(event) => {
+                  const files = filesFromTransfer(event.clipboardData);
+                  if (files.length) {
+                    event.preventDefault();
+                    void addFiles(files);
+                  }
+                }}
                 onChange={(event) => setComposer(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -401,7 +499,7 @@ export function CavalryAssistantPanel({
                   pendingClarification
                     ? 'Answer Cavalry’s question…'
                     : attachments.length
-                      ? 'Ask about these images…'
+                      ? 'Ask about these files…'
                       : 'Ask or tell Cavalry what to do…'
                 }
                 ref={composerRef}
@@ -411,18 +509,18 @@ export function CavalryAssistantPanel({
               <div className="cavalry-assistant-composer-actions">
                 <PrivateValue
                   as="button"
-                  aria-label="Attach images"
+                  aria-label="Attach files"
                   className="btn btn-icon"
                   disabled={
                     pending ||
-                    processingImages ||
+                    processingFiles ||
                     attachments.length >= COMPANION_IMAGE_ATTACHMENT_MAX_COUNT
                   }
-                  onClick={() => imageInputRef.current?.click()}
-                  title={`Attach up to ${COMPANION_IMAGE_ATTACHMENT_MAX_COUNT} images`}
+                  onClick={() => fileInputRef.current?.click()}
+                  title={`Attach up to ${COMPANION_IMAGE_ATTACHMENT_MAX_COUNT} files`}
                   type="button"
                 >
-                  <Icon name="add_photo_alternate" />
+                  <Icon name="upload_file" />
                 </PrivateValue>
                 <PrivateValue
                   as="button"
@@ -450,7 +548,7 @@ export function CavalryAssistantPanel({
                     className="btn btn-primary btn-icon"
                     disabled={
                       (!asText(composer) && !attachments.length) ||
-                      processingImages ||
+                      processingFiles ||
                       voice.isBusy ||
                       voice.isRecording
                     }

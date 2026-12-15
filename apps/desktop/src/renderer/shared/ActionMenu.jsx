@@ -77,6 +77,11 @@ export function ActionMenu({ className, children }) {
   return (
     <details
       className={className}
+      onMouseDown={(event) => {
+        // In WebKit, clicking a button otherwise focuses the workbook first.
+        // Its focusin would close the disclosure before the click reaches the action.
+        if (event.button === 0 && event.target.closest('button')) event.preventDefault();
+      }}
       onClick={(event) => {
         if (event.target.closest('button')) closeAndFocus();
       }}

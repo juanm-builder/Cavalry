@@ -1,6 +1,7 @@
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 
+import { formatCompanionImageBytes } from './companion-image-attachments.js';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { formatUiDateTime } from '../../shared/date-format.js';
@@ -23,6 +24,33 @@ function asText(value) {
   return String(value == null ? '' : value).trim();
 }
 
+export function AttachmentDetails({ attachment, description }) {
+  const icon =
+    attachment.kind === 'audio'
+      ? 'music_note'
+      : attachment.kind === 'video'
+        ? 'movie'
+        : 'description';
+  return (
+    <div className="cavalry-assistant-file">
+      <Icon name={icon} />
+      <div>
+        <PrivateValue as="strong" title={attachment.name}>
+          {attachment.name || 'Attachment'}
+        </PrivateValue>
+        <PrivateValue as="small">
+          {[
+            attachment.sizeBytes != null ? formatCompanionImageBytes(attachment.sizeBytes) : '',
+            description
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </PrivateValue>
+      </div>
+    </div>
+  );
+}
+
 export function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
 }
@@ -32,8 +60,7 @@ export function AssistantHeaderMenu({
   historyOpen,
   onExportChat,
   onOpenSettings,
-  onToggleHistory,
-  pending
+  onToggleHistory
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
@@ -81,14 +108,22 @@ export function AssistantHeaderMenu({
   }, [open]);
 
   return (
-    <div className="cavalry-assistant-header-menu" ref={menuRef} onKeyDown={handleMenuKey}>
+    <div
+      className="cavalry-assistant-header-menu"
+      ref={menuRef}
+      onKeyDown={handleMenuKey}
+      onMouseDown={(event) => {
+        // WebKit can move focus to the workbook and dismiss the menu before click.
+        if (event.button === 0) event.preventDefault();
+      }}
+    >
       <button
         ref={triggerRef}
         aria-controls={open ? menuId : undefined}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More options"
-        className={`btn btn-icon${open || historyOpen ? ' active' : ''}`}
+        className={`btn btn-icon${open ? ' active' : ''}`}
         onClick={() => setOpen((current) => !current)}
         title="More options"
         type="button"
@@ -103,9 +138,7 @@ export function AssistantHeaderMenu({
           aria-label="More options"
         >
           <button
-            aria-pressed={historyOpen}
-            className={`cavalry-assistant-header-menu-item${historyOpen ? ' active' : ''}`}
-            disabled={pending}
+            className="cavalry-assistant-header-menu-item"
             onClick={() => {
               setOpen(false);
               triggerRef.current.focus();
@@ -114,8 +147,8 @@ export function AssistantHeaderMenu({
             role="menuitem"
             type="button"
           >
-            <Icon name="history" />
-            Chat history
+            <Icon name={historyOpen ? 'arrow_back' : 'history'} />
+            {historyOpen ? 'Back to chat' : 'Chat history'}
           </button>
           <button
             className="cavalry-assistant-header-menu-item"
@@ -188,7 +221,8 @@ export function serializeConversationMarkdown(conversation) {
     lines.push('', `## ${speaker}${timestamp}`, '', messageText);
     const attachmentCount = asArray(message?.attachments).length;
     if (attachmentCount) {
-      lines.push('', `_Attached ${attachmentCount} ${attachmentCount === 1 ? 'image' : 'images'}_`);
+      const label = message.attachments.every((item) => item.kind === 'image') ? 'image' : 'file';
+      lines.push('', `_Attached ${attachmentCount} ${label}${attachmentCount === 1 ? '' : 's'}_`);
     }
     if (footnotes.length) lines.push('', ...footnotes);
   });
@@ -710,6 +744,9 @@ export function Message({
   onOpenReference
 }) {
   const assistant = message.role === 'assistant';
+  const summaries = asArray(message.attachments).filter(
+    (item) => item && (item.kind !== 'image' || !item.dataUrl)
+  );
   const images = asArray(message.attachments).filter(
     (attachment) => attachment?.kind === 'image' && attachment?.dataUrl
   );
@@ -825,6 +862,19 @@ export function Message({
             references={presentationReferences}
           />
         ) : null}
+        {summaries.length ? (
+          <div className="cavalry-assistant-message-files" aria-label="Attached files">
+            {summaries.map((item, index) => (
+              <AttachmentDetails
+                key={item.id || index}
+                attachment={item}
+                description={
+                  item.kind === 'image' ? 'Preview unavailable' : 'Reattach to review again'
+                }
+              />
+            ))}
+          </div>
+        ) : null}
         {images.length ? (
           <div className="cavalry-assistant-message-images" aria-label="Attached images">
             {images.map((attachment, index) => (
@@ -880,9 +930,46 @@ export function Message({
   );
 }
 
-export function ConversationHistory({ activeConversationId, conversations, onSelect }) {
+export function ConversationHistory({
+  activeConversationId,
+  conversations,
+  id,
+  onSelect,
+  pending
+}) {
+  const historyRef = useRef(null);
+
+  useEffect(() => {
+    const history = historyRef.current;
+    const first = history.querySelector('button');
+    (first && !first.disabled ? first : history).focus({ preventScroll: true });
+  }, []);
+
+  function handleHistoryKey(event) {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const rows = Array.from(event.currentTarget.querySelectorAll('button:enabled'));
+    if (!rows.length) return;
+    const index = rows.indexOf(event.target);
+    const last = rows.length - 1;
+    const next = {
+      ArrowUp: Math.max(0, index - 1),
+      ArrowDown: Math.min(last, index + 1),
+      Home: 0,
+      End: last
+    };
+    event.preventDefault();
+    rows[next[event.key]].focus();
+  }
+
   return (
-    <section aria-label="Conversation history" className="cavalry-assistant-history">
+    <section
+      aria-label="Conversation history"
+      className="cavalry-assistant-history"
+      id={id}
+      onKeyDown={handleHistoryKey}
+      ref={historyRef}
+      tabIndex={-1}
+    >
       <header>
         <div>
           <h2>Chat history</h2>
@@ -890,18 +977,23 @@ export function ConversationHistory({ activeConversationId, conversations, onSel
         </div>
         <PrivateValue as="span">{conversations.length}</PrivateValue>
       </header>
+      {pending ? (
+        <p className="cavalry-assistant-history-status" role="status">
+          You can switch chats when Cavalry finishes replying.
+        </p>
+      ) : null}
       {conversations.length ? (
         <div className="cavalry-assistant-history-list">
           {conversations.map((conversation) => {
             const messageCount = asArray(conversation.messages).length;
+            const current = conversation.id === activeConversationId;
             return (
               <PrivateValue
                 as="button"
-                aria-current={conversation.id === activeConversationId ? 'true' : undefined}
+                aria-current={current ? 'true' : undefined}
                 aria-label={`Resume ${conversation.title}`}
-                className={`cavalry-assistant-history-row${
-                  conversation.id === activeConversationId ? ' active' : ''
-                }`}
+                className={`cavalry-assistant-history-row${current ? ' active' : ''}`}
+                disabled={pending && !current}
                 key={conversation.id}
                 onClick={() => onSelect(conversation.id)}
                 type="button"
@@ -912,6 +1004,7 @@ export function ConversationHistory({ activeConversationId, conversations, onSel
                 <span className="cavalry-assistant-history-copy">
                   <PrivateValue as="strong">{conversation.title}</PrivateValue>
                   <PrivateValue as="small">
+                    {current ? 'Current · ' : ''}
                     {formatUiDateTime(conversation.updatedAt) || 'Saved conversation'} ·{' '}
                     {messageCount} {messageCount === 1 ? 'message' : 'messages'}
                   </PrivateValue>
