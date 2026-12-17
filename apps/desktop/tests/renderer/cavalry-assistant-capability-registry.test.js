@@ -337,7 +337,7 @@ describe('Cavalry assistant capability registry', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: 'budgets.planning',
-          tools: ['read_budgets', 'set_budget', 'archive_budget']
+          tools: ['read_budget_planning_context', 'read_budgets', 'set_budget', 'archive_budget']
         }),
         expect.objectContaining({
           id: 'transactions.ledger',

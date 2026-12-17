@@ -195,8 +195,8 @@ describe('ledger summaries', () => {
     expect(summary.expense).toBe(2029);
     expect(summary.savings).toBe(3000);
     expect(summary.debt).toBe(1200);
-    expect(summary.outflow).toBe(6229);
-    expect(summary.net).toBe(43771);
+    expect(summary.outflow).toBe(2029);
+    expect(summary.net).toBe(47971);
     expect(summary.categoryTotals).toMatchObject({
       salary: 50000,
       food: 250,
@@ -207,6 +207,19 @@ describe('ledger summaries', () => {
       'card-payment': 1200
     });
     expect(summary.categoryTotals).not.toHaveProperty('__uncategorized');
+  });
+
+  it('validates posting dates without treating a null range boundary as the Unix epoch', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    workbook.transactions = ['2024-02-29', '2025-02-29', '2025-03-01', ''].map((date) => ({
+      ...makeTransaction({ categoryId: 'food', amount: 25 }),
+      date
+    }));
+    const range = { start: new Date(2024, 1, 29), end: null };
+    expect(getPeriodActivitySummary(workbook, range).transactions.map((row) => row.date)).toEqual([
+      '2024-02-29',
+      '2025-03-01'
+    ]);
   });
 
   it('filters summaries by date range', () => {
@@ -223,25 +236,21 @@ describe('ledger summaries', () => {
     ]);
     expect(summary.income).toBe(0);
     expect(summary.expense).toBe(1779);
-    expect(summary.net).toBe(-1779);
+    expect(summary.net).toBe(-579);
   });
 
   it('builds monthly flow breakdowns sorted by absolute category total', () => {
     const workbook = addSummarySpecificTransactions(makeIncomeAndExpenseWorkbook());
     const breakdown = getMonthlyFlowBreakdown(workbook, '2026-06', 'outflow');
 
-    expect(breakdown.total).toBe(6229);
+    expect(breakdown.total).toBe(2029);
     expect(breakdown.transactions.map((transaction) => transaction.id)).toEqual([
       'txn-food-cash',
       'txn-transport-cash',
-      'txn-card-shopping',
       'txn-subscription',
-      'txn-savings',
       'txn-debt'
     ]);
     expect(breakdown.rows.map((row) => row.id)).toEqual([
-      'emergency-fund',
-      'shopping',
       'card-payment',
       'subscriptions',
       'food',

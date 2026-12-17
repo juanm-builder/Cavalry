@@ -1,8 +1,12 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
+import { DashboardCustomizer } from './DashboardCustomizer.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { formatCurrencyAmount } from '../../shared/currency-format.js';
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 
 function Icon({ name, className = '' }) {
@@ -82,12 +86,26 @@ function PageHeader({ title, subtitle, eyebrow, center, children }) {
   return (
     <section className={`page-header${center ? ' dashboard-page-header' : ''}`}>
       <div>
-        {eyebrow ? <span className="page-eyebrow">{eyebrow}</span> : null}
-        <h1>{title}</h1>
-        {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
+        {eyebrow ? (
+          <PrivateValue as="span" className="page-eyebrow">
+            {eyebrow}
+          </PrivateValue>
+        ) : null}
+        <PrivateValue as="h1">{title}</PrivateValue>
+        {subtitle ? (
+          <PrivateValue as="p" className="page-subtitle">
+            {subtitle}
+          </PrivateValue>
+        ) : null}
       </div>
-      {center ? <div className="dashboard-page-header-center">{center}</div> : null}
-      <div className="page-actions">{children}</div>
+      {center ? (
+        <PrivateValue as="div" className="dashboard-page-header-center">
+          {center}
+        </PrivateValue>
+      ) : null}
+      <PrivateValue as="div" className="page-actions">
+        {children}
+      </PrivateValue>
     </section>
   );
 }
@@ -111,7 +129,9 @@ function DashboardAveragePeriodSelector({ value, onChange }) {
       <button aria-label="Previous average period" onClick={() => move(-1)} type="button">
         ‹
       </button>
-      <strong aria-live="polite">{label}</strong>
+      <PrivateValue as="strong" aria-live="polite">
+        {label}
+      </PrivateValue>
       <button aria-label="Next average period" onClick={() => move(1)} type="button">
         ›
       </button>
@@ -122,9 +142,9 @@ function DashboardAveragePeriodSelector({ value, onChange }) {
 function RouteButton({ label, route }) {
   const actions = useActionBindings();
   return (
-    <button className="btn" type="button" {...actions.navigate(route)}>
+    <PrivateValue as="button" className="btn" type="button" {...actions.navigate(route)}>
       {label}
-    </button>
+    </PrivateValue>
   );
 }
 
@@ -140,7 +160,7 @@ function CommandModule({ model }) {
   const outflowValue = Number(outflows.value) || 0;
   const netFlowValue = Number(netFlow.value) || 0;
   const netFlowDirection = netFlowValue > 0 ? 'positive' : netFlowValue < 0 ? 'negative' : 'zero';
-  const flowScale = Math.max(inflowValue, outflowValue, 1);
+  const flowScale = Math.abs(inflowValue) + Math.abs(outflowValue);
   const rangePayload = getRangePayload(model.range);
   return (
     <section className="dashboard-command" data-dashboard-module="command">
@@ -150,12 +170,12 @@ function CommandModule({ model }) {
         {...actions.action('open-dashboard-account-group', { accountGroup: 'net-worth' })}
       >
         <span className="dashboard-kicker">Net Worth</span>
-        <strong className={getMoneyTone(netWorthValue)}>
+        <PrivateValue as="strong" className={getMoneyTone(netWorthValue)}>
           {formatMoney(netWorthValue, model.currency)}
-        </strong>
-        <span className="dashboard-net-worth-note">
+        </PrivateValue>
+        <PrivateValue as="span" className="dashboard-net-worth-note">
           Assets less liabilities · as of {String(model.asOfDate || model.range?.end || '')}
-        </span>
+        </PrivateValue>
         <span aria-hidden="true" className="dashboard-net-worth-link">
           View position <span>→</span>
         </span>
@@ -167,7 +187,9 @@ function CommandModule({ model }) {
             <span className="dashboard-kicker">Cash flow</span>
             <h2>Money in vs. money out</h2>
           </div>
-          <span className="dashboard-flow-period">{model.periodLabel}</span>
+          <PrivateValue as="span" className="dashboard-flow-period">
+            {model.periodLabel}
+          </PrivateValue>
         </div>
         <div className="dashboard-flow-summary-grid">
           <button
@@ -179,19 +201,20 @@ function CommandModule({ model }) {
             })}
           >
             <span>Total Inflows</span>
-            <strong>{formatMoney(inflowValue, model.currency)}</strong>
+            <PrivateValue as="strong">{formatMoney(inflowValue, model.currency)}</PrivateValue>
             <small>Money in</small>
           </button>
-          <div
+          <PrivateValue
+            as="div"
             aria-label={`Net flow, ${netFlowDirection}, ${formatMoney(netFlowValue, model.currency)}`}
             className="dashboard-flow-connector"
             role="group"
           >
             <span aria-hidden="true">Net Flow</span>
-            <b aria-hidden="true" className={getMoneyTone(netFlowValue)}>
+            <PrivateValue as="b" aria-hidden="true" className={getMoneyTone(netFlowValue)}>
               {formatMoney(netFlowValue, model.currency)}
-            </b>
-          </div>
+            </PrivateValue>
+          </PrivateValue>
           <button
             className={`dashboard-flow-summary-item ${getFlowTone('outflow', outflowValue)}`}
             type="button"
@@ -201,19 +224,23 @@ function CommandModule({ model }) {
             })}
           >
             <span>Total Outflows</span>
-            <strong>{formatMoney(outflowValue, model.currency)}</strong>
+            <PrivateValue as="strong">{formatMoney(outflowValue, model.currency)}</PrivateValue>
             <small>Money out</small>
           </button>
         </div>
         <div className="dashboard-flow-balance" aria-hidden="true">
-          <span
-            className="good"
-            style={{ width: `${Math.max(4, (inflowValue / flowScale) * 100)}%` }}
-          />
-          <span
-            className="bad"
-            style={{ width: `${Math.max(4, (outflowValue / flowScale) * 100)}%` }}
-          />
+          {inflowValue !== 0 && (
+            <span
+              className="good"
+              style={{ width: `${(Math.abs(inflowValue) / flowScale) * 100}%` }}
+            />
+          )}
+          {outflowValue !== 0 && (
+            <span
+              className="bad"
+              style={{ width: `${(Math.abs(outflowValue) / flowScale) * 100}%` }}
+            />
+          )}
         </div>
       </article>
     </section>
@@ -224,9 +251,9 @@ function FlowValueAxis({ maxAmount, currency }) {
   const max = Math.max(1, Number(maxAmount) || 0);
   return (
     <div className="flow-value-axis" aria-hidden="true">
-      <span>{formatCompactMoney(max, currency)}</span>
-      <span>{formatCompactMoney(max / 2, currency)}</span>
-      <span>{formatCompactMoney(0, currency)}</span>
+      <PrivateValue as="span">{formatCompactMoney(max, currency)}</PrivateValue>
+      <PrivateValue as="span">{formatCompactMoney(max / 2, currency)}</PrivateValue>
+      <PrivateValue as="span">{formatCompactMoney(0, currency)}</PrivateValue>
     </div>
   );
 }
@@ -258,11 +285,21 @@ function formatDirectionalTransactionMoney(transaction, currency) {
 }
 
 function getTransactionCategoryName(model, transaction) {
+  if (transaction?.categorySplits?.length) {
+    return transaction.categorySplits
+      .map(({ categoryId }) => model.categoryLookup?.[categoryId]?.name || 'Uncategorized')
+      .join(' · ');
+  }
   const category = asObject(asObject(model.categoryLookup)[transaction?.categoryId]);
   return category.name || 'Uncategorized';
 }
 
 function transactionMatchesFlow(transaction, flowType) {
+  if (Number.isFinite(transaction?.cashFlow)) {
+    if (flowType === 'inflow') return transaction.cashFlow > 0;
+    if (flowType === 'outflow') return transaction.cashFlow < 0;
+    return transaction.cashFlow !== 0;
+  }
   const kind = String(transaction?.flowKind || '');
   if (flowType === 'inflow') return kind === 'inflow';
   if (flowType === 'outflow') return ['expense', 'savings', 'debt'].includes(kind);
@@ -305,27 +342,29 @@ function TransactionHoverPreview({ group, currency }) {
   return (
     <div className="chart-transaction-tooltip" role="status">
       <div>
-        <strong>{group.label}</strong>
-        <span>
+        <PrivateValue as="strong">{group.label}</PrivateValue>
+        <PrivateValue as="span">
           {transactions.length} transaction{transactions.length === 1 ? '' : 's'} ·{' '}
-          <b className={getFlowTone(group.flowType, group.total)}>
+          <PrivateValue as="b" className={getFlowTone(group.flowType, group.total)}>
             {formatMoney(group.total, currency)}
-          </b>
-        </span>
+          </PrivateValue>
+        </PrivateValue>
       </div>
       {transactions.length ? (
         transactions.slice(0, 3).map((transaction) => (
           <div className="chart-transaction-tooltip-row" key={transaction.id}>
-            <span>{transaction.description || 'Transaction'}</span>
-            <b className={getTransactionTone(transaction)}>
+            <PrivateValue as="span">{transaction.description || 'Transaction'}</PrivateValue>
+            <PrivateValue as="b" className={getTransactionTone(transaction)}>
               {formatDirectionalTransactionMoney(transaction, currency)}
-            </b>
+            </PrivateValue>
           </div>
         ))
       ) : (
         <small>No posted transactions in this point.</small>
       )}
-      {transactions.length > 3 ? <small>+{transactions.length - 3} more</small> : null}
+      {transactions.length > 3 ? (
+        <PrivateValue as="small">+{transactions.length - 3} more</PrivateValue>
+      ) : null}
     </div>
   );
 }
@@ -335,31 +374,33 @@ function TransactionSummaryModal({ group, model, onClose }) {
   const transactions = asArray(group?.transactions);
   const dismiss = useModalDismiss(onClose, !!group);
   if (!group) return null;
-  return (
+  return renderInBody(
     <div
       className="modal-backdrop dashboard-transaction-summary-backdrop"
       data-react-modal="dashboard-transaction-summary"
       onMouseDown={dismiss}
     >
-      <section
+      <PrivateValue
+        as="section"
         className="modal-card dashboard-transaction-summary-modal"
         role="dialog"
         aria-modal="true"
+        ref={manageDialogFocus}
         aria-label={`${group.label} transaction summary`}
       >
         <div className="panel-header">
           <div>
             <span className="dashboard-kicker">Condensed view</span>
-            <h3>{group.label}</h3>
-            <p>
+            <PrivateValue as="h3">{group.label}</PrivateValue>
+            <PrivateValue as="p">
               {transactions.length} transaction{transactions.length === 1 ? '' : 's'} ·{' '}
-              <b className={getFlowTone(group.flowType, group.total)}>
+              <PrivateValue as="b" className={getFlowTone(group.flowType, group.total)}>
                 {formatMoney(group.total, model.currency)}
-              </b>
-            </p>
+              </PrivateValue>
+            </PrivateValue>
           </div>
           <button className="btn btn-icon" type="button" onClick={onClose} aria-label="Close">
-            ×
+            <Icon name="close" />
           </button>
         </div>
         {transactions.length ? (
@@ -367,15 +408,17 @@ function TransactionSummaryModal({ group, model, onClose }) {
             {transactions.map((transaction) => (
               <article className="dashboard-transaction-summary-row" key={transaction.id}>
                 <div>
-                  <strong>{transaction.description || 'Transaction'}</strong>
-                  <span>
+                  <PrivateValue as="strong">
+                    {transaction.description || 'Transaction'}
+                  </PrivateValue>
+                  <PrivateValue as="span">
                     {transaction.date || 'No date'} ·{' '}
                     {getTransactionCategoryName(model, transaction)}
-                  </span>
+                  </PrivateValue>
                 </div>
-                <b className={getTransactionTone(transaction)}>
+                <PrivateValue as="b" className={getTransactionTone(transaction)}>
                   {formatDirectionalTransactionMoney(transaction, model.currency)}
-                </b>
+                </PrivateValue>
                 <button
                   className="btn"
                   type="button"
@@ -398,7 +441,7 @@ function TransactionSummaryModal({ group, model, onClose }) {
             Close
           </button>
         </div>
-      </section>
+      </PrivateValue>
     </div>
   );
 }
@@ -446,7 +489,7 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
           <svg
             className="mini-donut-svg"
             viewBox={`0 0 ${donutSize} ${donutSize}`}
-            role="img"
+            role="group"
             aria-label="Spending by category chart"
           >
             <circle
@@ -455,8 +498,7 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
               cy={donutCenter}
               r={donutRadius}
             />
-            {chartRows.map((item) => {
-              const index = chartRows.indexOf(item);
+            {chartRows.map((item, index) => {
               const dash = Math.max(0, donutCircumference * (item.percent / 100));
               const gap = Math.max(0, donutCircumference - dash);
               const dashOffset = -donutCircumference * (item.startPercent / 100);
@@ -470,7 +512,8 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                 total: item.amount
               };
               return (
-                <circle
+                <PrivateValue
+                  as="circle"
                   key={`${(item.row.category && item.row.category.id) || item.row.label || item.toneClass}-slice`}
                   className={`mini-donut-slice ${item.toneClass}${activeIndex === index ? ' is-active' : ''}`}
                   cx={donutCenter}
@@ -479,7 +522,9 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                   transform={`rotate(-90 ${donutCenter} ${donutCenter})`}
                   strokeDasharray={`${dash.toFixed(2)} ${gap.toFixed(2)}`}
                   strokeDashoffset={dashOffset.toFixed(2)}
-                  tabIndex={0}
+                  aria-hidden={category.id ? true : undefined}
+                  role={category.id ? undefined : 'button'}
+                  tabIndex={category.id ? undefined : 0}
                   aria-label={`${name}, ${formatMoney(item.amount, currency)}, ${item.percentLabel}`}
                   onMouseEnter={() => {
                     setActiveIndex(index);
@@ -509,15 +554,20 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
             })}
           </svg>
           <div className="mini-donut-center">
-            <b className={getFlowTone('outflow', activeItem ? activeItem.amount : total)}>
+            <PrivateValue
+              as="b"
+              className={getFlowTone('outflow', activeItem ? activeItem.amount : total)}
+            >
               {formatMoney(activeItem ? activeItem.amount : total, currency)}
-            </b>
-            <span>{activeName}</span>
-            {activeItem ? <small>{activePercent}% of spending</small> : null}
+            </PrivateValue>
+            <PrivateValue as="span">{activeName}</PrivateValue>
+            {activeItem ? (
+              <PrivateValue as="small">{activePercent}% of spending</PrivateValue>
+            ) : null}
           </div>
         </div>
         {activeItem ? (
-          <p className="donut-hover-hint" aria-live="polite">
+          <PrivateValue as="p" className="donut-hover-hint" aria-live="polite">
             {`${activeName}: ${formatMoney(activeItem.amount, currency)} · ${activePercent}%${
               activeTransaction
                 ? ` · ${activeTransaction.description || 'Transaction'}${
@@ -525,7 +575,7 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                   }`
                 : ''
             }`}
-          </p>
+          </PrivateValue>
         ) : null}
       </div>
       <div className="donut-legend">
@@ -546,14 +596,15 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
             const content = (
               <>
                 <span className={`category-dot tone-${index % 6}`} />
-                <strong>{name}</strong>
-                <span className={`amount ${getFlowTone('outflow', amount)}`}>
+                <PrivateValue as="strong">{name}</PrivateValue>
+                <PrivateValue as="span" className={`amount ${getFlowTone('outflow', amount)}`}>
                   {formatMoney(amount, currency)}
-                </span>
+                </PrivateValue>
               </>
             );
             return categoryId ? (
-              <button
+              <PrivateValue
+                as="button"
                 key={categoryId}
                 className="legend-row dashboard-click-row"
                 type="button"
@@ -577,9 +628,10 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                 }}
               >
                 {content}
-              </button>
+              </PrivateValue>
             ) : (
-              <div
+              <PrivateValue
+                as="div"
                 key={`${name}-${index}`}
                 className="legend-row"
                 aria-label={`${name}, ${formatMoney(amount, currency)}, ${String(percent)}%`}
@@ -587,12 +639,13 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
                 onMouseLeave={() => setActiveIndex(null)}
               >
                 {content}
-              </div>
+              </PrivateValue>
             );
           })
         ) : (
           <div className="empty-state compact-empty">
-            <strong>No data yet.</strong>
+            <strong>No spending in this period.</strong>
+            <p>Posted expenses will appear here by category.</p>
           </div>
         )}
       </div>
@@ -614,7 +667,8 @@ function getTimelineTrendPoints(rows) {
 
 function TimelineFilter({ active, children, onClick, label }) {
   return (
-    <button
+    <PrivateValue
+      as="button"
       aria-pressed={active}
       className={`timeline-filter${active ? ' is-active' : ''}`}
       onClick={onClick}
@@ -622,7 +676,7 @@ function TimelineFilter({ active, children, onClick, label }) {
       type="button"
     >
       {children}
-    </button>
+    </PrivateValue>
   );
 }
 
@@ -656,6 +710,10 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
   );
   const showInflow = flowFilter !== 'outflow';
   const showOutflow = flowFilter !== 'inflow';
+  const hasMovement = chartRows.some(
+    ({ totals }) =>
+      (showInflow && Number(totals?.income)) || (showOutflow && Number(totals?.outflow))
+  );
   const minimumColumnWidth = averagePeriod === 'monthly' ? 8 : averagePeriod === 'yearly' ? 28 : 36;
 
   return (
@@ -666,7 +724,7 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
             <h2>Cash-flow timeline</h2>
           </div>
         </div>
-        <div className="timeline-controls" aria-label="Money timeline filters">
+        <div className="timeline-controls" role="group" aria-label="Money timeline filters">
           <div className="timeline-control-group">
             <span>Show</span>
             <TimelineFilter
@@ -695,37 +753,42 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
         <div className="timeline-summary-strip">
           <div>
             <span>Average spending per year</span>
-            <strong className={getFlowTone('outflow', spendingAverages.yearly)}>
+            <PrivateValue as="strong" className={getFlowTone('outflow', spendingAverages.yearly)}>
               {formatMoney(spendingAverages.yearly, model.currency)}
-            </strong>
+            </PrivateValue>
           </div>
           <div>
             <span>Average spending per month</span>
-            <strong className={getFlowTone('outflow', spendingAverages.monthly)}>
+            <PrivateValue as="strong" className={getFlowTone('outflow', spendingAverages.monthly)}>
               {formatMoney(spendingAverages.monthly, model.currency)}
-            </strong>
+            </PrivateValue>
           </div>
           <div>
             <span>Average spending per week</span>
-            <strong className={getFlowTone('outflow', spendingAverages.weekly)}>
+            <PrivateValue as="strong" className={getFlowTone('outflow', spendingAverages.weekly)}>
               {formatMoney(spendingAverages.weekly, model.currency)}
-            </strong>
+            </PrivateValue>
           </div>
         </div>
-        {chartRows.length ? (
+        {hasMovement ? (
           <div className="timeline-chart-wrap">
             <FlowValueAxis maxAmount={flowScale} currency={model.currency} />
             <div className="timeline-chart">
-              <TransactionHoverPreview group={hoveredGroup} currency={model.currency} />
-              <svg
-                className="timeline-trend-line"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                role="img"
-                aria-label="Net movement trend"
-              >
-                <polyline points={trendPoints} />
-              </svg>
+              <TransactionHoverPreview
+                group={selectedGroup ? null : hoveredGroup}
+                currency={model.currency}
+              />
+              {flowFilter === 'both' && (
+                <svg
+                  className="timeline-trend-line"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="Net movement trend"
+                >
+                  <polyline points={trendPoints} />
+                </svg>
+              )}
               <div
                 className="timeline-bars"
                 style={{
@@ -736,12 +799,8 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                   const totals = asObject(item.totals);
                   const income = Math.abs(Number(totals.income) || 0);
                   const outflow = Math.abs(Number(totals.outflow) || 0);
-                  const incomeHeight = income
-                    ? Math.max(8, Math.round((income / flowScale) * 100))
-                    : 0;
-                  const expenseHeight = outflow
-                    ? Math.max(8, Math.round((outflow / flowScale) * 100))
-                    : 0;
+                  const incomeHeight = showInflow ? (income / flowScale) * 100 : 0;
+                  const expenseHeight = showOutflow ? (outflow / flowScale) * 100 : 0;
                   const label = item.label || item.monthLabel || item.shortLabel || 'Period';
                   const inflowGroup = buildTransactionGroup(item, 'inflow', `${label} inflows`);
                   const outflowGroup = buildTransactionGroup(item, 'outflow', `${label} outflows`);
@@ -749,9 +808,12 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                   return (
                     <div className="combo-month" key={item.periodKey || item.monthKey || item.id}>
                       <span className="combo-bars">
-                        <button
+                        <PrivateValue
+                          as="button"
                           className={`combo-bar timeline-bar good${showInflow ? '' : ' is-filtered'}${income ? '' : ' is-empty'}`}
                           type="button"
+                          disabled={!showInflow || !income}
+                          aria-haspopup="dialog"
                           title={`${label} inflows`}
                           aria-label={`${label} inflows, ${formatMoney(income, model.currency)}`}
                           style={{ height: `${incomeHeight}%` }}
@@ -761,9 +823,12 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                           onFocus={() => setHoveredGroup(inflowGroup)}
                           onBlur={() => setHoveredGroup(null)}
                         />
-                        <button
+                        <PrivateValue
+                          as="button"
                           className={`combo-bar timeline-bar bad${showOutflow ? '' : ' is-filtered'}${outflow ? '' : ' is-empty'}`}
                           type="button"
+                          disabled={!showOutflow || !outflow}
+                          aria-haspopup="dialog"
                           title={`${label} outflows`}
                           aria-label={`${label} outflows, ${formatMoney(outflow, model.currency)}`}
                           style={{ height: `${expenseHeight}%` }}
@@ -774,8 +839,11 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                           onBlur={() => setHoveredGroup(null)}
                         />
                       </span>
-                      <button
+                      <PrivateValue
+                        as="button"
                         className="combo-label"
+                        aria-label={`${label} activity`}
+                        aria-haspopup="dialog"
                         type="button"
                         onClick={() => setSelectedGroup(allGroup)}
                         onMouseEnter={() => setHoveredGroup(allGroup)}
@@ -784,7 +852,7 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
                         onBlur={() => setHoveredGroup(null)}
                       >
                         {item.shortLabel || String(item.monthLabel || '').slice(0, 3)}
-                      </button>
+                      </PrivateValue>
                     </div>
                   );
                 })}
@@ -793,7 +861,14 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
           </div>
         ) : (
           <div className="empty-state compact-empty">
-            <strong>No {averagePeriod} flow yet.</strong>
+            <PrivateValue as="strong">
+              No {flowFilter === 'both' ? 'cash flow' : `${flowFilter}s`} in this period.
+            </PrivateValue>
+            <p>
+              {flowFilter === 'both'
+                ? 'Record a transaction or choose a different period to see the timeline.'
+                : 'Select All flows to see both inflows and outflows.'}
+            </p>
           </div>
         )}
       </article>
@@ -802,7 +877,9 @@ function FlowsModule({ model, averagePeriod = 'weekly' }) {
           <div>
             <h2>Spending by category</h2>
           </div>
-          <span className="tag">{model.periodLabel}</span>
+          <PrivateValue as="span" className="tag">
+            {model.periodLabel}
+          </PrivateValue>
         </div>
         <MiniDonut
           rows={asArray(spendingSummary.rows)}
@@ -830,10 +907,10 @@ function TAccountColumn({ title, rows = [], total, tone, balances, currency }) {
   return (
     <div className={`dashboard-t-account-column ${tone}`}>
       <div className="dashboard-t-account-column-header">
-        <span>{title}</span>
-        <b className={`amount ${getBalanceTone(Number(total) || 0)}`}>
+        <PrivateValue as="span">{title}</PrivateValue>
+        <PrivateValue as="b" className={`amount ${getBalanceTone(Number(total) || 0)}`}>
           {formatMoney(total, currency)}
-        </b>
+        </PrivateValue>
       </div>
       {rows.length ? (
         rows.map((account) => {
@@ -846,21 +923,21 @@ function TAccountColumn({ title, rows = [], total, tone, balances, currency }) {
               {...actions.action('open-account-history', { accountId: account.id })}
             >
               <span>
-                <strong>{account.name}</strong>
-                <small>
+                <PrivateValue as="strong">{account.name}</PrivateValue>
+                <PrivateValue as="small">
                   {account.currency} · {account.subtype || account.group}
                   {account.hasCurrencyMismatch ? ' · currency repair required' : ''}
-                </small>
+                </PrivateValue>
               </span>
-              <b className={`amount ${getBalanceTone(balance)}`}>
+              <PrivateValue as="b" className={`amount ${getBalanceTone(balance)}`}>
                 {formatMoney(balance, currency)}
-              </b>
+              </PrivateValue>
             </button>
           );
         })
       ) : (
         <div className="empty-state compact-empty">
-          <strong>No {title.toLowerCase()} yet.</strong>
+          <PrivateValue as="strong">No {title.toLowerCase()} yet.</PrivateValue>
         </div>
       )}
     </div>
@@ -986,10 +1063,11 @@ function DashboardRouteView({ model }) {
   );
 }
 
-export function DashboardRoute({ model, onAction }) {
+export function DashboardRoute({ model, onAction, customizer }) {
   return (
     <ActionBindingProvider onAction={onAction}>
       <DashboardRouteView model={model} />
+      {customizer ? <DashboardCustomizer layout={customizer.layout} /> : null}
     </ActionBindingProvider>
   );
 }

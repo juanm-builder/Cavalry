@@ -1,8 +1,12 @@
+import { getTransactionCategoryAllocations } from '../../domain/ledger/category-splits.js';
 import { normalizeDateKey, roundMoney } from '../../domain/money.js';
-import { getTransactionContributions } from '../../domain/ledger/transaction-contributions.js';
+import {
+  addCashMovement,
+  createTransactionContributionReader
+} from '../../domain/ledger/transaction-contributions.js';
 import {
   getAssetLiabilityTotalsAsOf,
-  getLedgerHistoricalBalances
+  getLedgerHistoricalBalancesAsOf
 } from '../../domain/ledger/balances.js';
 
 function asString(value) {
@@ -28,10 +32,8 @@ export function getReportTransactionDate(transaction) {
 }
 
 export function getReportMonthKey(transaction) {
-  const date = getReportTransactionDate(transaction);
-  return date && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? date.slice(0, 7)
-    : asString(transaction && transaction.monthKey);
+  const date = asString(transaction && transaction.date);
+  return date ? normalizeDateKey(date).slice(0, 7) : asString(transaction && transaction.monthKey);
 }
 
 function categoryMap(workbook) {
@@ -52,29 +54,30 @@ function accountMap(workbook) {
   );
 }
 
-function isInDateRange(transaction, options = {}) {
-  const monthKey = getReportMonthKey(transaction);
+export function getReportTransactions(workbook, options = {}) {
+  const transactions = asArray(workbook?.transactions);
   const startMonth = asString(options.startMonth);
   const endMonth = asString(options.endMonth);
-  if (startMonth && monthKey && monthKey < startMonth) return false;
-  if (endMonth && monthKey && monthKey > endMonth) return false;
-  const date = getReportTransactionDate(transaction);
   const start = normalizeDateKey(options.start || options.startDate);
   const end = normalizeDateKey(options.end || options.endDate);
-  if (start && date && date < start) return false;
-  if (end && date && date > end) return false;
-  return true;
-}
-
-export function getReportTransactions(workbook, options = {}) {
-  return asArray(workbook && workbook.transactions).filter((transaction) =>
-    isInDateRange(transaction, options)
-  );
+  if (!start && !end && !startMonth && !endMonth) return transactions.slice();
+  return transactions.filter((transaction) => {
+    // Legacy month-only records are valid for monthly reports but have no exact date.
+    if (startMonth || endMonth) {
+      const monthKey = getReportMonthKey(transaction);
+      if (!monthKey || (startMonth && monthKey < startMonth) || (endMonth && monthKey > endMonth))
+        return false;
+    }
+    if (!start && !end) return true;
+    const date = normalizeDateKey(transaction?.date);
+    return !!date && (!start || date >= start) && (!end || date <= end);
+  });
 }
 
 function makeCashFlowBucket(monthKey = '') {
   return {
     monthKey,
+    inflow: 0,
     income: 0,
     expense: 0,
     savings: 0,
@@ -87,10 +90,7 @@ function makeCashFlowBucket(monthKey = '') {
 }
 
 function addFlowAmount(bucket, contribution) {
-  if (contribution.eventKind === 'transfer') {
-    bucket.transferCount += 1;
-    return;
-  }
+  if (contribution.eventKind === 'transfer') bucket.transferCount += 1;
   if (!contribution.resolved) return;
   const kind = contribution.flowKind;
   const amount = contribution.signedBaseAmount;
@@ -107,8 +107,8 @@ function addFlowAmount(bucket, contribution) {
     bucket.debt = roundMoney(bucket.debt + amount);
     bucket.transactionCount += 1;
   }
-  bucket.outflow = roundMoney(bucket.expense + bucket.savings + bucket.debt);
-  bucket.net = roundMoney(bucket.income - bucket.outflow);
+  addCashMovement(bucket, contribution);
+  if (kind === 'transfer' && contribution.metrics.cashFlow !== 0) bucket.transactionCount += 1;
 }
 
 function collectReportLimitations(workbook, transactions) {
@@ -126,9 +126,11 @@ function collectReportLimitations(workbook, transactions) {
     limitations.push('multi_currency_base_amounts');
   }
   if (
-    transactions.some(
-      (transaction) =>
-        transaction && transaction.categoryId && !categories.has(asString(transaction.categoryId))
+    transactions.some((transaction) =>
+      getTransactionCategoryAllocations(transaction).some(
+        ({ categoryId }) =>
+          categoryId !== '__uncategorized' && !categories.has(asString(categoryId))
+      )
     )
   ) {
     limitations.push('missing_category_references');
@@ -149,8 +151,9 @@ export function buildMonthlyCashFlowReport(workbook, options = {}) {
   const transactions = getReportTransactions(workbook, options);
   const months = new Map();
   const summary = makeCashFlowBucket('');
+  const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
-    const contribution = getTransactionContributions(workbook || {}, transaction || {});
+    const contribution = readContribution(transaction);
     const monthKey = getReportMonthKey(transaction) || 'unknown';
     if (!months.has(monthKey)) {
       months.set(monthKey, makeCashFlowBucket(monthKey));
@@ -189,8 +192,10 @@ export function buildCategorySpendingReport(workbook, options = {}) {
   const transactions = getReportTransactions(workbook, options);
   let total = 0;
   let transferCount = 0;
+  let transactionCount = 0;
+  const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
-    const contribution = getTransactionContributions(workbook || {}, transaction || {});
+    const contribution = readContribution(transaction);
     if (contribution.eventKind === 'transfer') {
       transferCount += 1;
       return;
@@ -198,31 +203,31 @@ export function buildCategorySpendingReport(workbook, options = {}) {
     if (!contribution.resolved || contribution.flowKind !== 'expense') {
       return;
     }
-    const categoryId = asString(transaction && transaction.categoryId);
-    const category = categoryId ? categories.get(categoryId) || null : null;
-    if (!category && options.includeMissingCategories === false) {
-      return;
+    let included = false;
+    for (const allocation of getTransactionCategoryAllocations(
+      transaction,
+      contribution.metrics.expense
+    )) {
+      const rowKey = allocation.categoryId;
+      const categoryId = rowKey === '__uncategorized' ? '' : rowKey;
+      const category = categories.get(categoryId);
+      if (!category && options.includeMissingCategories === false) continue;
+      const current = rows.get(rowKey) || makeCategoryRow(categoryId, category, 0, transaction);
+      current.total = roundMoney(current.total + allocation.baseAmount);
+      current.transactionCount += 1;
+      const date = getReportTransactionDate(transaction);
+      if (!current.firstDate || date < current.firstDate) current.firstDate = date;
+      if (!current.lastDate || date > current.lastDate) current.lastDate = date;
+      rows.set(rowKey, current);
+      total = roundMoney(total + allocation.baseAmount);
+      included = true;
     }
-    const rowKey = categoryId || '__uncategorized';
-    const amount = contribution.metrics.expense;
-    const current = rows.get(rowKey) || makeCategoryRow(categoryId, category, 0, transaction);
-    current.total = roundMoney(current.total + amount);
-    current.transactionCount += 1;
-    current.firstDate =
-      current.firstDate && current.firstDate < getReportTransactionDate(transaction)
-        ? current.firstDate
-        : getReportTransactionDate(transaction);
-    current.lastDate =
-      current.lastDate && current.lastDate > getReportTransactionDate(transaction)
-        ? current.lastDate
-        : getReportTransactionDate(transaction);
-    rows.set(rowKey, current);
-    total = roundMoney(total + amount);
+    if (included) transactionCount += 1;
   });
   return {
     currency: baseCurrency(workbook),
     total,
-    transactionCount: Array.from(rows.values()).reduce((sum, row) => sum + row.transactionCount, 0),
+    transactionCount,
     transferCount,
     rows: Array.from(rows.values()).sort(
       (a, b) => b.total - a.total || a.categoryName.localeCompare(b.categoryName)
@@ -232,25 +237,28 @@ export function buildCategorySpendingReport(workbook, options = {}) {
 }
 
 export function buildIncomeExpenseBreakdown(workbook, options = {}) {
-  const cashFlow = buildMonthlyCashFlowReport(workbook, options);
+  const { currency, summary, limitations } = buildMonthlyCashFlowReport(workbook, options);
+  const { income, inflow, expense, savings, debt, outflow, net, transferCount } = summary;
   return {
-    currency: cashFlow.currency,
-    income: cashFlow.summary.income,
-    expense: cashFlow.summary.expense,
-    savings: cashFlow.summary.savings,
-    debt: cashFlow.summary.debt,
-    outflow: cashFlow.summary.outflow,
-    net: cashFlow.summary.net,
-    transferCount: cashFlow.summary.transferCount,
-    limitations: cashFlow.limitations
+    currency,
+    income,
+    inflow,
+    expense,
+    savings,
+    debt,
+    outflow,
+    net,
+    transferCount,
+    limitations
   };
 }
 
 export function buildTopDescriptionReport(workbook, options = {}) {
   const groups = new Map();
   const transactions = getReportTransactions(workbook, options);
+  const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
-    const contribution = getTransactionContributions(workbook || {}, transaction || {});
+    const contribution = readContribution(transaction);
     const kind = contribution.flowKind;
     if (!contribution.resolved || contribution.eventKind === 'transfer') {
       return;
@@ -290,8 +298,9 @@ export function buildTopDescriptionReport(workbook, options = {}) {
 }
 
 export function buildAccountBalanceSummary(workbook, options = {}) {
-  const balances = getLedgerHistoricalBalances(workbook || {});
-  const totals = getAssetLiabilityTotalsAsOf(workbook || {}, options.asOfDate || '');
+  const cutoff = normalizeDateKey(options.asOfDate);
+  const balances = getLedgerHistoricalBalancesAsOf(workbook || {}, cutoff);
+  const totals = getAssetLiabilityTotalsAsOf(workbook || {}, cutoff);
   const accounts = asArray(workbook && workbook.accounts).map((account) => ({
     accountId: asString(account && account.id),
     accountName: asString(account && account.name),
@@ -303,7 +312,7 @@ export function buildAccountBalanceSummary(workbook, options = {}) {
   const accountIds = new Set(accounts.map((account) => account.accountId));
   const missingAccountIds = Array.from(
     new Set(
-      asArray(workbook && workbook.transactions).flatMap((transaction) => {
+      getReportTransactions(workbook, { end: cutoff }).flatMap((transaction) => {
         return asArray(transaction && transaction.lines)
           .map((line) => asString(line && line.accountId))
           .filter((id) => id && !accountIds.has(id));

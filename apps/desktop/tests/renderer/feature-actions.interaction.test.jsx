@@ -228,6 +228,13 @@ describe('feature action callbacks', () => {
     });
     await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
 
+    await user.click(screen.getByRole('button', { name: 'Outflows' }));
+    expect(juneInflows.style.height).toBe('0%');
+    expect(screen.getByRole('button', { name: /June outflows/ }).style.height).toBe('100%');
+    expect(screen.queryByRole('img', { name: 'Net movement trend' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All flows' }));
+    expect(screen.getByRole('img', { name: 'Net movement trend' })).not.toBeNull();
+
     await user.click(screen.getByRole('button', { name: /Food/ }));
     expect(
       screen.getByRole('dialog', { name: 'Food spending transaction summary' })
@@ -322,7 +329,20 @@ describe('feature action callbacks', () => {
     unmount();
 
     const billsAction = vi.fn();
-    render(<BillsRoute onAction={billsAction} model={makeBillsModel()} />);
+    render(
+      <BillsRoute
+        onAction={billsAction}
+        model={makeBillsModel({
+          filterOpen: true,
+          filterOptions: {
+            statuses: [
+              { value: 'all', label: 'All statuses' },
+              { value: 'overdue', label: 'Overdue' }
+            ]
+          }
+        })}
+      />
+    );
     await chooseOption(user, screen.getByLabelText('Bills month'), 'July 2026');
     expect(billsAction).toHaveBeenLastCalledWith({
       type: 'set-bills-sheet',
@@ -333,10 +353,11 @@ describe('feature action callbacks', () => {
       type: 'set-bills-rows-per-page',
       payload: { value: 25 }
     });
-    await user.click(screen.getByRole('button', { name: /Overdue/ }));
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Status' }), 'Overdue');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(billsAction).toHaveBeenLastCalledWith({
-      type: 'set-bills-status',
-      payload: { billsStatus: 'overdue' }
+      type: 'apply-bills-filter',
+      payload: expect.objectContaining({ status: 'overdue' })
     });
   });
 
@@ -374,12 +395,13 @@ describe('feature action callbacks', () => {
       transactionId: 'transaction-chatgpt'
     };
 
+    await user.click(screen.getByRole('button', { name: 'Review match: ChatGPT Pro' }));
     await user.click(screen.getByRole('button', { name: 'Not this' }));
     expect(onAction).toHaveBeenLastCalledWith({
       type: 'reject-recurring-transaction-match',
       payload: matchPayload
     });
-    await user.click(screen.getByRole('button', { name: 'View' }));
+    await user.click(screen.getByRole('button', { name: 'View transaction' }));
     expect(onAction).toHaveBeenLastCalledWith({
       type: 'open-transaction-detail',
       payload: { transactionId: 'transaction-chatgpt' }
@@ -413,6 +435,7 @@ describe('feature action callbacks', () => {
     rendered.rerender(
       <BillsRoute onAction={onAction} model={makeBillsModel({ rows: [matched], rowCount: 1 })} />
     );
+    await user.click(screen.getByRole('button', { name: 'Close occurrence details' }));
     await user.click(rendered.container.querySelector('summary[aria-label="Bill actions"]'));
     await user.click(screen.getByRole('button', { name: 'Undo matched transaction' }));
     expect(onAction).toHaveBeenLastCalledWith({
@@ -591,6 +614,7 @@ describe('feature action callbacks', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Post linked transaction' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Partially paid: Rent' }));
     await user.click(screen.getByRole('button', { name: 'Confirm match' }));
     expect(onAction).toHaveBeenLastCalledWith({
       type: 'confirm-recurring-transaction-match',
@@ -733,4 +757,27 @@ describe('feature action callbacks', () => {
     expect(document.querySelector('[data-react-route="categories"]')).not.toBeNull();
     expect(onAction).not.toHaveBeenCalled();
   });
+});
+
+it('keeps chart summaries above the page and returns keyboard focus to the selected period', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <DashboardRoute
+      model={{
+        layout: [{ id: 'flows' }],
+        currency: 'PHP',
+        timeline: { rows: [{ id: 'june', monthLabel: 'June', totals: { income: 50, outflow: 0 } }] }
+      }}
+    />
+  );
+  const bar = screen.getByRole('button', { name: /June inflows/ });
+  bar.focus();
+  await user.keyboard('{Enter}');
+  const summary = screen.getByRole('dialog');
+  expect(container.contains(summary)).toBe(false);
+  expect(document.activeElement).toBe(summary);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(bar);
+  await user.click(screen.getByRole('button', { name: 'Outflows' }));
+  expect(screen.getByText('No outflows in this period.')).not.toBeNull();
 });

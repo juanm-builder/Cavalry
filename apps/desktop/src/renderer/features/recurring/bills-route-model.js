@@ -6,8 +6,10 @@ import {
   RECURRING_RECONCILIATION_DEFAULTS,
   reconcileRecurringOccurrences
 } from '@cavalry/finance-core';
+import { getRecurringItemForMonth } from '@cavalry/finance-core/application/recurring/recurring-schedule.js';
 
 import { formatCurrencyAmount } from '../../shared/currency-format.js';
+import { buildBillsOverview } from './bills-overview-model.js';
 
 const MONTH_NAMES = [
   'January',
@@ -269,7 +271,26 @@ function getSheetLabel(workbook, sheet, today = '') {
   return `${MONTH_NAMES[monthIndex]} ${monthKey.slice(0, 4)}`;
 }
 
-function getRecurringItemPresentation(workbook, item) {
+function recurringEditorValues(workbook, item) {
+  return {
+    recurringItemId: asString(item.id || item.recurringItemId),
+    scope: 'series',
+    kind: asString(item.kind) || 'bill',
+    name: asString(item.name),
+    categoryId: asString(item.categoryId),
+    accountId: asString(item.accountId),
+    amount: String(Number(item.amount) || 0),
+    currency: asString(item.currency || workbook.currency).toUpperCase(),
+    frequency: asString(item.frequency) || 'Monthly',
+    dueDate: asString(item.anchorDate || item.dueDate),
+    endDate: asString(item.endDate),
+    autoRenew: item.autoRenew === true,
+    isActive: item.isActive !== false,
+    note: asString(item.note)
+  };
+}
+
+function getRecurringItemPresentation(workbook, item, editorItem = item) {
   const category = asArray(workbook && workbook.categories).find(
     (candidate) => candidate && candidate.id === item.categoryId
   );
@@ -324,27 +345,26 @@ function getRecurringItemPresentation(workbook, item) {
     autoRenew: item.autoRenew === true,
     isActive: item.isActive !== false,
     icon: getBillIcon({ ...item, kind, categoryName }),
-    editorValues: {
-      recurringItemId: asString(item.id),
-      kind,
-      name: asString(item.name),
-      categoryId: asString(item.categoryId),
-      accountId: asString(item.accountId),
-      amount: String(Number(item.amount) || 0),
-      currency,
-      frequency: asString(item.frequency) || 'Monthly',
-      dueDate: asString(item.anchorDate || item.dueDate),
-      autoRenew: item.autoRenew === true,
-      isActive: item.isActive !== false,
-      note: asString(item.note)
-    }
+    editorValues: recurringEditorValues(workbook, editorItem)
   };
 }
 
-function buildRecurringTemplateRows(workbook, { active } = {}) {
+function buildRecurringTemplateRows(workbook, { active, monthKey = '' } = {}) {
   return asArray(workbook && workbook.recurringItems)
     .filter((item) => item && (active === undefined || (item.isActive !== false) === active))
-    .map((item) => getRecurringItemPresentation(workbook, item))
+    .flatMap((sourceItem) => {
+      const item = monthKey ? getRecurringItemForMonth(sourceItem, monthKey) : sourceItem;
+      if (
+        active &&
+        monthKey &&
+        (item.isActive === false ||
+          asString(item.anchorDate).slice(0, 7) > monthKey ||
+          (item.endDate && asString(item.endDate).slice(0, 7) < monthKey) ||
+          (item.frequency === 'One-time' && asString(item.anchorDate).slice(0, 7) !== monthKey))
+      )
+        return [];
+      return [getRecurringItemPresentation(workbook, item, sourceItem)];
+    })
     .sort(
       (left, right) =>
         asString(left.name).localeCompare(asString(right.name)) ||
@@ -526,8 +546,11 @@ function buildReconciliationModel(workbook, occurrence, result) {
 function buildOccurrenceRows(workbook, sheet, today) {
   if (!sheet) return [];
   const occurrences = getRecurringOccurrencesForSheet(workbook, sheet);
+  if (!occurrences.length) return [];
   const allOccurrences = asArray(workbook && workbook.sheets).flatMap((candidateSheet) =>
-    getRecurringOccurrencesForSheet(workbook, candidateSheet)
+    candidateSheet === sheet
+      ? occurrences
+      : getRecurringOccurrencesForSheet(workbook, candidateSheet)
   );
   const transactions = asArray(workbook.transactions);
   const transactionCandidatesForOccurrence = createTransactionCandidateSelector(transactions);
@@ -569,10 +592,11 @@ function buildOccurrenceRows(workbook, sheet, today) {
       asArray(workbook.recurringItems).find(
         (item) => item && item.id === occurrence.recurringItemId
       ) || null;
+    const autoRenew = occurrence.recurringItem?.autoRenew === true;
     const isExpectedAutomaticCharge =
       occurrence.kind === 'subscription' ||
       occurrence.expectedTransactionKind === 'card_charge' ||
-      (recurringItem && recurringItem.autoRenew === true);
+      autoRenew;
     const status =
       reconciliationModel.state === 'matched'
         ? 'Paid'
@@ -609,8 +633,8 @@ function buildOccurrenceRows(workbook, sheet, today) {
       possibleMatchLabel: possibleTransaction
         ? 'Likely transaction found — confirm or reject this match'
         : '',
-      note: asString(occurrence.note || (recurringItem && recurringItem.note)),
-      autoRenew: recurringItem && recurringItem.autoRenew === true,
+      note: asString(occurrence.note),
+      autoRenew,
       paymentTemplate:
         occurrence.expectedTransactionKind === 'liability_payment'
           ? 'transfer'
@@ -656,22 +680,10 @@ function buildOccurrenceRows(workbook, sheet, today) {
         (reconciliationModel.state === 'partial' && !!reconciliationModel.transaction),
       canReviewPossibleTransaction: !!possibleTransaction
     };
-    row.editorValues = {
-      recurringItemId: asString(row.recurringItemId),
-      kind: asString(row.kind) || 'bill',
-      name: asString(row.name),
-      categoryId: asString(row.categoryId),
-      accountId: asString(row.accountId),
-      amount: String(Number(recurringItem && recurringItem.amount) || Number(row.amount) || 0),
-      currency: asString(
-        (recurringItem && recurringItem.currency) || workbook.currency
-      ).toUpperCase(),
-      frequency: asString(row.frequency) || 'Monthly',
-      dueDate: asString((recurringItem && recurringItem.anchorDate) || row.dueDate),
-      autoRenew: recurringItem && recurringItem.autoRenew === true,
-      isActive: recurringItem ? recurringItem.isActive !== false : true,
-      note: asString(recurringItem && recurringItem.note)
-    };
+    row.editorValues = recurringEditorValues(
+      workbook,
+      recurringItem || { ...row, amount: row.nativeAmount ?? row.originalAmount ?? row.amount }
+    );
     return row;
   });
 }
@@ -751,21 +763,16 @@ function selectCompetingOccurrences(allOccurrences, selectedOccurrences, candida
   });
 
   const includedOccurrenceIndexes = new Set();
-  const queuedOccurrenceIndexes = [];
   occurrences.forEach((occurrence, occurrenceIndex) => {
-    if (selectedIds.has(asString(occurrence && occurrence.id))) {
-      includedOccurrenceIndexes.add(occurrenceIndex);
-      queuedOccurrenceIndexes.push(occurrenceIndex);
-    }
+    if (selectedIds.has(asString(occurrence?.id))) includedOccurrenceIndexes.add(occurrenceIndex);
   });
-  while (queuedOccurrenceIndexes.length) {
-    const occurrenceIndex = queuedOccurrenceIndexes.shift();
+  // Set iteration also visits newly added competitors, once each.
+  for (const occurrenceIndex of includedOccurrenceIndexes) {
     candidateIndexes[occurrenceIndex].forEach((transactionIndex) => {
-      asArray(occurrenceIndexesByTransaction.get(transactionIndex)).forEach((competitorIndex) => {
-        if (includedOccurrenceIndexes.has(competitorIndex)) return;
-        includedOccurrenceIndexes.add(competitorIndex);
-        queuedOccurrenceIndexes.push(competitorIndex);
-      });
+      const competitors = occurrenceIndexesByTransaction.get(transactionIndex);
+      if (!competitors) return;
+      occurrenceIndexesByTransaction.delete(transactionIndex);
+      competitors.forEach((competitorIndex) => includedOccurrenceIndexes.add(competitorIndex));
     });
   }
 
@@ -872,7 +879,10 @@ export function buildBillsRouteBaseModel(workbook, viewState = {}, dependencies 
   const today = readToday(dependencies);
   const sheet = selectSheet(workbook, state, today);
   const rows = buildOccurrenceRows(workbook, sheet, today);
-  const recurringRows = buildRecurringTemplateRows(workbook, { active: true });
+  const recurringRows = buildRecurringTemplateRows(workbook, {
+    active: true,
+    monthKey: getSheetMonthKey(workbook, sheet, today)
+  });
   const filterOptions = getFilterOptions(workbook);
   const currency = asString(workbook.currency).toUpperCase() || 'PHP';
   return {
@@ -972,6 +982,9 @@ export function buildBillsRouteModelFromBase(workbook, baseModel, viewState = {}
     rows: coreModel.pageRows,
     hasRows: coreModel.pageRows.length > 0,
     rowCount: coreModel.rowCount,
+    overview: buildBillsOverview(rows, coreModel.filters.filterKind, (amount) =>
+      formatMoney(amount, currency)
+    ),
     summaryPills: [
       {
         tone: attentionTotal > 0 ? 'warn' : 'neutral',

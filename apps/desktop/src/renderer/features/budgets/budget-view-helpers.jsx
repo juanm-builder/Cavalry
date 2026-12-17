@@ -3,6 +3,52 @@ import React from 'react';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { formatCurrencyAmount } from '../../shared/currency-format.js';
 
+export function BudgetTabs({ active, className, label, onChange, panelId, tabs }) {
+  return (
+    <div aria-label={label} className={className} role="tablist">
+      {tabs.map(({ key, label, count }, index) => (
+        <button
+          aria-controls={panelId}
+          aria-selected={active === key}
+          className={active === key ? 'active' : ''}
+          id={`${panelId}-${key}-tab`}
+          key={key}
+          onClick={() => onChange(key)}
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            let next;
+            switch (event.key) {
+              case 'ArrowLeft':
+                next = (index + tabs.length - 1) % tabs.length;
+                break;
+              case 'ArrowRight':
+                next = (index + 1) % tabs.length;
+                break;
+              case 'Home':
+                next = 0;
+                break;
+              case 'End':
+                next = tabs.length - 1;
+                break;
+              default:
+                return;
+            }
+            event.preventDefault();
+            event.currentTarget.parentElement.children[next].focus();
+            onChange(tabs[next].key);
+          }}
+          role="tab"
+          tabIndex={active === key ? 0 : -1}
+          type="button"
+        >
+          <span>{label}</span>
+          {count !== undefined ? <small>{count}</small> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function formatMoney(value, currency = 'PHP') {
   try {
     return formatCurrencyAmount(Number(value) || 0, currency || 'PHP');
@@ -124,7 +170,7 @@ export function getCategoryColor(category, index = 0) {
 }
 
 export function BudgetCategoryAvatar({ category }) {
-  const color = String(category && category.color ? category.color : '#ef7f7f');
+  const color = getCategoryColor(category);
   return (
     <span className="budget-category-avatar" style={{ '--category-color': color }}>
       <CavalryIcon name={getBudgetCategoryIcon(category)} />

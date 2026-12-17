@@ -17,7 +17,17 @@ export const COMPANION_IMAGE_ATTACHMENT_ACCEPT = COMPANION_IMAGE_ATTACHMENT_EXTE
 export const COMPANION_IMAGE_ATTACHMENT_SUPPORTED_TYPES = 'PNG, JPEG, WebP, or a non-animated GIF';
 export const COMPANION_IMAGE_ATTACHMENT_MAX_COUNT = 50;
 export const COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_BYTES = 20 * 1024 * 1024;
-export const COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES = 48 * 1024 * 1024;
+// The desktop host accepts 32 MiB of JSON, including base64 expansion and context.
+export const COMPANION_IMAGE_ATTACHMENT_MAX_PROCESSED_BYTES = 16 * 1024 * 1024;
+// A 48 MP phone photo fits. Reject larger rasters before asking WebKit to decode them.
+export const COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_PIXELS = 50_000_000;
+const MAX_SOURCE_EDGE = 16_384;
+const MAX_HEADER_BYTES = 1024 * 1024;
+const MAX_FALLBACK_PIXELS = 16_000_000;
+const MAX_FALLBACK_BYTES = 8 * 1024 * 1024;
+const MAX_PREVIEW_PIXELS = 32 * 1024 * 1024;
+const MAX_SINGLE_OUTPUT_BYTES = 5 * 1024 * 1024;
+const IMAGE_STEP_TIMEOUT_MS = 15_000;
 export const COMPANION_IMAGE_ATTACHMENT_MAX_EDGE = 1536;
 export const COMPANION_IMAGE_ATTACHMENT_OUTPUT_MIME_TYPE = 'image/jpeg';
 export const COMPANION_IMAGE_ATTACHMENT_OUTPUT_QUALITY = 0.86;
@@ -40,7 +50,7 @@ function asText(value) {
 
 function positiveInteger(value, fallback) {
   const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : fallback;
+  return Number.isFinite(numeric) && numeric >= 1 ? Math.floor(numeric) : fallback;
 }
 
 function boundedPositiveInteger(value, maximum) {
@@ -71,21 +81,32 @@ function filenameForMimeType(mimeType, index) {
 
 export function cleanCompanionImageFilename(value, index = 0, mimeType = '') {
   const filename = asText(value)
+    .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, '')
     .replace(/[\\/:*?"<>|]+/g, '-')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .slice(-220);
   return filename || filenameForMimeType(mimeType, index);
 }
 
 function dataUrlMimeType(value) {
-  const match = /^data:([^;,\s]+)(?:;[^,]*)?,/i.exec(asText(value));
+  const match = /^data:([^;,\s]+)(?:;[^,]*)?,/i.exec(asText(value).slice(0, 128));
   return match ? match[1].toLowerCase() : '';
+}
+
+function declaredMimeType(input) {
+  const type = asText(input.mimeType || input.type)
+    .toLowerCase()
+    .split(';')[0]
+    .trim();
+  if (type === 'image/jpg' || type === 'image/pjpeg') return 'image/jpeg';
+  return type === 'application/octet-stream' || type === 'image' ? '' : type;
 }
 
 export function inferCompanionImageMimeType(input) {
   const source = asObject(input);
-  const explicitType = asText(source.mimeType || source.type).toLowerCase();
-  if (COMPANION_IMAGE_ATTACHMENT_MIME_TYPES.includes(explicitType)) return explicitType;
+  const explicitType = declaredMimeType(source);
+  if (explicitType) return explicitType;
   const fromDataUrl = dataUrlMimeType(
     typeof input === 'string' ? input : source.dataUrl || source.data_url
   );
@@ -145,19 +166,13 @@ export function validateCompanionImageAttachmentMeta(input, options = {}) {
   const index = Math.max(0, Number(options.index) || 0);
   const mimeType = inferCompanionImageMimeType(input);
   const filename = cleanCompanionImageFilename(source.filename || source.name, index, mimeType);
-  const extension = getExtension(filename);
   const dataUrl = inputDataUrl(input);
-  const size =
-    Math.max(0, Number(source.size || source.byteSize || source.originalSize) || 0) ||
-    estimateCompanionImageDataUrlBytes(dataUrl);
   const maxSourceBytes = boundedPositiveInteger(
     options.maxSourceBytes,
     COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_BYTES
   );
-  if (
-    !COMPANION_IMAGE_ATTACHMENT_MIME_TYPES.includes(mimeType) ||
-    (!COMPANION_IMAGE_ATTACHMENT_EXTENSIONS.includes(extension) && !dataUrl)
-  ) {
+  // Clipboard files can be named "image" or "blob" with no extension.
+  if (!COMPANION_IMAGE_ATTACHMENT_MIME_TYPES.includes(mimeType)) {
     return {
       ok: false,
       error: issue(
@@ -168,7 +183,24 @@ export function validateCompanionImageAttachmentMeta(input, options = {}) {
       )
     };
   }
-  if (!(size > 0) && !dataUrl) {
+  if (dataUrl && dataUrlMimeType(dataUrl) !== mimeType) {
+    return {
+      ok: false,
+      error: issue(
+        'unsupported_image_data',
+        `${filename} has an invalid image data URL. Export it as PNG or JPEG and try again.`,
+        { filename },
+        index
+      )
+    };
+  }
+  const declaredBytes = Number(source.size || source.byteSize || source.originalSize) || 0;
+  // Bound the string before doing any whitespace removal or base64 decoding.
+  const size =
+    dataUrl && dataUrl.length > 128 + 4 * Math.ceil(maxSourceBytes / 3)
+      ? Math.max(declaredBytes, Math.floor((dataUrl.length * 3) / 4))
+      : Math.max(declaredBytes, estimateCompanionImageDataUrlBytes(dataUrl));
+  if (!(size > 0)) {
     return {
       ok: false,
       error: issue(
@@ -243,6 +275,26 @@ function bytesToDataUrl(bytes, mimeType, dependencies = {}) {
   return `data:${mimeType};base64,${bytesToBase64(bytes, dependencies)}`;
 }
 
+async function withImageTimeout(operation, cancel) {
+  let timer;
+  const timeout = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new AttachmentError(
+          'image_processing_timeout',
+          'took too long to open. Try a smaller image.'
+        )
+      );
+      cancel?.();
+    }, IMAGE_STEP_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([operation, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function readCompanionImageAsDataUrl(input, options = {}) {
   const existing = inputDataUrl(input);
   if (existing) {
@@ -254,8 +306,8 @@ export async function readCompanionImageAsDataUrl(input, options = {}) {
   const source = asObject(input);
   const Reader = options.FileReader || globalThis.FileReader;
   if (typeof Reader === 'function') {
-    return new Promise((resolve, reject) => {
-      const reader = new Reader();
+    const reader = new Reader();
+    const read = new Promise((resolve, reject) => {
       reader.onload = () => {
         const result = asText(reader.result);
         if (result.startsWith('data:image/')) resolve(result);
@@ -265,6 +317,7 @@ export async function readCompanionImageAsDataUrl(input, options = {}) {
       reader.onabort = () => reject(new Error('Reading the selected image was cancelled.'));
       reader.readAsDataURL(input);
     });
+    return withImageTimeout(read, () => reader.abort?.());
   }
   if (typeof source.arrayBuffer === 'function') {
     const mimeType = inferCompanionImageMimeType(input);
@@ -298,6 +351,7 @@ export function getCompanionGifFrameCount(value, dependencies = {}) {
   let index = 13;
   const globalColorTableFlag = (bytes[10] & 0x80) !== 0;
   if (globalColorTableFlag) index += 3 * 2 ** ((bytes[10] & 0x07) + 1);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let frames = 0;
   while (index < bytes.length) {
     const marker = bytes[index];
@@ -311,6 +365,16 @@ export function getCompanionGifFrameCount(value, dependencies = {}) {
       continue;
     }
     if (marker !== 0x2c || index + 9 > bytes.length) return 0;
+    // A GIF can advertise a tiny logical screen and a much larger frame.
+    const width = view.getUint16(index + 4, true);
+    const height = view.getUint16(index + 6, true);
+    if (
+      !width ||
+      !height ||
+      view.getUint16(index, true) + width > view.getUint16(6, true) ||
+      view.getUint16(index + 2, true) + height > view.getUint16(8, true)
+    )
+      return 0;
     frames += 1;
     const localColorTableFlag = (bytes[index + 8] & 0x80) !== 0;
     const localColorTableSize = 3 * 2 ** ((bytes[index + 8] & 0x07) + 1);
@@ -328,83 +392,342 @@ export function isCompanionAnimatedGif(value, dependencies = {}) {
   return getCompanionGifFrameCount(value, dependencies) > 1;
 }
 
-function sourceForImageBitmap(input, dataUrl, mimeType, dependencies = {}) {
-  const BlobConstructor = dependencies.Blob || globalThis.Blob;
-  if (BlobConstructor && input instanceof BlobConstructor) return input;
-  if (!BlobConstructor) return input;
-  return new BlobConstructor([dataUrlToBytes(dataUrl, dependencies)], { type: mimeType });
+class AttachmentError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function invalidImage() {
+  return new AttachmentError(
+    'invalid_image_data',
+    'is damaged or does not match its file type. Export it as PNG or JPEG and try again.'
+  );
+}
+
+function checkDimensions(width, height) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0)
+    throw invalidImage();
+  if (
+    width > MAX_SOURCE_EDGE ||
+    height > MAX_SOURCE_EDGE ||
+    width * height > COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_PIXELS
+  ) {
+    throw new AttachmentError(
+      'image_dimensions_too_large',
+      'is too large to open safely. Resize it to 50 megapixels or less, with neither side longer than 16,384 pixels.'
+    );
+  }
+  return { width, height };
+}
+
+function jpegDimensions(bytes, view) {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw invalidImage();
+  // Walk length-prefixed segments, including EXIF/ICC data, up to the first frame.
+  let offset = 2;
+  while (offset + 4 < bytes.length && bytes[offset] === 0xff) {
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) break;
+    const length = view.getUint16(offset);
+    if (length < 2 || offset + length > bytes.length) break;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (length < 8) break;
+      return checkDimensions(view.getUint16(offset + 5), view.getUint16(offset + 3));
+    }
+    offset += length;
+  }
+  throw invalidImage();
+}
+
+function webpDimensions(bytes, view) {
+  const tag = (offset) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WEBP') throw invalidImage();
+  if (
+    tag(12) === 'VP8 ' &&
+    bytes.length >= 30 &&
+    bytes[23] === 0x9d &&
+    bytes[24] === 0x01 &&
+    bytes[25] === 0x2a
+  ) {
+    return checkDimensions(view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
+  }
+  if (tag(12) === 'VP8L' && bytes.length >= 25 && bytes[20] === 0x2f) {
+    const packed = view.getUint32(21, true);
+    return checkDimensions(1 + (packed & 0x3fff), 1 + ((packed >>> 14) & 0x3fff));
+  }
+  if (tag(12) === 'VP8X' && bytes.length >= 30) {
+    const size = (i) => 1 + bytes[i] + (bytes[i + 1] << 8) + (bytes[i + 2] << 16);
+    return checkDimensions(size(24), size(27));
+  }
+  throw invalidImage();
+}
+
+function inspectImage(bytes, mimeType) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (mimeType === 'image/jpeg') return jpegDimensions(bytes, view);
+  if (mimeType === 'image/webp') return webpDimensions(bytes, view);
+  if (
+    mimeType === 'image/png' &&
+    bytes.length >= 33 &&
+    view.getUint32(0) === 0x89504e47 &&
+    view.getUint32(4) === 0x0d0a1a0a &&
+    view.getUint32(8) === 13 &&
+    view.getUint32(12) === 0x49484452
+  ) {
+    return checkDimensions(view.getUint32(16), view.getUint32(20));
+  }
+  if (mimeType === 'image/gif') {
+    const frames = getCompanionGifFrameCount(bytes);
+    if (!frames)
+      throw new AttachmentError(
+        'invalid_gif',
+        'is not a valid GIF. Export it as PNG, JPEG, or WebP and try again.'
+      );
+    if (frames > 1)
+      throw new AttachmentError(
+        'animated_gif_not_supported',
+        'is animated. Export one frame as PNG, JPEG, or WebP and attach it again.'
+      );
+    return checkDimensions(view.getUint16(6, true), view.getUint16(8, true));
+  }
+  throw invalidImage();
+}
+
+async function readImageSource(input, metadata, options) {
+  const { mimeType, size } = metadata;
+  const BlobConstructor = options.Blob || globalThis.Blob;
+  let dataUrl = inputDataUrl(input);
+  let blob;
+  let bytes;
+  // Real Files take the binary path. Read only the header, except when we must
+  // count GIF frames. Never build a full-size data URL just to create a bitmap.
+  if (
+    !dataUrl &&
+    BlobConstructor &&
+    input instanceof BlobConstructor &&
+    typeof input.arrayBuffer === 'function'
+  ) {
+    blob = input.type === mimeType ? input : input.slice(0, size, mimeType);
+    const limit =
+      mimeType === 'image/gif' ? size : mimeType === 'image/jpeg' ? MAX_HEADER_BYTES : 64;
+    bytes = new Uint8Array(await withImageTimeout(blob.slice(0, limit).arrayBuffer()));
+  } else {
+    if (!dataUrl && typeof input?.arrayBuffer === 'function') {
+      bytes = new Uint8Array(await withImageTimeout(input.arrayBuffer()));
+    } else {
+      if (!dataUrl) {
+        const file =
+          input.type !== mimeType && typeof input.slice === 'function'
+            ? input.slice(0, size, mimeType)
+            : input;
+        dataUrl = await readCompanionImageAsDataUrl(file, options);
+      }
+      if (dataUrlMimeType(dataUrl) !== mimeType || !/^data:image\/[^,;]+;base64,/i.test(dataUrl))
+        throw invalidImage();
+      const checked = validateCompanionImageAttachmentMeta(dataUrl, options);
+      if (!checked.ok)
+        throw new AttachmentError(
+          checked.error.code,
+          'is empty or exceeds the image size limit. Choose a smaller image.'
+        );
+      try {
+        bytes = dataUrlToBytes(dataUrl, options);
+      } catch {
+        throw invalidImage();
+      }
+    }
+    if (
+      bytes.length >
+      boundedPositiveInteger(options.maxSourceBytes, COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_BYTES)
+    ) {
+      throw new AttachmentError(
+        'source_image_too_large',
+        'exceeds the image size limit. Choose a smaller image.'
+      );
+    }
+    if (BlobConstructor) blob = new BlobConstructor([bytes], { type: mimeType });
+    else if (!dataUrl) dataUrl = bytesToDataUrl(bytes, mimeType, options);
+  }
+  return { ...inspectImage(bytes, mimeType), blob, dataUrl, size: blob?.size || bytes.length };
 }
 
 function defaultCreateCanvas() {
-  if (!(globalThis.document && typeof globalThis.document.createElement === 'function'))
-    return null;
-  return globalThis.document.createElement('canvas');
+  return globalThis.document?.createElement('canvas');
 }
 
-async function canvasToDataUrl(canvas, mimeType, quality, dependencies = {}) {
-  if (canvas && typeof canvas.toBlob === 'function') {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
-    if (blob) return readCompanionImageAsDataUrl(blob, dependencies);
-  }
-  if (canvas && typeof canvas.toDataURL === 'function') {
-    const dataUrl = asText(canvas.toDataURL(mimeType, quality));
-    if (dataUrl.startsWith('data:image/')) return dataUrl;
-  }
-  throw new Error('Canvas image export is unavailable.');
+function decodeError() {
+  return new AttachmentError(
+    'image_decode_failed',
+    'could not be opened. Export a smaller PNG or JPEG and try again.'
+  );
 }
 
-async function optimizeCompanionImage(input, dataUrl, mimeType, options = {}) {
+async function decodeWithImage(source, ImageConstructor, options) {
+  // The renderer HTML policy permits data: but not blob:. Only use the
+  // data-URL fallback for smaller files, never to retry a giant bitmap.
+  if (source.size > MAX_FALLBACK_BYTES || source.width * source.height > MAX_FALLBACK_PIXELS) {
+    throw decodeError();
+  }
+  const url = source.dataUrl || (await readCompanionImageAsDataUrl(source.blob, options));
+  return new Promise((resolve, reject) => {
+    const image = new ImageConstructor();
+    const release = () => image.removeAttribute?.('src');
+    const finish = (success) => {
+      clearTimeout(timer);
+      image.onload = image.onerror = null;
+      if (success)
+        resolve({ image, width: image.naturalWidth, height: image.naturalHeight, release });
+      else {
+        release();
+        reject(decodeError());
+      }
+    };
+    const timer = setTimeout(() => finish(false), IMAGE_STEP_TIMEOUT_MS);
+    image.onload = () => finish(true);
+    image.onerror = () => finish(false);
+    try {
+      image.src = url;
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+// A timed-out native bitmap decode cannot be cancelled. Do not start another
+// bitmap until it settles, and close its abandoned result if it arrives late.
+let bitmapPending = false;
+
+async function decodeImage(source, maxEdge, options) {
   const createBitmap = options.createImageBitmap || globalThis.createImageBitmap;
-  const createCanvas = options.createCanvas || defaultCreateCanvas;
-  if (typeof createBitmap !== 'function' || typeof createCanvas !== 'function') {
-    return { dataUrl, width: 0, height: 0, modelWidth: 0, modelHeight: 0, resized: false };
+  const ImageConstructor = options.Image || globalThis.Image;
+  if (bitmapPending)
+    throw new AttachmentError(
+      'image_decoder_busy',
+      'could not be opened while a previous image was still decoding. Try again shortly.'
+    );
+  if (typeof createBitmap === 'function' && source.blob) {
+    let expired = false;
+    try {
+      // One edge preserves aspect ratio. Avoid upscaling the shorter axis of
+      // a panorama if the decoder applies an EXIF quarter-turn before resizing.
+      const longest = Math.max(source.width, source.height);
+      const shortest = Math.min(source.width, source.height);
+      const useHint = longest > maxEdge && longest * maxEdge <= MAX_SOURCE_EDGE * shortest;
+      const resize =
+        source.width >= source.height ? { resizeWidth: maxEdge } : { resizeHeight: maxEdge };
+      bitmapPending = true;
+      const operation = Promise.resolve()
+        .then(() =>
+          useHint
+            ? createBitmap(source.blob, { ...resize, resizeQuality: 'high' })
+            : createBitmap(source.blob)
+        )
+        .then((bitmap) => {
+          if (expired) bitmap?.close?.();
+          return bitmap;
+        })
+        .finally(() => {
+          bitmapPending = false;
+        });
+      const image = await withImageTimeout(operation, () => {
+        expired = true;
+      });
+      return { image, width: image.width, height: image.height, release: () => image.close?.() };
+    } catch (error) {
+      if (expired) throw error;
+      if (!ImageConstructor) throw decodeError();
+    }
   }
-  let bitmap;
+  if (ImageConstructor) return decodeWithImage(source, ImageConstructor, options);
+  return null;
+}
+
+async function canvasToDataUrl(canvas, options) {
+  const mimeType = COMPANION_IMAGE_ATTACHMENT_OUTPUT_MIME_TYPE;
+  const quality = boundedQuality(options.quality);
+  if (typeof canvas.toBlob === 'function') {
+    const output = await withImageTimeout(
+      new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality))
+    );
+    if (!output?.size || output.size > MAX_SINGLE_OUTPUT_BYTES) {
+      throw new AttachmentError(
+        'image_processing_failed',
+        'could not be exported. Try a smaller PNG or JPEG.'
+      );
+    }
+    return readCompanionImageAsDataUrl(output, options);
+  }
+  return canvas.toDataURL(mimeType, quality);
+}
+
+async function optimizeCompanionImage(source, options) {
+  const maxEdge = boundedPositiveInteger(options.maxEdge, COMPANION_IMAGE_ATTACHMENT_MAX_EDGE);
+  let decoded = await decodeImage(source, maxEdge, options);
+  // Non-browser consumers may only have a binary reader. Permit a checked,
+  // already-small image there. A failed browser decode never takes this path.
+  if (!decoded) {
+    if (Math.max(source.width, source.height) > maxEdge || source.size > MAX_SINGLE_OUTPUT_BYTES)
+      throw decodeError();
+    const dataUrl = source.dataUrl || (await readCompanionImageAsDataUrl(source.blob, options));
+    return { dataUrl, width: source.width, height: source.height, reencoded: false };
+  }
+  let canvas;
   try {
-    bitmap = await createBitmap(sourceForImageBitmap(input, dataUrl, mimeType, options));
-    const width = positiveInteger(bitmap && bitmap.width, 0);
-    const height = positiveInteger(bitmap && bitmap.height, 0);
-    if (!(width && height)) throw new Error('The decoded image did not include dimensions.');
-    const maxEdge = boundedPositiveInteger(options.maxEdge, COMPANION_IMAGE_ATTACHMENT_MAX_EDGE);
+    const { width, height } = checkDimensions(decoded.width, decoded.height);
+    const rotated =
+      (width > height && source.width < source.height) ||
+      (width < height && source.width > source.height);
     const scale = Math.min(1, maxEdge / Math.max(width, height));
     const modelWidth = Math.max(1, Math.round(width * scale));
     const modelHeight = Math.max(1, Math.round(height * scale));
-    const canvas = createCanvas(modelWidth, modelHeight);
-    if (!canvas) throw new Error('Canvas image processing is unavailable.');
+    canvas = (options.createCanvas || defaultCreateCanvas)(modelWidth, modelHeight);
     canvas.width = modelWidth;
     canvas.height = modelHeight;
-    const context = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-    if (!context || typeof context.drawImage !== 'function') {
-      throw new Error('Canvas image processing is unavailable.');
-    }
+    const context = canvas.getContext('2d');
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, 0, 0, modelWidth, modelHeight);
-    const optimizedDataUrl = await canvasToDataUrl(
-      canvas,
-      COMPANION_IMAGE_ATTACHMENT_OUTPUT_MIME_TYPE,
-      boundedQuality(options.quality),
-      options
-    );
+    context.fillStyle = '#fff';
+    context.fillRect?.(0, 0, modelWidth, modelHeight);
+    context.drawImage(decoded.image, 0, 0, modelWidth, modelHeight);
+    decoded.release();
+    decoded = null;
+    const dataUrl = await canvasToDataUrl(canvas, options);
+    const size = estimateCompanionImageDataUrlBytes(dataUrl);
+    if (
+      !COMPANION_IMAGE_ATTACHMENT_MIME_TYPES.includes(dataUrlMimeType(dataUrl)) ||
+      !size ||
+      size > MAX_SINGLE_OUTPUT_BYTES
+    )
+      throw decodeError();
+    const originalWidth = rotated ? source.height : source.width;
+    const originalHeight = rotated ? source.width : source.height;
     return {
-      dataUrl: optimizedDataUrl,
-      width,
-      height,
+      dataUrl,
+      width: originalWidth,
+      height: originalHeight,
       modelWidth,
       modelHeight,
-      resized: modelWidth !== width || modelHeight !== height
+      resized: modelWidth !== originalWidth || modelHeight !== originalHeight,
+      reencoded: true
     };
   } finally {
-    if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+    decoded?.release();
+    // Explicitly release WebKit's canvas backing store between files.
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 }
 
-function processedAttachment(input, metadata, optimized, dataUrl, index, options = {}) {
+function processedAttachment(input, metadata, optimized, index, options = {}) {
   const source = asObject(input);
-  const processedDataUrl = optimized.dataUrl || dataUrl;
+  const processedDataUrl = optimized.dataUrl;
   const processedMimeType = dataUrlMimeType(processedDataUrl) || metadata.mimeType;
-  const originalSize = metadata.size || estimateCompanionImageDataUrlBytes(dataUrl);
-  const processedSize = estimateCompanionImageDataUrlBytes(processedDataUrl) || originalSize;
+  const originalSize = metadata.size;
+  const processedSize = estimateCompanionImageDataUrlBytes(processedDataUrl);
   const sourceWidth = positiveInteger(source.width, 0);
   const sourceHeight = positiveInteger(source.height, 0);
   const width = optimized.width || sourceWidth;
@@ -434,145 +757,97 @@ function processedAttachment(input, metadata, optimized, dataUrl, index, options
     modelHeight,
     modelMaxEdge: boundedPositiveInteger(options.maxEdge, COMPANION_IMAGE_ATTACHMENT_MAX_EDGE),
     resized: optimized.resized === true,
-    reencoded: processedDataUrl !== dataUrl,
+    reencoded: optimized.reencoded === true,
     dataUrl: processedDataUrl
   };
 }
 
-export async function prepareCompanionImageAttachment(input, index = 0, options = {}) {
-  const validation = validateCompanionImageAttachmentMeta(input, { ...options, index });
-  if (!validation.ok) return { ok: false, attachment: null, warnings: [], error: validation.error };
-  let dataUrl;
+async function prepareImage(input, index, options) {
+  const metadata = validateCompanionImageAttachmentMeta(input, { ...options, index });
+  if (!metadata.ok) return { ok: false, attachment: null, warnings: [], error: metadata.error };
+  let source;
   try {
-    dataUrl = await readCompanionImageAsDataUrl(input, options);
-  } catch (error) {
-    return {
-      ok: false,
-      attachment: null,
-      warnings: [],
-      error: issue(
-        'image_read_failed',
-        `${validation.filename} could not be read. ${asText(error && error.message) || 'Choose a different image.'}`,
-        { filename: validation.filename },
-        index
-      )
-    };
-  }
-  const decodedMimeType = dataUrlMimeType(dataUrl);
-  if (!COMPANION_IMAGE_ATTACHMENT_MIME_TYPES.includes(decodedMimeType)) {
-    return {
-      ok: false,
-      attachment: null,
-      warnings: [],
-      error: issue(
-        'unsupported_image_data',
-        `${validation.filename} did not decode as ${COMPANION_IMAGE_ATTACHMENT_SUPPORTED_TYPES}.`,
-        { filename: validation.filename },
-        index
-      )
-    };
-  }
-  const originalSize = estimateCompanionImageDataUrlBytes(dataUrl);
-  const maxSourceBytes = boundedPositiveInteger(
-    options.maxSourceBytes,
-    COMPANION_IMAGE_ATTACHMENT_MAX_SOURCE_BYTES
-  );
-  if (originalSize > maxSourceBytes) {
-    return {
-      ok: false,
-      attachment: null,
-      warnings: [],
-      error: issue(
-        'source_image_too_large',
-        `${validation.filename} is ${formatCompanionImageBytes(originalSize)}. Each image must be ${formatCompanionImageBytes(maxSourceBytes)} or smaller.`,
-        { filename: validation.filename },
-        index
-      )
-    };
-  }
-  if (decodedMimeType === 'image/gif') {
-    const frameCount = getCompanionGifFrameCount(dataUrl, options);
-    if (frameCount > 1) {
-      return {
-        ok: false,
-        attachment: null,
-        warnings: [],
-        error: issue(
-          'animated_gif_not_supported',
-          `${validation.filename} is animated. Export one frame as PNG, JPEG, or WebP and attach it again.`,
-          { filename: validation.filename },
-          index
-        )
-      };
-    }
-    if (!frameCount) {
-      return {
-        ok: false,
-        attachment: null,
-        warnings: [],
-        error: issue(
-          'invalid_gif',
-          `${validation.filename} is not a valid GIF. Export it as PNG, JPEG, or WebP and try again.`,
-          { filename: validation.filename },
-          index
-        )
-      };
-    }
-  }
-  let optimized;
-  const warnings = [];
-  try {
-    optimized = await optimizeCompanionImage(input, dataUrl, decodedMimeType, options);
-  } catch (_error) {
-    optimized = { dataUrl, width: 0, height: 0, modelWidth: 0, modelHeight: 0, resized: false };
-    warnings.push(
-      issue(
-        'image_optimization_skipped',
-        `${validation.filename} could not be resized in this browser, so Cavalry kept the original image.`,
-        { filename: validation.filename },
-        index
-      )
-    );
-  }
-  return {
-    ok: true,
-    attachment: processedAttachment(
+    source = await readImageSource(input, metadata, options);
+    const optimized = await optimizeCompanionImage(source, options);
+    const attachment = processedAttachment(
       input,
-      { ...validation, mimeType: decodedMimeType, size: originalSize || validation.size },
+      { ...metadata, size: source.size },
       optimized,
-      dataUrl,
       index,
       options
-    ),
-    warnings,
-    error: null
-  };
+    );
+    return { ok: true, attachment, warnings: [], error: null };
+  } catch (error) {
+    const problem =
+      error instanceof AttachmentError
+        ? error
+        : source
+          ? new AttachmentError(
+              'image_processing_failed',
+              'could not be resized. Try a smaller PNG or JPEG.'
+            )
+          : new AttachmentError(
+              'image_read_failed',
+              'could not be read. Try selecting the file again.'
+            );
+    return {
+      ok: false,
+      attachment: null,
+      warnings: [],
+      error: issue(problem.code, metadata.filename + ' ' + problem.message, metadata, index)
+    };
+  }
 }
 
-function normalizedExistingProcessedBytes(options) {
-  const explicit = Math.max(0, Number(options.existingProcessedBytes) || 0);
-  if (explicit) return explicit;
-  return (Array.isArray(options.existingAttachments) ? options.existingAttachments : []).reduce(
-    (total, attachment) =>
-      total +
-      Math.max(
-        0,
-        Number(
-          attachment && (attachment.processedSize || attachment.byteSize || attachment.size || 0)
-        ) || 0
-      ),
-    0
+// Selection, paste and drop can race, including across conversation resets.
+// Keep a single native decode in flight and do not retain its result in the queue.
+let processing = Promise.resolve();
+
+export function prepareCompanionImageAttachment(input, index = 0, options = {}) {
+  const operation = processing.then(() => prepareImage(input, index, options));
+  processing = operation.then(
+    () => undefined,
+    () => undefined
   );
+  return operation;
+}
+
+function selectInputs(value, limit) {
+  if (!value) return { selected: [], rejected: 0 };
+  // A data URL is one attachment. Array.from(string) makes a huge character array.
+  if (
+    typeof value === 'string' ||
+    typeof value.arrayBuffer === 'function' ||
+    value.dataUrl ||
+    value.data_url
+  ) {
+    return { selected: limit ? [value] : [], rejected: limit ? 0 : 1 };
+  }
+  if (Number.isSafeInteger(value.length)) {
+    return {
+      selected: Array.prototype.slice.call(value, 0, limit),
+      rejected: Math.max(0, value.length - limit)
+    };
+  }
+  const selected = [];
+  if (typeof value[Symbol.iterator] !== 'function') {
+    return { selected: limit ? [value] : [], rejected: limit ? 0 : 1 };
+  }
+  for (const item of value) {
+    if (selected.length >= limit)
+      return { selected, rejected: Math.max(1, (value.size || 0) - limit) };
+    selected.push(item);
+  }
+  return { selected, rejected: 0 };
 }
 
 export async function processCompanionImageAttachments(value, options = {}) {
-  const inputs = Array.from(value || []);
   const existingAttachments = Array.isArray(options.existingAttachments)
     ? options.existingAttachments
     : [];
   const existingCount = Math.max(
     existingAttachments.length,
-    Math.max(0, Number(options.existingCount) || 0)
+    positiveInteger(options.existingCount, 0)
   );
   const maxCount = boundedPositiveInteger(options.maxCount, COMPANION_IMAGE_ATTACHMENT_MAX_COUNT);
   const availableCount = Math.max(0, maxCount - existingCount);
@@ -583,14 +858,42 @@ export async function processCompanionImageAttachments(value, options = {}) {
   const attachments = [];
   const errors = [];
   const warnings = [];
-  let processedBytes = normalizedExistingProcessedBytes(options);
-  const selected = inputs.slice(0, availableCount);
-  for (let index = 0; index < selected.length; index += 1) {
-    const prepared = await prepareCompanionImageAttachment(
-      selected[index],
-      existingCount + index,
-      options
+  let processedBytes = 0;
+  let availablePixels = MAX_PREVIEW_PIXELS;
+  for (const attachment of existingAttachments) {
+    processedBytes += Math.max(
+      Number(attachment?.processedSize || attachment?.byteSize || attachment?.size) || 0,
+      estimateCompanionImageDataUrlBytes(inputDataUrl(attachment))
     );
+    availablePixels -=
+      positiveInteger(attachment?.modelWidth || attachment?.width, 0) *
+      positiveInteger(attachment?.modelHeight || attachment?.height, 0);
+  }
+  processedBytes = Math.max(processedBytes, Number(options.existingProcessedBytes) || 0);
+  const { selected, rejected } = selectInputs(value, availableCount);
+  for (let index = 0; index < selected.length; index += 1) {
+    if (processedBytes >= maxProcessedBytes || availablePixels <= 0) {
+      errors.push(
+        issue(
+          'processed_images_too_large',
+          'This message has reached its image limit. Remove some images or attach a smaller batch.',
+          selected[index],
+          existingCount + index
+        )
+      );
+      break;
+    }
+    // Bound the total decoded preview area too. Many highly compressible
+    // screenshots can fit the byte budget while exhausting the web process.
+    const edge = Math.floor(Math.sqrt(availablePixels / (selected.length - index)));
+    const maxEdge = Math.min(
+      boundedPositiveInteger(options.maxEdge, COMPANION_IMAGE_ATTACHMENT_MAX_EDGE),
+      Math.max(1, edge)
+    );
+    const prepared = await prepareCompanionImageAttachment(selected[index], existingCount + index, {
+      ...options,
+      maxEdge
+    });
     if (!prepared.ok) {
       errors.push(prepared.error);
       continue;
@@ -602,7 +905,7 @@ export async function processCompanionImageAttachments(value, options = {}) {
           'processed_images_too_large',
           `${prepared.attachment.filename} would put this message over the ${formatCompanionImageBytes(maxProcessedBytes)} processed-image limit. Remove some images or attach a smaller batch.`,
           prepared.attachment,
-          index
+          existingCount + index
         )
       );
       continue;
@@ -610,9 +913,9 @@ export async function processCompanionImageAttachments(value, options = {}) {
     attachments.push(prepared.attachment);
     warnings.push(...prepared.warnings);
     processedBytes += nextSize;
+    availablePixels -= prepared.attachment.modelWidth * prepared.attachment.modelHeight;
   }
-  if (inputs.length > availableCount) {
-    const rejected = inputs.length - availableCount;
+  if (rejected) {
     errors.push(
       issue(
         'too_many_images',

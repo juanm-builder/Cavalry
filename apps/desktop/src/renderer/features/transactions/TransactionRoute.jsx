@@ -1,26 +1,29 @@
+import { renderInBody } from '../../shared/render-in-body.js';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
-import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
+import { TransactionCategoryField } from './TransactionCategoryField.jsx';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
 import { ImportPreviewModal } from '../import-export/ImportPreviewModal.jsx';
-import { CATEGORY_ACTIONS } from '../categories/category-controller.js';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
+import { TransactionCell } from './TransactionCell.jsx';
 import { TransactionEditModal } from './TransactionEditModal.jsx';
-import { FilterSidePanel, InlineFilterToolbar } from './TransactionFilters.jsx';
+import {
+  Pagination,
+  TypeTabs,
+  FilterSidePanel,
+  InlineFilterToolbar,
+  useLedgerPanel
+} from './TransactionFilters.jsx';
 
 function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
 }
-
-const PAGE_SIZE_OPTIONS = Object.freeze([
-  { value: '12', label: '12' },
-  { value: '25', label: '25' },
-  { value: '50', label: '50' }
-]);
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -40,10 +43,16 @@ function PageHeader({ title, subtitle, children }) {
   return (
     <section className="page-header">
       <div>
-        <h1>{title}</h1>
-        {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
+        <PrivateValue as="h1">{title}</PrivateValue>
+        {subtitle ? (
+          <PrivateValue as="p" className="page-subtitle">
+            {subtitle}
+          </PrivateValue>
+        ) : null}
       </div>
-      <div className="page-actions">{children}</div>
+      <PrivateValue as="div" className="page-actions">
+        {children}
+      </PrivateValue>
     </section>
   );
 }
@@ -53,9 +62,9 @@ function StatCard({ label, value, subtitle, icon, tone, action, payload = {} }) 
   const body = (
     <>
       <div className="finance-stat-copy">
-        <label>{label}</label>
-        <b>{value}</b>
-        <span>{subtitle || ''}</span>
+        <PrivateValue as="label">{label}</PrivateValue>
+        <PrivateValue as="b">{value}</PrivateValue>
+        <PrivateValue as="span">{subtitle || ''}</PrivateValue>
       </div>
       {icon ? <Icon className="finance-stat-icon" name={icon} /> : null}
     </>
@@ -63,87 +72,28 @@ function StatCard({ label, value, subtitle, icon, tone, action, payload = {} }) 
   const className = `finance-stat-card ${tone || ''}${action ? ' finance-stat-action' : ''}`;
   if (action) {
     return (
-      <button className={className} type="button" {...actions.action(action, payload)}>
+      <PrivateValue
+        as="button"
+        className={className}
+        type="button"
+        {...actions.action(action, payload)}
+      >
         {body}
-      </button>
+      </PrivateValue>
     );
   }
-  return <article className={className}>{body}</article>;
-}
-
-function TypeTabs({ activeType }) {
-  const actions = useActionBindings();
-  const types = [
-    ['all', 'All Transactions'],
-    ['income', 'Income'],
-    ['expense', 'Expenses'],
-    ['transfer', 'Transfers']
-  ];
   return (
-    <div className="pill-tabs">
-      {types.map(([type, label]) => (
-        <button
-          key={type}
-          className={activeType === type ? 'active' : ''}
-          type="button"
-          {...actions.action('set-ledger-type', { ledgerType: type })}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <PrivateValue as="article" className={className}>
+      {body}
+    </PrivateValue>
   );
-}
-
-function TransactionCell({ cell }) {
-  const data = asObject(cell);
-  const className = data.className || 'transaction-cell';
-  if (data.kind === 'entity') {
-    return (
-      <td className={className}>
-        <div className="entity-cell inline-entity-cell transaction-entity-cell">
-          <span>
-            <strong>{data.value || ''}</strong>
-            <small className="transaction-origin-line">
-              {data.subtitle || ''}
-              {data.isAiOrigin ? (
-                <span
-                  aria-label="Added by Cavalry"
-                  className="transaction-origin-emoji"
-                  role="img"
-                  title="Added by Cavalry"
-                >
-                  ✨
-                </span>
-              ) : null}
-            </small>
-          </span>
-        </div>
-      </td>
-    );
-  }
-  if (data.kind === 'category') {
-    return (
-      <td className={className}>
-        <span className={`category-dot ${data.tone || 'info'}`} />
-        {data.value || 'Uncategorized'}
-      </td>
-    );
-  }
-  if (data.kind === 'status') {
-    return (
-      <td className={className}>
-        <span className={`status-pill ${data.tone || 'info'}`}>{data.value || 'Transaction'}</span>
-      </td>
-    );
-  }
-  return <td className={className}>{data.value || ''}</td>;
 }
 
 function TransactionTable({
   rows = [],
   emptyState,
   selectedTransactionId = '',
+  selectedRowRef,
   showRunningBalance = false
 }) {
   const actions = useActionBindings();
@@ -173,19 +123,21 @@ function TransactionTable({
 
   if (!rows.length) {
     return (
-      <div className="transaction-empty-register">
+      <PrivateValue as="div" className="transaction-empty-register">
         {createEntry}
-        <div className="empty-state compact-empty">
-          <strong>{emptyState || 'No transactions match this view.'}</strong>
+        <div className="empty-state compact-empty" role="status">
+          <PrivateValue as="strong">
+            {emptyState || 'No transactions match this view.'}
+          </PrivateValue>
         </div>
-      </div>
+      </PrivateValue>
     );
   }
   return (
     <div
       className={`table-shell finance-table-shell${showRunningBalance ? ' transaction-table-with-balance' : ''}`}
     >
-      <table>
+      <table aria-label="Transactions">
         <thead>
           <tr>
             <th>Date</th>
@@ -198,17 +150,25 @@ function TransactionTable({
         </thead>
         <tbody>
           <tr className="transaction-create-row">
-            <td colSpan={showRunningBalance ? 6 : 5}>{createEntry}</td>
+            <PrivateValue as="td" colSpan={showRunningBalance ? 6 : 5}>
+              {createEntry}
+            </PrivateValue>
           </tr>
           {rows.map((row) => (
             <tr
               key={row.id}
+              aria-current={row.id === selectedTransactionId ? 'true' : undefined}
+              aria-haspopup="dialog"
+              ref={row.id === selectedTransactionId ? selectedRowRef : undefined}
               className={`transaction-row${
                 row.id === selectedTransactionId ? ' transaction-selected' : ''
               }`}
               onClick={(event) => openTransaction(row, event)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') openTransaction(row, event);
+                if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key))
+                  return;
+                event.preventDefault();
+                openTransaction(row, event);
               }}
               tabIndex="0"
             >
@@ -223,64 +183,17 @@ function TransactionTable({
   );
 }
 
-function Pagination({ pagination }) {
-  const data = asObject(pagination);
-  const actions = useActionBindings();
-  if (!data.visible) {
-    return null;
-  }
-  return (
-    <div className="table-pagination">
-      <button
-        className="btn"
-        type="button"
-        {...actions.action('ledger-prev-page')}
-        disabled={data.currentPage <= 1}
-      >
-        <Icon name="chevron_left" />
-        Previous
-      </button>
-      {data.currentPage > 1 ? (
-        <button className="btn" type="button" {...actions.action('ledger-first-page')}>
-          <Icon name="first_page" />
-          Page 1
-        </button>
-      ) : null}
-      <span className="table-page-copy">{data.copy}</span>
-      <span className="rows-per-page">
-        Rows per page:
-        <CavalrySelect
-          aria-label="Transaction rows per page"
-          options={PAGE_SIZE_OPTIONS}
-          showLeadingIcon={false}
-          value={String(data.pageSize || 12)}
-          {...actions.change('set-ledger-page-size', {}, { valueType: 'number' })}
-        />
-      </span>
-      <button
-        className="btn"
-        type="button"
-        {...actions.action('ledger-next-page')}
-        disabled={data.currentPage >= data.totalPages}
-      >
-        Next
-        <Icon name="chevron_right" />
-      </button>
-    </div>
-  );
-}
-
 function ModalHeader({ badge, title, detail }) {
   const actions = useActionBindings();
   return (
     <div className="panel-header">
       <div>
-        <div className="badge">
+        <PrivateValue as="div" className="badge">
           <Icon name="receipt_long" />
           {badge}
-        </div>
-        <h3>{title}</h3>
-        {detail ? <p>{detail}</p> : null}
+        </PrivateValue>
+        <PrivateValue as="h3">{title}</PrivateValue>
+        {detail ? <PrivateValue as="p">{detail}</PrivateValue> : null}
       </div>
       <button
         className="btn btn-icon"
@@ -304,9 +217,13 @@ function MessageList({ errors = [], warnings = [] }) {
   return (
     <div className="stack-list" role="alert">
       {messages.map((message, index) => (
-        <div key={`${message.code || 'message'}-${index}`} className={`panel-note ${message.tone}`}>
+        <PrivateValue
+          as="div"
+          key={`${message.code || 'message'}-${index}`}
+          className={`panel-note ${message.tone}`}
+        >
           {message.message || String(message)}
-        </div>
+        </PrivateValue>
       ))}
     </div>
   );
@@ -339,12 +256,14 @@ function LegacyComposerModal({ modal }) {
     selectedAccountCurrencies.some((currency) => currency !== draft.currency);
   const fieldBinding = (field, bindingOptions) =>
     actions.change('transaction-composer-change', { field }, bindingOptions);
-  return (
+  return renderInBody(
     <div className="modal-backdrop" data-react-modal="transaction-composer" onMouseDown={dismiss}>
-      <div
+      <PrivateValue
+        as="div"
         className="modal-card modal-card-wide"
         role="dialog"
         aria-modal="true"
+        ref={manageDialogFocus}
         aria-label={data.title || 'Transaction editor'}
       >
         <ModalHeader
@@ -404,19 +323,11 @@ function LegacyComposerModal({ modal }) {
                 {...fieldBinding('currency')}
               />
             </div>
-            <div className="field">
-              <label htmlFor="transaction-category">Category</label>
-              <CategorizedSelect
-                aria-label="Category"
-                createCategoryType={categoryTypeForTemplate(draft.template)}
-                id="transaction-category"
-                onCreateCategory={(payload) => actions.dispatch(CATEGORY_ACTIONS.CREATE, payload)}
-                options={options.categories}
-                placeholder="Choose category"
-                value={draft.categoryId || ''}
-                {...fieldBinding('categoryId')}
-              />
-            </div>
+            <TransactionCategoryField
+              categoryType={categoryTypeForTemplate(draft.template)}
+              draft={draft}
+              options={asArray(options.categories)}
+            />
             <div className="field">
               <label htmlFor="transaction-primary-account">Primary account</label>
               <CavalrySelect
@@ -472,26 +383,28 @@ function LegacyComposerModal({ modal }) {
               Cancel
             </button>
             {asArray(data.warnings).length ? (
-              <button
+              <PrivateValue
+                as="button"
                 className="btn btn-primary"
                 type="button"
                 {...actions.action('confirm-transaction-warnings')}
               >
                 {warningConfirmationCopy(data.warnings)}
-              </button>
+              </PrivateValue>
             ) : (
-              <button
+              <PrivateValue
+                as="button"
                 className="btn btn-primary"
                 type="button"
                 {...actions.action('submit-transaction')}
               >
                 <Icon name="save" />
                 {data.mode === 'edit' ? 'Save Changes' : 'Add Transaction'}
-              </button>
+              </PrivateValue>
             )}
           </div>
         </div>
-      </div>
+      </PrivateValue>
     </div>
   );
 }
@@ -502,7 +415,7 @@ function TransactionKindBadge({ kind }) {
   return (
     <div className={`transaction-kind-badge ${data.tone || 'info'}`}>
       <Icon name={data.icon || 'receipt_long'} />
-      <span>{data.label}</span>
+      <PrivateValue as="span">{data.label}</PrivateValue>
     </div>
   );
 }
@@ -524,7 +437,7 @@ function TransactionWizardHeader({ modal }) {
             <Icon name="arrow_back" />
           </button>
         ) : null}
-        <h2>{data.title || 'Add Transaction'}</h2>
+        <PrivateValue as="h2">{data.title || 'Add Transaction'}</PrivateValue>
       </div>
       <button
         aria-label="Close"
@@ -547,7 +460,8 @@ function TransactionTypeStep({ modal }) {
       <p className="transaction-wizard-prompt">What kind of transaction is this?</p>
       <div className="transaction-type-options">
         {asArray(data.kindOptions).map((option) => (
-          <button
+          <PrivateValue
+            as="button"
             aria-label={option.label}
             aria-pressed={data.kind?.kind === option.kind}
             className={`transaction-type-option ${option.tone || 'info'}`}
@@ -559,12 +473,12 @@ function TransactionTypeStep({ modal }) {
               <Icon name={option.icon} />
             </span>
             <span className="transaction-type-copy">
-              <strong>{option.label}</strong>
-              <span>{option.description}</span>
-              <small>{option.example}</small>
+              <PrivateValue as="strong">{option.label}</PrivateValue>
+              <PrivateValue as="span">{option.description}</PrivateValue>
+              <PrivateValue as="small">{option.example}</PrivateValue>
             </span>
             <Icon className="transaction-type-chevron" name="chevron_right" />
-          </button>
+          </PrivateValue>
         ))}
       </div>
       <MessageList errors={data.errors} />
@@ -605,10 +519,13 @@ function TransactionAccountField({
   const actions = useActionBindings();
   return (
     <div className="field transaction-account-field">
-      <label htmlFor={id}>{label}</label>
+      <PrivateValue as="label" htmlFor={id}>
+        {label}
+      </PrivateValue>
       <div className="transaction-account-control">
         <CavalrySelect
           aria-label={label}
+          data-initial-focus={field === 'primaryAccountId' || undefined}
           id={id}
           leadingIcon="account_balance_wallet"
           options={accountSelectOptions(options, disabledOptionId)}
@@ -617,10 +534,10 @@ function TransactionAccountField({
           {...actions.change('transaction-composer-change', { field })}
         />
         {selected ? (
-          <small>
+          <PrivateValue as="small">
             {selected.contextLabel} · {selected.balanceLabel}
             {selected.contextKind === 'credit_card' ? ' owed' : ''}
-          </small>
+          </PrivateValue>
         ) : null}
       </div>
     </div>
@@ -669,14 +586,16 @@ function TransactionDetailsStep({ modal }) {
               <Icon name={guidance.icon || 'info'} />
             </span>
             <span>
-              <strong>{guidance.title}</strong>
-              <small>{guidance.message}</small>
+              <PrivateValue as="strong">{guidance.title}</PrivateValue>
+              <PrivateValue as="small">{guidance.message}</PrivateValue>
             </span>
           </div>
         ) : null}
         <div className={`transaction-money-fields${data.showCurrency ? '' : ' single'}`}>
           <div className="field">
-            <label htmlFor="transaction-amount">{data.amountLabel || 'Amount'}</label>
+            <PrivateValue as="label" htmlFor="transaction-amount">
+              {data.amountLabel || 'Amount'}
+            </PrivateValue>
             <FinancialValueInput
               allowNegative={false}
               id="transaction-amount"
@@ -709,19 +628,13 @@ function TransactionDetailsStep({ modal }) {
           />
         </div>
         {!isTransfer ? (
-          <div className="field">
-            <label htmlFor="transaction-category">{isIncome ? 'Source' : 'Category'}</label>
-            <CategorizedSelect
-              aria-label={isIncome ? 'Source' : 'Category'}
-              createCategoryType={isIncome ? 'income' : 'expense'}
-              id="transaction-category"
-              onCreateCategory={(payload) => actions.dispatch(CATEGORY_ACTIONS.CREATE, payload)}
-              options={options.categories}
-              placeholder={isIncome ? 'Choose source' : 'Choose category'}
-              value={draft.categoryId || ''}
-              {...fieldBinding('categoryId')}
-            />
-          </div>
+          <TransactionCategoryField
+            categoryType={isIncome ? 'income' : 'expense'}
+            draft={draft}
+            label={isIncome ? 'Source' : 'Category'}
+            options={asArray(options.categories)}
+            placeholder={isIncome ? 'Choose source' : 'Choose category'}
+          />
         ) : null}
         {!isTransfer ? (
           <div className="field">
@@ -746,10 +659,10 @@ function TransactionDetailsStep({ modal }) {
               value={draft.fxRateToBase || ''}
               {...fieldBinding('fxRateToBase')}
             />
-            <small>
+            <PrivateValue as="small">
               {data.fxRateLabel ? `${data.fxRateLabel}. ` : ''}Enter the rate used for this
               transaction; Cavalry will not infer it silently.
-            </small>
+            </PrivateValue>
           </div>
         ) : null}
         <div className="field">
@@ -786,14 +699,14 @@ function TransactionReviewStep({ modal }) {
       <TransactionKindBadge kind={data.kind} />
       <div className="transaction-review-card">
         {asArray(data.reviewRows).map((row) => (
-          <div className="transaction-review-row" key={row.label}>
-            <span>{row.label}</span>
+          <div className="transaction-review-row" key={row.id || row.label}>
+            <PrivateValue as="span">{row.label}</PrivateValue>
             <strong className={row.tone || ''}>
-              <span>
+              <PrivateValue as="span">
                 {row.icon ? <Icon name={row.icon} /> : null}
                 {row.value || '—'}
-              </span>
-              {row.detail ? <small>{row.detail}</small> : null}
+              </PrivateValue>
+              {row.detail ? <PrivateValue as="small">{row.detail}</PrivateValue> : null}
             </strong>
           </div>
         ))}
@@ -803,16 +716,16 @@ function TransactionReviewStep({ modal }) {
           <span className="transaction-impact-icon">
             <Icon name={impact.icon || 'info'} />
           </span>
-          <p>
+          <PrivateValue as="p">
             {impact.prefix}
             {impact.amount ? (
               <>
                 {' '}
-                <strong>{impact.amount}</strong>
+                <PrivateValue as="strong">{impact.amount}</PrivateValue>
                 {impact.suffix || '.'}
               </>
             ) : null}
-          </p>
+          </PrivateValue>
         </div>
       ) : null}
       <MessageList errors={data.errors} warnings={data.warnings} />
@@ -820,7 +733,8 @@ function TransactionReviewStep({ modal }) {
         <button className="btn" type="button" {...actions.action('edit-transaction-details')}>
           Edit Details
         </button>
-        <button
+        <PrivateValue
+          as="button"
           className={`btn btn-primary transaction-wizard-submit${
             data.kind?.kind === 'income' ? ' good' : ''
           }`}
@@ -829,7 +743,7 @@ function TransactionReviewStep({ modal }) {
         >
           <Icon name="check_box" />
           {hasWarnings ? warningConfirmationCopy(data.warnings) : 'Add Transaction'}
-        </button>
+        </PrivateValue>
       </div>
     </div>
   );
@@ -840,11 +754,14 @@ function CreateTransactionWizard({ modal }) {
   const actions = useActionBindings();
   const closeModal = actions.action('close-modal');
   const dismiss = useModalDismiss(closeModal.onClick);
-  return (
+  return renderInBody(
     <div className="modal-backdrop" data-react-modal="transaction-composer" onMouseDown={dismiss}>
-      <div
+      <PrivateValue
+        as="div"
+        key={data.step}
         aria-label={data.title || 'Add Transaction'}
         aria-modal="true"
+        ref={manageDialogFocus}
         className={`modal-card transaction-wizard transaction-wizard-${data.step || 'type'}`}
         role="dialog"
       >
@@ -852,7 +769,7 @@ function CreateTransactionWizard({ modal }) {
         {data.step === 'type' ? <TransactionTypeStep modal={data} /> : null}
         {data.step === 'details' ? <TransactionDetailsStep modal={data} /> : null}
         {data.step === 'review' ? <TransactionReviewStep modal={data} /> : null}
-      </div>
+      </PrivateValue>
     </div>
   );
 }
@@ -869,9 +786,15 @@ function DeleteModal({ modal }) {
   const actions = useActionBindings();
   const closeModal = actions.action('close-modal');
   const dismiss = useModalDismiss(closeModal.onClick);
-  return (
+  return renderInBody(
     <div className="modal-backdrop" data-react-modal="transaction-delete" onMouseDown={dismiss}>
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Delete transaction">
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        ref={manageDialogFocus}
+        aria-label="Delete transaction"
+      >
         <ModalHeader
           badge="Delete Transaction"
           title={data.description || 'Transaction'}
@@ -882,13 +805,15 @@ function DeleteModal({ modal }) {
             <div className="meta">
               <b>Date</b>
             </div>
-            <div>{data.date}</div>
+            <PrivateValue as="div">{data.date}</PrivateValue>
           </div>
           <div className="list-row">
             <div className="meta">
               <b>Amount</b>
             </div>
-            <div className="amount">{data.amount}</div>
+            <PrivateValue as="div" className="amount">
+              {data.amount}
+            </PrivateValue>
           </div>
         </div>
         <MessageList errors={data.errors} />
@@ -913,17 +838,21 @@ function DeleteModal({ modal }) {
 function DetailField({ label, value, tone = '' }) {
   return (
     <div className="transaction-detail-field">
-      <span>{label}</span>
-      <strong className={tone}>{value || '—'}</strong>
+      <PrivateValue as="span">{label}</PrivateValue>
+      <PrivateValue as="strong" className={tone}>
+        {value || '—'}
+      </PrivateValue>
     </div>
   );
 }
 
-function DetailSidePanel({ modal }) {
+function DetailSidePanel({ modal, triggerRef }) {
   const data = asObject(modal);
   const actions = useActionBindings();
+  const { close, panelProps } = useLedgerPanel(triggerRef, 'close-modal');
   return (
     <aside
+      {...panelProps}
       aria-label="Transaction detail"
       aria-modal="false"
       className="transaction-side-panel transaction-detail-panel"
@@ -937,21 +866,25 @@ function DetailSidePanel({ modal }) {
           </span>
           <div className="transaction-detail-heading-copy">
             <div className="transaction-detail-title-row">
-              <h2 title={data.title}>{data.title}</h2>
+              <PrivateValue as="h2" title={data.title}>
+                {data.title}
+              </PrivateValue>
             </div>
-            <small>{data.displayDate || data.date}</small>
+            <PrivateValue as="small">{data.displayDate || data.date}</PrivateValue>
           </div>
         </div>
         <button
           aria-label="Close transaction detail"
           className="btn btn-icon transaction-detail-close"
           type="button"
-          {...actions.action('close-modal')}
+          onClick={close}
         >
           <Icon name="close" />
         </button>
       </div>
-      <div className={`transaction-detail-amount ${data.tone || ''}`}>{data.amount}</div>
+      <PrivateValue as="div" className={`transaction-detail-amount ${data.tone || ''}`}>
+        {data.amount}
+      </PrivateValue>
       <div className="transaction-detail-summary">
         <DetailField
           label={data.beforeLabel || 'Balance before'}
@@ -960,12 +893,12 @@ function DetailSidePanel({ modal }) {
         />
         <div className="transaction-detail-change">
           <span>
-            <b>{data.movementLabel || data.typeLabel}</b>
-            <small>{data.title}</small>
+            <PrivateValue as="b">{data.movementLabel || data.typeLabel}</PrivateValue>
+            <PrivateValue as="small">{data.title}</PrivateValue>
           </span>
-          <strong className={data.changeTone || data.tone || ''}>
+          <PrivateValue as="strong" className={data.changeTone || data.tone || ''}>
             {data.accountChange || data.amount}
-          </strong>
+          </PrivateValue>
         </div>
         <DetailField
           label={data.afterLabel || 'Balance after'}
@@ -975,7 +908,13 @@ function DetailSidePanel({ modal }) {
       </div>
       <div className="transaction-detail-card">
         <DetailField label={data.accountLabel || 'Account'} value={data.account} />
-        <DetailField label="Category" value={data.category} />
+        {data.splitRows?.length ? (
+          data.splitRows.map((row) => (
+            <DetailField key={row.id} label={row.label} value={row.value} />
+          ))
+        ) : (
+          <DetailField label="Category" value={data.category} />
+        )}
         <DetailField label="Type" value={data.typeLabel} tone={data.tone || ''} />
         <DetailField label="Note" value={data.note} />
       </div>
@@ -989,12 +928,14 @@ function DetailSidePanel({ modal }) {
           Edit Transaction
         </button>
         <button
-          aria-label="More transaction actions"
-          className="btn btn-icon"
+          aria-label="Delete transaction"
+          aria-haspopup="dialog"
+          className="btn btn-icon transaction-delete-button"
+          title="Delete transaction"
           type="button"
           {...actions.action('delete-transaction', { transactionId: data.transactionId })}
         >
-          <Icon name="more_horiz" />
+          <Icon name="delete" />
         </button>
       </div>
     </aside>
@@ -1012,7 +953,28 @@ function TransactionRouteView({ model }) {
   const data = asObject(model);
   const actions = useActionBindings();
   const detailOpen = asObject(data.modal).type === 'detail';
+  const selectedRowRef = React.useRef(null);
+  const filterTriggerRef = React.useRef(null);
   const sidePanelOpen = detailOpen || data.filterOpen;
+  const filtersRequested = React.useRef(false);
+
+  // Detail and filters share a slot. Finish closing detail before opening
+  // filters, which may already be active behind the detail panel.
+  React.useEffect(() => {
+    if (detailOpen || !filtersRequested.current) return;
+    filtersRequested.current = false;
+    if (!data.filterOpen) actions.dispatch('toggle-ledger-filter');
+  }, [actions, detailOpen, data.filterOpen]);
+
+  function toggleFilters() {
+    if (detailOpen) {
+      filtersRequested.current = true;
+      actions.dispatch('close-modal');
+    } else {
+      actions.dispatch('toggle-ledger-filter');
+    }
+  }
+
   return (
     <>
       <section className="transactions-page" data-react-route="transactions">
@@ -1042,7 +1004,9 @@ function TransactionRouteView({ model }) {
             </div>
             <InlineFilterToolbar
               activeFilterCount={data.activeFilterCount}
-              filterOpen={data.filterOpen}
+              filterOpen={!detailOpen && Boolean(data.filterOpen)}
+              onToggleFilters={toggleFilters}
+              triggerRef={filterTriggerRef}
               filters={data.filters}
               options={data.filterOptions}
             />
@@ -1050,14 +1014,16 @@ function TransactionRouteView({ model }) {
               emptyState={data.emptyState}
               rows={asArray(data.rows)}
               selectedTransactionId={detailOpen ? data.modal.transactionId : ''}
+              selectedRowRef={selectedRowRef}
               showRunningBalance={data.showRunningBalance}
             />
             <Pagination pagination={data.pagination} />
           </section>
           {detailOpen ? (
-            <DetailSidePanel modal={data.modal} />
+            <DetailSidePanel modal={data.modal} triggerRef={selectedRowRef} />
           ) : data.filterOpen ? (
             <FilterSidePanel
+              triggerRef={filterTriggerRef}
               activeFilterCount={data.activeFilterCount}
               filters={data.filters}
               options={data.filterOptions}

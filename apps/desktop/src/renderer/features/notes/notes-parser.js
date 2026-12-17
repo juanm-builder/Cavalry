@@ -1,3 +1,13 @@
+import { validateNotesEntryFields } from './notes-entry-validation.js';
+import { matchNotesAccounts, parseNotesTransfer } from './notes-transfer-parser.js';
+import { prepareNotesSources } from './notes-source.js';
+import {
+  notesIntentIssues,
+  parseNotesAmount,
+  parseNotesDate,
+  unsupportedNotesIntent
+} from './notes-value-parser.js';
+
 const PAYMENT_PATTERNS = Object.freeze([
   {
     kind: 'credit_card',
@@ -400,6 +410,22 @@ function findPreferredSemanticCategory(categories, description) {
   return null;
 }
 
+function oneLetterApart(left, right) {
+  if (left === right) return false;
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    if (left[index] === right[index]) continue;
+    return left.length === right.length
+      ? left.slice(index + 1) === right.slice(index + 1) ||
+          (left[index] === right[index + 1] &&
+            left[index + 1] === right[index] &&
+            left.slice(index + 2) === right.slice(index + 2))
+      : left.length > right.length
+        ? left.slice(index + 1) === right.slice(index)
+        : left.slice(index) === right.slice(index + 1);
+  }
+  return true;
+}
+
 function findCategory(workbook, description) {
   const categories = activeCategories(workbook);
   const direct = categories
@@ -491,6 +517,28 @@ function findCategory(workbook, description) {
     }
   }
 
+  const typoMatches = categories.flatMap((category) => {
+    const phrases = [
+      normalize(category.name),
+      ...categoryAliasKeys(category.name).flatMap((key) => CATEGORY_ALIASES[key])
+    ];
+    return phrases
+      .filter((phrase) => phrase.length >= 5 && !phrase.includes(' '))
+      .flatMap((phrase) =>
+        description
+          .split(' ')
+          .filter(
+            (word) =>
+              word.length >= 5 &&
+              Math.abs(word.length - phrase.length) <= 1 &&
+              oneLetterApart(word, phrase)
+          )
+          .map((word) => ({ category, matchedPhrase: word }))
+      );
+  });
+  if (new Set(typoMatches.map((match) => match.category.id)).size === 1)
+    return { ...typoMatches[0], typo: true };
+
   const expectedType = impliedCategoryType(description);
   const compatible = categories.filter((category) => category.type === expectedType);
   const generic = compatible
@@ -569,6 +617,21 @@ function primaryAccountIdFromTransaction(workbook, transaction) {
 
 function findPayment(workbook, normalizedLine, transactionKind, description = normalizedLine) {
   const accounts = balanceAccounts(workbook);
+  const incomeDestination =
+    transactionKind === 'income' && /\b(?:to|into)\s+(.+)$/.exec(normalizedLine);
+  if (incomeDestination) {
+    const matches = matchNotesAccounts(
+      incomeDestination[1],
+      accounts.filter((account) => account.group === 'asset')
+    );
+    return {
+      account: matches.length === 1 ? matches[0] : null,
+      matchedPhrase: incomeDestination[1],
+      label: matches.length === 1 ? paymentLabel(matches[0]) : 'Destination',
+      ambiguous: matches.length > 1,
+      unavailable: matches.length === 0
+    };
+  }
   const direct = accounts
     .map((account) => ({ account, phrase: normalize(account.name) }))
     .filter(({ phrase }) => phrase && containsPhrase(normalizedLine, phrase))
@@ -678,47 +741,6 @@ export function paymentLabel(account) {
   return account ? asString(account.name).trim() || 'Account' : 'Not selected';
 }
 
-function parseDate(source, today) {
-  const isoMatch = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(source);
-  if (isoMatch) return { date: isoMatch[1], matchedText: isoMatch[0] };
-  if (/\byesterday\b/i.test(source) && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
-    const timestamp = Date.parse(`${today}T00:00:00Z`);
-    return {
-      date: new Date(timestamp - 86400000).toISOString().slice(0, 10),
-      matchedText: 'yesterday'
-    };
-  }
-  return {
-    date: /^\d{4}-\d{2}-\d{2}$/.test(today) ? today : new Date().toISOString().slice(0, 10),
-    matchedText: /\btoday\b/i.test(source) ? 'today' : ''
-  };
-}
-
-function parseAmount(source, workbookCurrency) {
-  const matches = Array.from(
-    source.matchAll(
-      /(?:₱|PHP\s*)\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)([km])?|(?:US\$|\$|USD\s*)\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)([km])?|(?:^|\s)([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)([km])?(?=\s|$)/gi
-    )
-  );
-  const match = matches[0];
-  if (!match) return { amount: 0, currency: workbookCurrency, matchedText: '' };
-  const rawNumber = match[1] || match[3] || match[5] || '';
-  const suffix = asString(match[2] || match[4] || match[6]).toLowerCase();
-  const multiplier = suffix === 'm' ? 1_000_000 : suffix === 'k' ? 1_000 : 1;
-  const amount = Number(rawNumber.replace(/,/g, '')) * multiplier;
-  const marker = match[0].toUpperCase();
-  return {
-    amount: Number.isFinite(amount) ? amount : 0,
-    currency: match[1]
-      ? 'PHP'
-      : match[3] || marker.includes('$') || marker.includes('USD')
-        ? 'USD'
-        : workbookCurrency,
-    matchedText: match[0].trim(),
-    ambiguous: matches.length > 1
-  };
-}
-
 function removePhrase(source, phrase) {
   if (!phrase) return source;
   return source.replace(new RegExp(escapeRegExp(phrase), 'i'), ' ');
@@ -730,7 +752,7 @@ function buildDescription(source, ...matchedPhrases) {
     description = removePhrase(description, phrase);
   });
   description = description
-    .replace(/\b(?:today|yesterday)\b/gi, ' ')
+    .replace(/\b(?:today|yesterday|paid with|paid via|paid using)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[,;:\-–—\s]+|[,;:\-–—\s]+$/g, '')
     .trim();
@@ -743,105 +765,11 @@ function issue(code, field, message) {
 }
 
 export function validateNotesEntry(workbook, entry) {
-  const issues = [];
-  const categories = activeCategories(workbook);
-  const accounts = balanceAccounts(workbook);
-  const allAccounts = asArray(workbook && workbook.accounts);
-  const category = categories.find(
-    (candidate) => asString(candidate.id) === asString(entry && entry.categoryId)
-  );
-  const account = accounts.find(
-    (candidate) => asString(candidate.id) === asString(entry && entry.primaryAccountId)
-  );
-  const amount = Number(entry && entry.amount);
-  const date = asString(entry && entry.date);
-  const currency = asString(entry && entry.currency).toUpperCase();
-  const workbookCurrency = asString(workbook && workbook.currency).toUpperCase() || 'PHP';
-  const dateTimestamp = Date.parse(`${date}T00:00:00Z`);
-  const dateIsValid =
-    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    Number.isFinite(dateTimestamp) &&
-    new Date(dateTimestamp).toISOString().slice(0, 10) === date;
-
-  if (!(amount > 0)) {
-    issues.push(issue('amount_missing', 'amount', 'Enter an amount greater than zero.'));
-  }
-  if (!category) {
-    issues.push(issue('category_missing', 'categoryId', 'Choose a category.'));
-  } else {
-    const linkedAccount = allAccounts.find(
-      (candidate) =>
-        asString(candidate && candidate.id) === asString(category && category.linkedAccountId)
-    );
-    const expectedGroup = category.type === 'income' ? 'income' : 'expense';
-    if (
-      !linkedAccount ||
-      linkedAccount.isActive === false ||
-      asString(linkedAccount.group).toLowerCase() !== expectedGroup
-    ) {
-      issues.push(
-        issue(
-          'category_link_invalid',
-          'categoryId',
-          `${category.name} is not linked to an active ${expectedGroup} account.`
-        )
-      );
-    }
-  }
-  if (!account) {
-    issues.push(issue('payment_missing', 'primaryAccountId', 'Choose a payment account.'));
-  }
-  if (!dateIsValid) {
-    issues.push(issue('date_invalid', 'date', 'Choose a valid transaction date.'));
-  }
-  if (!/^[A-Z]{3}$/.test(currency)) {
-    issues.push(issue('currency_invalid', 'currency', 'Choose a valid currency.'));
-  }
-  const accountCurrency = asString(account && account.currency).toUpperCase() || currency;
-  if (
-    account &&
-    currency &&
-    (currency !== workbookCurrency || accountCurrency !== currency) &&
-    !(Number(entry && entry.fxRateToBase) > 0)
-  ) {
-    issues.push(
-      issue(
-        'fx_rate_missing',
-        'fxRateToBase',
-        `Enter the conversion rate used for this ${currency} transaction.`
-      )
-    );
-  }
-  if (category && account) {
-    if (category.type === 'income' && account.group !== 'asset') {
-      issues.push(
-        issue('income_account_invalid', 'primaryAccountId', 'Income must go to an asset account.')
-      );
-    }
-    if (category.type === 'expense' && !['asset', 'liability'].includes(account.group)) {
-      issues.push(
-        issue(
-          'expense_account_invalid',
-          'primaryAccountId',
-          'Expenses must use an asset or liability account.'
-        )
-      );
-    }
-    if (
-      category.type === 'expense' &&
-      account.group === 'liability' &&
-      !isCreditCardAccount(account)
-    ) {
-      issues.push(
-        issue(
-          'expense_liability_invalid',
-          'primaryAccountId',
-          'Choose a cash, bank, e-wallet, or credit card account.'
-        )
-      );
-    }
-  }
-  return issues;
+  return validateNotesEntryFields(workbook, entry, {
+    categories: activeCategories(workbook),
+    accounts: balanceAccounts(workbook),
+    isCreditCardAccount
+  });
 }
 
 function resolveTemplate(category, account) {
@@ -857,17 +785,26 @@ export function resolveNotesEntry(workbook, entry, options = {}) {
   const account =
     accounts.find((candidate) => asString(candidate.id) === asString(entry.primaryAccountId)) ||
     null;
+  const isTransfer = entry.template === 'transfer';
+  const destination = accounts.find(
+    (candidate) => asString(candidate.id) === asString(entry.secondaryAccountId)
+  );
+  const transferDescription = `Transfer: ${account?.name || 'Choose source'} → ${destination?.name || 'Choose destination'}${entry.transferMemo ? ` · ${entry.transferMemo}` : ''}`;
   const structuralIssues = validateNotesEntry(workbook, entry);
   return {
     ...entry,
     amount: Number(entry.amount) || 0,
     currency: asString(entry.currency || workbook?.currency || 'PHP').toUpperCase(),
-    description: asString(entry.description).trim() || 'Transaction from Notes',
-    categoryName: category?.name || 'Choose category',
-    categoryColor: category?.color || '',
-    categoryIcon: category?.icon || '',
+    description:
+      isTransfer && entry.autoTransferDescription
+        ? transferDescription
+        : asString(entry.description).trim() || 'Transaction from Notes',
+    categoryId: isTransfer ? '' : entry.categoryId,
+    categoryName: isTransfer ? 'Transfer' : category?.name || 'Choose category',
+    categoryColor: isTransfer ? '' : category?.color || '',
+    categoryIcon: isTransfer ? '' : category?.icon || '',
     paymentLabel: account ? paymentLabel(account) : 'Choose account',
-    template: resolveTemplate(category, account),
+    template: isTransfer ? 'transfer' : resolveTemplate(category, account),
     issues: options.keepInferenceIssues
       ? [...asArray(entry.issues), ...structuralIssues].filter(
           (candidate, index, all) =>
@@ -881,20 +818,26 @@ export function resolveNotesEntry(workbook, entry, options = {}) {
 }
 
 export function parseNotesLine(line, workbook, options = {}) {
-  const sourceText = asString(line).trim();
+  const sourceText = asString(options.sourceText || line).trim();
+  const parsingText = asString(line).trim();
   const workbookCurrency = asString(workbook && workbook.currency).toUpperCase() || 'PHP';
   const today =
     typeof options.today === 'function' ? asString(options.today()) : asString(options.today);
-  const dateResult = parseDate(sourceText, today);
-  const amountSource = removePhrase(sourceText, dateResult.matchedText);
-  const amountResult = parseAmount(amountSource, workbookCurrency);
-  const normalizedLine = normalize(sourceText);
-  const paymentPattern = PAYMENT_PATTERNS.find((candidate) => candidate.pattern.test(sourceText));
-  const paymentPhrase = paymentPattern?.pattern.exec(sourceText)?.[0] || '';
+  const explicitDate = parseNotesDate(parsingText, today);
+  const dateResult = explicitDate.explicit ? explicitDate : options.dateContext || explicitDate;
+  const amountSource = explicitDate.matchedTexts.reduce(
+    (value, phrase) => removePhrase(value, phrase),
+    parsingText
+  );
+  const amountResult = parseNotesAmount(amountSource, workbookCurrency);
+  const transferResult = parseNotesTransfer(parsingText, balanceAccounts(workbook));
+  const normalizedLine = normalize(parsingText);
+  const paymentPattern = PAYMENT_PATTERNS.find((candidate) => candidate.pattern.test(parsingText));
+  const paymentPhrase = paymentPattern?.pattern.exec(parsingText)?.[0] || '';
   const preliminaryDescription = buildDescription(
-    sourceText,
-    amountResult.matchedText,
-    dateResult.matchedText,
+    parsingText,
+    ...amountResult.matchedTexts,
+    ...explicitDate.matchedTexts,
     paymentPhrase
   );
   const normalizedDescription = normalize(preliminaryDescription);
@@ -907,29 +850,75 @@ export function parseNotesLine(line, workbook, options = {}) {
     normalizedDescription || normalizedLine
   );
   const description = buildDescription(
-    sourceText,
-    amountResult.matchedText,
-    dateResult.matchedText,
+    parsingText,
+    ...amountResult.matchedTexts,
+    ...explicitDate.matchedTexts,
     paymentPhrase || paymentResult.matchedPhrase
   );
-  const inferenceIssues = [];
+  const inferenceIssues = notesIntentIssues(parsingText).filter(
+    (item) =>
+      !(
+        transferResult &&
+        item.code === 'correction_review' &&
+        !/\b(?:actually|correction|corrected|instead|not\s+\d|(?:should|meant)\s+(?:be|to)|cancel(?:led)?|void(?:ed)?)\b|~~/i.test(
+          parsingText
+        )
+      )
+  );
+  if (transferResult) inferenceIssues.push(...transferResult.issues);
   const suggestedFxRate =
-    amountResult.currency !== workbookCurrency
+    amountResult.currency === 'USD' && workbookCurrency !== 'USD'
       ? Number(asObject(workbook && workbook.settings).usdToBaseRate) || 0
       : 0;
 
-  if (!amountResult.amount) {
-    inferenceIssues.push(issue('amount_missing', 'amount', 'Cavalry could not find an amount.'));
-  } else if (amountResult.ambiguous) {
+  if (dateResult.ambiguous)
     inferenceIssues.push(
-      issue('amount_ambiguous', 'amount', 'More than one amount appears on this line.')
+      issue(
+        'date_ambiguous',
+        'date',
+        'Choose the date; this note has an ambiguous or conflicting date.'
+      )
     );
+  if (dateResult.future)
+    inferenceIssues.push(
+      issue(
+        'date_future_review',
+        'date',
+        'This date is in the future. Check whether this transaction has happened.'
+      )
+    );
+  if (amountResult.invalid || amountResult.signed)
+    inferenceIssues.push(
+      issue('amount_format_review', 'amount', 'Check the amount format or sign before recording.')
+    );
+  if (amountResult.approximate)
+    inferenceIssues.push(
+      issue('amount_approximate', 'amount', 'Check the exact amount before recording.')
+    );
+  if (amountResult.ambiguous) {
+    inferenceIssues.push(
+      issue(
+        'amount_ambiguous',
+        'amount',
+        'Check the amount; this note has multiple amounts or an ambiguous separator.'
+      )
+    );
+  } else if (!amountResult.amount) {
+    inferenceIssues.push(issue('amount_missing', 'amount', 'Cavalry could not find an amount.'));
   }
-  if (categoryResult.ambiguous) {
+  if (!transferResult && categoryResult.typo)
+    inferenceIssues.push(
+      issue(
+        'category_typo_review',
+        'categoryId',
+        `Check whether ${categoryResult.category.name} matches the spelling in your note.`
+      )
+    );
+  if (!transferResult && categoryResult.ambiguous) {
     inferenceIssues.push(
       issue('category_ambiguous', 'categoryId', 'More than one category matched this line.')
     );
-  } else if (!categoryResult.category || categoryResult.fallback) {
+  } else if (!transferResult && (!categoryResult.category || categoryResult.fallback)) {
     inferenceIssues.push(
       issue(
         'category_uncertain',
@@ -940,7 +929,7 @@ export function parseNotesLine(line, workbook, options = {}) {
       )
     );
   }
-  if (paymentResult.unavailable) {
+  if (!transferResult && paymentResult.unavailable) {
     inferenceIssues.push(
       issue(
         'payment_unavailable',
@@ -948,11 +937,11 @@ export function parseNotesLine(line, workbook, options = {}) {
         `${paymentResult.label} does not match an account in this workbook.`
       )
     );
-  } else if (paymentResult.missing) {
+  } else if (!transferResult && paymentResult.missing) {
     inferenceIssues.push(
       issue('payment_unspecified', 'primaryAccountId', 'Check the payment account.')
     );
-  } else if (paymentResult.ambiguous) {
+  } else if (!transferResult && paymentResult.ambiguous) {
     inferenceIssues.push(
       issue(
         'payment_ambiguous',
@@ -976,7 +965,20 @@ export function parseNotesLine(line, workbook, options = {}) {
   const parsed = {
     id: options.id || `notes-line-${Number(options.lineNumber) || 1}`,
     lineNumber: Number(options.lineNumber) || 1,
+    sourceLineNumbers: options.sourceLineNumbers || [Number(options.lineNumber) || 1],
+    sourceContext: options.dateContext
+      ? {
+          date: options.dateContext.date,
+          text: options.dateContext.text,
+          lineNumber: options.dateContext.lineNumber
+        }
+      : null,
     sourceText,
+    autoTransferDescription: !!transferResult,
+    transferMemo: transferResult
+      ? /\b(?:for|memo:|note:)\s+(.+)$/i.exec(parsingText)?.[1]?.trim() || ''
+      : '',
+    unsupportedIntent: unsupportedNotesIntent(parsingText),
     amount: amountResult.amount,
     currency: amountResult.currency,
     fxRateToBase: suggestedFxRate,
@@ -986,11 +988,16 @@ export function parseNotesLine(line, workbook, options = {}) {
     categoryName: categoryResult.category?.name || 'Choose category',
     categoryColor: categoryResult.category?.color || '',
     categoryIcon: categoryResult.category?.icon || '',
-    primaryAccountId: asString(paymentResult.account?.id),
+    primaryAccountId: transferResult
+      ? transferResult.primaryAccountId
+      : asString(paymentResult.account?.id),
+    secondaryAccountId: transferResult?.secondaryAccountId || '',
     paymentLabel: paymentResult.account
       ? paymentResult.label || paymentLabel(paymentResult.account)
       : paymentResult.label || 'Choose account',
-    template: resolveTemplate(categoryResult.category, paymentResult.account),
+    template: transferResult
+      ? 'transfer'
+      : resolveTemplate(categoryResult.category, paymentResult.account),
     issues: inferenceIssues,
     manuallyReviewed: false
   };
@@ -998,17 +1005,14 @@ export function parseNotesLine(line, workbook, options = {}) {
 }
 
 export function parseNotesText(text, workbook, options = {}) {
-  return asString(text)
-    .split(/\r?\n/)
-    .map((line, index) => ({ line, lineNumber: index + 1 }))
-    .filter(({ line }) => line.trim())
-    .map(({ line, lineNumber }) =>
-      parseNotesLine(line, workbook, {
-        ...options,
-        id: `notes-line-${lineNumber}`,
-        lineNumber
-      })
-    );
+  const today = typeof options.today === 'function' ? options.today() : options.today;
+  return prepareNotesSources(text, { today, currency: workbook?.currency || 'PHP' }).map((source) =>
+    parseNotesLine(source.parseText, workbook, {
+      ...options,
+      ...source,
+      id: `notes-line-${source.lineNumber}${source.segmentIndex ? `-${source.segmentIndex + 1}` : ''}`
+    })
+  );
 }
 
 export function notesEntryToTransactionInput(entry) {
@@ -1021,12 +1025,16 @@ export function notesEntryToTransactionInput(entry) {
     description: entry.description,
     categoryId: entry.categoryId,
     primaryAccountId: entry.primaryAccountId,
-    secondaryAccountId: '',
+    secondaryAccountId: asString(entry.secondaryAccountId),
     counterpartyId: asString(entry.counterpartyId),
-    note: asString(entry.transactionNote) || 'Captured from Notes',
+    note:
+      asString(entry.transactionNote) ||
+      (entry.template === 'transfer'
+        ? `Captured from Notes\n${asString(entry.sourceText)}`
+        : 'Captured from Notes'),
     sourceRoute: 'notes',
-    // Notes is intentionally one-step intake: duplicate-looking lines are saved and remain
-    // editable instead of introducing a second confirmation/approval gate.
+    // Existing ledger matches require Notes review; repeated lines in this reviewed batch
+    // remain separate transactions.
     allowDuplicate: entry.allowDuplicate !== false,
     allowCurrencyConversion: Number(entry.fxRateToBase) > 0,
     fxRateToBase: Number(entry.fxRateToBase) || 0

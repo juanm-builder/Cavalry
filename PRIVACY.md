@@ -13,6 +13,9 @@ scoped to the current workbook, so it can be restored after navigation or an app
 restart. Processing Notes locally uses deterministic parsing. If optional AI
 processing is selected, the note lines and the active account and category
 choices needed to resolve them are sent through the configured Advisor provider.
+During an Ask Cavalry conversation, the assistant can also request pages of saved
+note text or reviewed entries from the open workbook. The configured provider
+receives those pages, including any personal details written into the notes.
 
 The current code does not configure a general product-analytics or advertising service. A packaged app still makes ordinary network requests for update checks and the Material Symbols font stylesheet, and optional features add the requests described below.
 
@@ -66,6 +69,12 @@ the local file until you edit or clear it; Cavalry does not provide a separate m
 ## Advisor providers and local models
 
 Advisor is optional. When a remote provider or custom network endpoint is configured, prompts, relevant workbook facts, conversation content, and user-selected images needed for the request are sent to that endpoint. The provider's own retention and training terms apply. Use only providers and endpoints you trust.
+
+Picking, pasting or dropping files prepares a draft locally. Sending it shares filenames, types, sizes and the content indicated in the composer. Text excerpts are limited to 32 KB per file and 64 KB in total. With OpenAI selected, supported recordings are sent for transcription and the transcript is included in the model request. The OpenAI Responses connection can also receive supported documents such as PDFs, Word files and spreadsheets. A video is sampled on the Mac and only selected frames go to a vision model. Its soundtrack and the original video stay on the device. Files marked “File details only” share their metadata.
+
+Local chat history stores attachment summaries. Reattach a file to analyze it again. Replies in saved or exported chats may quote sensitive information from an attachment. Image previews may also be used as context in follow-up messages while the chat remains in memory.
+
+For budget planning, Cavalry calculates monthly and category totals locally and sends the results to the selected provider. The assistant can request individual records for more detail. A follow-up may include the IDs of records cited earlier in that conversation.
 
 Advisor API keys remain in the privileged desktop process. Saved keys use operating-system encryption when available; if the app cannot safely recover an encrypted or legacy key, it clears or rejects it rather than intentionally persisting plaintext.
 

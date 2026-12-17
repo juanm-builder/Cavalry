@@ -35,6 +35,19 @@ function makeBudgetWorkbook() {
 }
 
 describe('budget service', () => {
+  it('recognizes a one-cent variance and rejects invalid edits without clearing the plan', () => {
+    expect(getBudgetStatus({ type: 'expense' }, 100, 100.01).label).toBe('Overspent');
+    expect(getBudgetStatus({ type: 'savings' }, 100, 99.99).label).toBe('In progress');
+    const workbook = makeBudgetWorkbook();
+    const before = cloneFixture(workbook);
+    expect(() => editBudget(workbook, 'sheet-june', 'food', { planned: 'invalid' })).toThrow();
+    expect(workbook).toEqual(before);
+    expect(editBudget(workbook, 'sheet-june', 'food', { note: 'updated' })).toMatchObject({
+      planned: 200
+    });
+    expect(editBudget(workbook, 'sheet-june', 'food', { planned: 0 })).toBeNull();
+  });
+
   it('calculates budget actuals and over/under status by category', () => {
     const workbook = makeBudgetWorkbook();
     const summary = buildBudgetSummary(workbook, workbook.sheets[0]);

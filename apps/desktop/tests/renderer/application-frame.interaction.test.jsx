@@ -359,3 +359,107 @@ describe('workbook startup screen', () => {
     expect(onOpenRecent).toHaveBeenCalledWith('recent-plan');
   });
 });
+
+describe('keyboard navigation', () => {
+  it('cycles within the sidebar without changing pages until activation', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    render(
+      <ApplicationFrame activeRouteId="dashboard" onNavigate={onNavigate} workbook={workbook} />
+    );
+    const navigation = within(screen.getByRole('navigation', { name: 'Workbook' }));
+    navigation.getByRole('button', { name: 'Dashboard' }).focus();
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(navigation.getByRole('button', { name: 'Settings' }));
+    await user.keyboard('{Home}{ArrowDown}');
+    expect(onNavigate).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onNavigate).toHaveBeenCalledWith('notes');
+    await user.click(screen.getByRole('button', { name: 'Skip to workbook' }));
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+  });
+
+  it('runs filtered commands, wraps Tab in the dialog and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    const onAddAccount = vi.fn();
+    render(
+      <ApplicationFrame
+        activeRouteId="dashboard"
+        onAddAccount={onAddAccount}
+        onNavigate={onNavigate}
+        workbook={workbook}
+      />
+    );
+    const trigger = screen.getByRole('button', { name: 'Open command menu' });
+    await user.click(trigger);
+    const menu = within(screen.getByRole('dialog', { name: 'Command menu' }));
+    const search = menu.getByRole('searchbox');
+    expect(document.activeElement).toBe(search);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(menu.getByRole('button', { name: /Settings Rates/ }));
+    await user.tab();
+    expect(document.activeElement).toBe(search);
+    await user.keyboard('plan budget{Enter}');
+    expect(onNavigate).toHaveBeenCalledWith('budgets');
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Meta>}k{/Meta}{ArrowDown}{Enter}');
+    expect(onAddAccount).toHaveBeenCalledOnce();
+    await user.click(trigger);
+    await user.keyboard('unmatched{Enter}');
+    expect(screen.getByText('No matching command')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+    expect(onNavigate).toHaveBeenCalledOnce();
+    await user.click(trigger);
+    await user.keyboard('transactions{Enter}');
+    expect(onNavigate).toHaveBeenLastCalledWith('ledger');
+  });
+
+  it('moves focus from the command menu to an already open assistant', async () => {
+    const user = userEvent.setup();
+    const onAskAssistant = vi.fn();
+    render(
+      <ApplicationFrame assistantOpen onAskAssistant={onAskAssistant} workbook={workbook}>
+        <div className="cavalry-assistant-composer">
+          <textarea aria-label="Message" />
+        </div>
+      </ApplicationFrame>
+    );
+    await user.click(screen.getByRole('button', { name: 'Open command menu' }));
+    await user.keyboard('ask cavalry{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+    expect(onAskAssistant).not.toHaveBeenCalled();
+  });
+
+  it('keeps global shortcuts out of an open modal', async () => {
+    const user = userEvent.setup();
+    render(
+      <ApplicationFrame workbook={workbook}>
+        <div aria-modal="true" role="dialog" aria-label="Editor">
+          <input aria-label="Description" />
+        </div>
+      </ApplicationFrame>
+    );
+    await user.click(screen.getByRole('textbox'));
+    await user.keyboard('{Meta>}k{/Meta}');
+    expect(screen.queryByRole('dialog', { name: 'Command menu' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+  });
+
+  it('focuses a rejected workbook year and supports keyboard stepping', async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    render(<WorkbookStartupScreen defaultYear={2026} onCreate={onCreate} />);
+    const year = screen.getByLabelText('2. Year');
+    await user.clear(year);
+    await user.click(screen.getByRole('button', { name: 'Create Workbook' }));
+    expect(document.activeElement).toBe(year);
+    expect(year.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+    await user.keyboard('{ArrowUp}');
+    expect(year.value).toBe('2027');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ year: 2026 }));
+  });
+});

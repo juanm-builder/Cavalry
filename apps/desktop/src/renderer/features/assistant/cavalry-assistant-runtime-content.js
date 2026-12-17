@@ -1,3 +1,5 @@
+import { normalizeCavalryAssistantReferences } from './cavalry-assistant-references.js';
+
 export const CAVALRY_ASSISTANT_MAX_IMAGES = 50;
 
 function asArray(value) {
@@ -173,10 +175,11 @@ function compactImageLabel(image, index) {
   return `Attachment ${index + 1}: id=${id}; filename=${filename}.`;
 }
 
-export function buildResponsesUserContent(question, images) {
-  if (!images.length) return question;
+export function buildResponsesUserContent(question, images, documents = []) {
+  if (!images.length && !documents.length) return question;
   return [
     { type: 'input_text', text: question },
+    ...documents,
     ...images.flatMap((image, index) => {
       const imagePart = {
         type: 'input_image',
@@ -253,9 +256,36 @@ export function contentText(content) {
     .join('\n');
 }
 
-function withoutCavalryCitationAnchors(value) {
-  return asString(value)
-    .replace(/\s*\[source\]\(#cavalry-source-[a-z0-9_-]+\)/gi, '')
+function assistantHistoryText(text, references) {
+  // A small group of exact record IDs lets a follow-up refer to "the second charge".
+  // Bulk calculation evidence and private record detail stay out of the conversation.
+  const shortReferences = asArray(references)
+    .slice(0, 8)
+    .flatMap((ref) => {
+      const ids = asArray(ref?.source_refs);
+      if (
+        !ids.length ||
+        ids.length > 4 ||
+        ids.some((id) => typeof id !== 'string' || id.length > 128)
+      )
+        return [];
+      return [{ token: ref.token, anchor: ref.anchor, kind: ref.kind, source_refs: ids }];
+    });
+  const byAnchor = new Map(
+    normalizeCavalryAssistantReferences(shortReferences)
+      .filter((ref) => ref.anchor)
+      .map((ref) => [ref.anchor, ref.source_refs])
+  );
+  let remaining = 1000;
+  return asString(text)
+    .replace(/\s*\[source\]\((#cavalry-source-[a-z0-9_-]+)\)/gi, (_match, anchor) => {
+      const ids = byAnchor.get(anchor);
+      if (!ids) return '';
+      const hint = ` [prior workbook IDs: ${JSON.stringify(ids)}]`;
+      if (hint.length > remaining) return '';
+      remaining -= hint.length;
+      return hint;
+    })
     .trim();
 }
 
@@ -283,7 +313,8 @@ function imageSourcesFromContent(content) {
 export function normalizeHistory(history) {
   const messages = [];
   let imageCount = 0;
-  for (const message of asArray(history)) {
+  const entries = asArray(history);
+  for (const [index, message] of entries.entries()) {
     const source = asObject(message);
     const role = asString(source.role).toLowerCase();
     if (!['user', 'assistant'].includes(role)) continue;
@@ -296,7 +327,12 @@ export function normalizeHistory(history) {
     const normalizedContent =
       role === 'assistant' ? projectLegacyAssistantText(rawContent) : contentText(rawContent);
     const content =
-      role === 'assistant' ? withoutCavalryCitationAnchors(normalizedContent) : normalizedContent;
+      role === 'assistant'
+        ? assistantHistoryText(
+            normalizedContent,
+            index >= entries.length - 6 ? source.references : []
+          )
+        : normalizedContent;
     const imageSources =
       role === 'user'
         ? asArray(source.images).length
@@ -324,4 +360,47 @@ export function normalizeHistory(history) {
     });
   }
   return { messages, imageCount, error: '' };
+}
+
+function normalizedActivityLine(value) {
+  return asString(value)
+    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, '')
+    .replace(/[*`]/g, '')
+    .replace(/_/g, ' ')
+    .replace(/[.!:;]+$/, '')
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase();
+}
+
+export function stripActivityLogLines(text, activities) {
+  const sourceText = asString(text);
+  if (!sourceText) return '';
+  const blocked = new Set(
+    asArray(activities)
+      .map((entry) => normalizedActivityLine(entry?.message))
+      .filter(Boolean)
+  );
+  asArray(activities).forEach((entry) => {
+    const toolName = asString(entry?.toolName);
+    if (!toolName) return;
+    blocked.add(normalizedActivityLine(`${toolName} completed`));
+    blocked.add(normalizedActivityLine(`${toolName} complete`));
+  });
+  if (!blocked.size) return sourceText;
+  const visibleLines = sourceText
+    .split('\n')
+    .filter((line) => !blocked.has(normalizedActivityLine(line)));
+  const visible = visibleLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return visible;
+}
+
+export function stripTurnContextNotes(text) {
+  return asString(text)
+    .replace(/^\s*⟦turn-context:[^⟧]*⟧\s*$/gm, '')
+    .replace(/⟦turn-context:[^⟧]*⟧/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

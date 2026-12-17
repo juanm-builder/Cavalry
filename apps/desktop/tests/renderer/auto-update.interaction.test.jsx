@@ -1,7 +1,25 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import React from 'react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { normalizeAutoUpdateState, useAutoUpdate } from '../../src/renderer/app/use-auto-update.js';
+
+import { createDesktopRendererPorts } from '../../src/renderer/platform/desktop-ports.js';
+import { createTauriUpdateBridge } from '../../src/renderer/platform/tauri-updates.js';
+import {
+  SidebarUpdateProgress,
+  SidebarUpdateStatus
+} from '../../src/renderer/shell/SidebarUpdateStatus.jsx';
+
+function UpdateSidebar({ updates }) {
+  const update = useAutoUpdate(updates);
+  return (
+    <>
+      <SidebarUpdateStatus update={update} />
+      <SidebarUpdateProgress update={update} />
+    </>
+  );
+}
 
 describe('renderer auto update state', () => {
   it('normalizes public progress without carrying arbitrary updater details', () => {
@@ -92,5 +110,104 @@ describe('renderer auto update state', () => {
       'restartAndInstall'
     ]);
     expect(result.current.state).toMatchObject({ status: 'downloading', percent: 3 });
+  });
+});
+
+describe('native update bridge through the desktop renderer', () => {
+  it.each([
+    [30, 80, 38],
+    [95, 80, 100],
+    [-5, 80, 0],
+    [10, 0, null],
+    [10, undefined, null],
+    [10, Infinity, null],
+    [NaN, 80, null]
+  ])('converts %s of %s bytes to %s percent', (downloadedBytes, contentLength, percent) => {
+    expect(
+      normalizeAutoUpdateState({ status: 'downloading', downloadedBytes, contentLength }).percent
+    ).toBe(percent);
+  });
+
+  it('keeps the selected update through interruption, retry, installation and relaunch', async () => {
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const installation = Promise.withResolvers();
+    const download = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const install = vi.fn(() => installation.promise);
+    const check = vi.fn(async () => ({ version: '2.3.0', download, install }));
+    const invoke = vi.fn(async () => {});
+    const beforeExit = vi.fn(async () => {});
+    const bridge = createTauriUpdateBridge({
+      enabled: true,
+      beforeExit,
+      getTauri: () => ({ updater: { check }, core: { invoke } })
+    });
+    const ports = createDesktopRendererPorts({ updates: bridge });
+    render(<UpdateSidebar updates={ports.updates} />);
+    await act(async () => {
+      const checking = bridge.checkForUpdates();
+      expect(bridge.checkForUpdates()).toBe(checking);
+      await checking;
+    });
+    const action = screen.getByRole('button', { name: 'Download Cavalry update 2.3.0' });
+    await act(async () => {
+      fireEvent.click(action);
+      fireEvent.click(action);
+      await bridge.checkForUpdates();
+      expect((await bridge.restartAndInstall()).ok).toBe(false);
+    });
+    expect(download).toHaveBeenCalledOnce();
+    expect(check).toHaveBeenCalledOnce();
+    const events = download.mock.calls[0][0];
+    act(() => {
+      events({ event: 'Started', data: { contentLength: 200 } });
+      events({ event: 'Progress', data: { chunkLength: 60 } });
+      events({ event: 'Progress', data: { chunkLength: 40 } });
+      events({ event: 'Progress', data: { chunkLength: -10 } });
+    });
+    const progress = screen.getByRole('progressbar', { name: 'Downloading Cavalry update 2.3.0' });
+    expect(progress.getAttribute('aria-valuenow')).toBe('50');
+    expect(screen.getByText('50%')).toBeTruthy();
+    await act(async () => first.reject(new Error('Lost connection.')));
+    expect(install).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Retry downloading Cavalry update 2.3.0' })
+      );
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+    const retry = download.mock.calls[1][0];
+    act(() => {
+      retry({ event: 'Started', data: {} });
+      retry({ event: 'Progress', data: { chunkLength: 50 } });
+      events({ event: 'Progress', data: { chunkLength: 50 } });
+    });
+    const unknown = screen.getByRole('progressbar', { name: 'Downloading Cavalry update 2.3.0' });
+    expect(unknown.hasAttribute('value')).toBe(false);
+    expect(unknown.hasAttribute('aria-valuenow')).toBe(false);
+    expect(screen.queryByText(/\d+%/)).toBeNull();
+    await act(async () => second.resolve());
+    await act(async () => {
+      await bridge.checkForUpdates();
+      await bridge.downloadUpdate();
+      retry({ event: 'Progress', data: { chunkLength: 50 } });
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restart Cavalry to install update 2.3.0' })
+      );
+      await bridge.checkForUpdates();
+    });
+    expect(
+      screen.getByRole('progressbar', { name: 'Installing Cavalry update 2.3.0' })
+    ).toBeTruthy();
+    expect(check).toHaveBeenCalledOnce();
+    expect(install).toHaveBeenCalledOnce();
+    expect(invoke).not.toHaveBeenCalled();
+    await act(async () => installation.resolve());
+    expect(beforeExit).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledWith('relaunch_app');
   });
 });

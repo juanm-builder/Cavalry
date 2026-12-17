@@ -2,6 +2,146 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.2.21 - 2026-12-15
+
+- Open chat history directly in Ask Cavalry. Resume a conversation, switch between workbooks and use the menu with a mouse or keyboard. The app warns you if local storage cannot save the conversation.
+- Attach images with amounts hidden without losing the window. Large photos use smaller previews, and unreadable images show an error.
+- Drop, paste or choose files in chat. Review what will be shared before sending. Supported recordings use OpenAI transcription, videos contribute sample frames, and files the selected model cannot read are labeled “File details only”.
+- Edit bills, subscriptions and categories from their row menus without the menu closing before your click lands.
+
+Existing workbooks open without a format migration.
+
+## 2.2.20 - 2026-12-13
+
+- Navigate dropdowns with the keyboard, type to find an option and confirm your choice. Closing a dialog returns focus to the previous control.
+- Search Accounts, Categories and Transactions with clearer filters and reset controls. Bills keeps your search and date while you change the sort order.
+- On smaller windows, the sidebar fits more comfortably and the Ask Cavalry button stays in the toolbar, clear of amounts and row actions. Press ⌘J to open or close it.
+- Budget keeps the underlying entries visible when a purchase and refund cancel out. Reports and statement checks respect date cutoffs and selected exchange rates.
+- CSV import and export preserve more payment and split details. Cavalry checks dates and amounts more closely and handles pending iCloud changes more reliably.
+- See the version and progress while an update downloads. If the download stops, retry it directly from the sidebar.
+
+Existing workbooks open without a format migration. Previously saved transactions keep their recorded values.
+
+## 2.2.17 - 2026-11-27
+
+- Foreign-currency entries use the confirmed exchange rate in both directions. Fully spent foreign balances return to zero. Previously saved conversions keep their recorded values.
+- A purchase corrected to a refund reduces spending. Credit purchases count when charged, and bank payments count once in cash flow when the card is paid.
+- Saving an open edit after a transaction was deleted now reports that the transaction is gone.
+- Add split purchases and check statement balances. The Accounts list fits more rows, and only credit card accounts use payment card styling.
+- No workbook migration is required. Release verification and signed installer details are recorded on the GitHub release.
+
+## 2.2.15 - 2026-09-29
+
+### Fixed and improved
+
+- Includes the approved Monthly Plan redesign omitted from 2.2.14: compact expected
+  income, planned spending, and left-to-save cards, followed by monthly actuals.
+- Brings plan entries closer together, adds totals to every classification, and keeps
+  an Add a budget row in Spending, Income, Savings, and Debt.
+- Adds sorting by planned amount or name, with All selected by default.
+- Redesigns category details with Overview and Transactions tabs, account filtering,
+  search, sorting, and totals that include refunds and exclude unresolved conversions.
+- Corrects Notes transfers so both account directions survive review and reload,
+  flags duplicate transfers, and requires review for ambiguous amounts and currencies.
+- Keeps salary deposits as income and prevents AI from recasting transfers as spending.
+- Retains the Bills & Subscriptions improvements from 2.2.14. No workbook format or
+  CloudKit migration is required.
+- Signing, notarization, asset verification, and native certification evidence are
+  recorded on the GitHub draft. Keep the release in draft until certification passes.
+
+## 2.2.14 - 2026-09-28
+
+### Improved
+
+- Simplifies Bills & Subscriptions with compact totals, a focused register, and
+  inactive items collapsed by default.
+- Redesigns bill details around the expected amount, date, status, and matched
+  transaction. Matching evidence stays collapsed until requested.
+- Preserves transaction review, confirmation, editing, and partial-payment details.
+- No workbook format or CloudKit migration is required.
+
+## 2.2.12 - 2026-09-10
+
+### Added and improved
+
+- Adds a persistent Show / Hide Amounts control across financial screens, summaries,
+  rich text, and accessibility labels. The preference stays on this Mac; inputs,
+  calculations, exports, and saved workbook data remain readable and unchanged.
+- Improves Assistant recurring-bill and budget tools, evidence matching, confirmation
+  handling, memory relevance, and context budgeting.
+- Refines budget category rendering and financial screen presentation.
+
+### Compatibility and draft release notes
+
+- Retains the iCloud account selection, queued-save acknowledgments, and workbook
+  recovery fixes from 2.2.11. No workbook format or CloudKit migration is required.
+- Release validation, signing, notarization, and asset verification results are recorded
+  on the GitHub draft against its immutable source commit. Installer/update acceptance
+  and independent publication certification remain pending; keep this release a draft.
+
+## 2.2.11 - 2026-09-08
+
+### Fixed
+
+- Browser-selected iCloud accounts can save workbook updates again. Mac requests now use the
+  correct asset identifier and explicit encrypted field types that Apple accepts; the previous
+  request format was rejected after the file upload had succeeded.
+- A failed workbook upload shows **Needs attention**, while unsaved local edits show **Waiting**.
+  Refreshing the library cannot mark a failed upload as synced. Confirmed dates remain visible,
+  and a successful retry or acknowledgment for that workbook clears its error.
+- Error details identify the failed request and safe Apple error code without exposing account
+  credentials or workbook contents. Permanent failures stop the current autosave retry schedule;
+  temporary network and transfer failures remain retryable. Pending work stays saved locally for
+  later sync attempts, including background library refreshes.
+- Both browser sign-in pages use Cavalry's Mac colors, typography, and original logo. After a
+  successful handoff, the sign-in popups close automatically. A browser that prevents the original
+  tab from closing shows a completed page with its sign-in actions removed.
+
+### Compatibility and draft release notes
+
+- The local workbook format, recovery history, CloudKit container, and account selection are
+  unchanged. Failed browser uploads are retried from the existing saved queue using the corrected
+  request format; users do not need to recreate or move their workbooks.
+- Controlled Production tests reproduced the original rejection and verified corrected create,
+  update, download, conflict-copy publish/download/clear, and deletion using disposable workbooks.
+  Downloaded workbook bytes matched their source. Existing customer workbooks were not opened.
+- This correction is specific to the Mac browser connection and its sign-in UI. No iPhone code
+  change or additional TestFlight build is required. The user reports matching accounts and files;
+  acceptance of this update on the affected devices remains to be confirmed.
+
+## 2.2.10 - 2026-09-06
+
+### Added
+
+- Mac users can choose the iCloud account for Cavalry in an Apple browser sign-in window,
+  independently of the Apple Account used by macOS. Account & sync shows the selected source and
+  actual account reference, with separate Change account, Pause/Resume, and Sign out controls.
+- Local recovery can discover retained copies across account-specific caches. Recovered workbooks
+  open as separate local copies with iCloud autosave off.
+
+### Fixed
+
+- Pending uploads, saved sessions, caches, and delayed sync responses remain tied to their verified
+  iCloud account. Changing accounts does not automatically upload existing workbooks to the newly
+  selected library, and signing out keeps local workbooks.
+- Apple browser sign-in correctly receives the CloudKit callback. Updated sign-in pages and scripts
+  use explicit versions so a browser cache cannot retain an older callback implementation.
+- Both Mac release architectures include the verified browser sign-in configuration. Packaged
+  startup checks reject builds where that configuration is missing.
+
+### Compatibility and draft release notes
+
+- This candidate retains the workbook format, Production CloudKit container, and durable local
+  recovery introduced in 2.2.9. It does not move data between Apple Accounts or retrieve workbooks
+  from the former Cavalry Cloud service.
+- Live browser authentication and the returned CloudKit account identity have been verified. The
+  signed local ARM64 candidate passed startup, embedded-configuration, and crash/relaunch recovery
+  checks. Signing, notarization, and validation evidence for the final two-architecture artifacts
+  belong to the immutable GitHub draft release record.
+- Keep this release in draft while real Mac–iPhone workbook sync, account-switch isolation, and
+  installer/update certification remain pending. The originally reported missing workbook has not
+  been recovered.
+
 ## 2.2.9 - 2026-09-05
 
 ### Added

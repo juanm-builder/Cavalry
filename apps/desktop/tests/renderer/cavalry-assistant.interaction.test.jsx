@@ -1,15 +1,22 @@
 import React, { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CavalryAssistant } from '../../src/renderer/features/assistant/CavalryAssistant.jsx';
-import { serializeConversationMarkdown } from '../../src/renderer/features/assistant/CavalryAssistantPresentation.jsx';
+import {
+  Message,
+  serializeConversationMarkdown
+} from '../../src/renderer/features/assistant/CavalryAssistantPresentation.jsx';
 import { getCavalryAssistantConversationStorageKey } from '../../src/renderer/features/assistant/cavalry-assistant-conversations.js';
 import { normalizeCavalryAssistantActionResult } from '../../src/renderer/features/assistant/cavalry-assistant-action-results.js';
 import { AppShell } from '../../src/renderer/app/AppShell.jsx';
+import { AmountVisibilityProvider } from '../../src/renderer/app/AmountVisibilityProvider.jsx';
 import { createNullRendererPorts } from '../../src/renderer/platform/ports.js';
-import { makeMinimalWorkbook } from '@cavalry/finance-core/test-fixtures/core-workbook-fixtures.js';
+import {
+  makeBasicSpendingWorkbook,
+  makeMinimalWorkbook
+} from '@cavalry/finance-core/test-fixtures/core-workbook-fixtures.js';
 
 function AssistantHarness({
   advisor,
@@ -60,6 +67,34 @@ function createMemoryStorage() {
     setItem: (key, value) => entries.set(key, value),
     entries
   };
+}
+
+const receiptPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+
+function receiptFile(name) {
+  return new File([receiptPng], name, { type: 'image/png' });
+}
+
+// jsdom reads real File bytes but has no native image decoder or canvas encoder.
+function stubImageCodec() {
+  const decode = vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() }));
+  vi.stubGlobal('createImageBitmap', decode);
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    fillRect: vi.fn(),
+    drawImage: vi.fn()
+  });
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => {
+    done(new Blob([receiptPng], { type: 'image/png' }));
+  });
+  onTestFinished(() => {
+    encode.mockRestore();
+    context.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  return decode;
 }
 
 function completedActionResult({
@@ -130,6 +165,114 @@ it('exports claim citations as compact source footnotes', () => {
 });
 
 describe('Cavalry assistant', () => {
+  it('opens large calculation evidence in batches and can navigate to its last transaction', async () => {
+    const user = userEvent.setup();
+    const onOpenReference = vi.fn();
+    const refs = Array.from({ length: 28 }, (_, i) => `transaction:record-${i + 1}`);
+    render(
+      <Message
+        onOpenReference={onOpenReference}
+        message={{
+          role: 'assistant',
+          text: 'Your recorded spending. [source](#cavalry-source-1)',
+          references: [
+            {
+              anchor: '#cavalry-source-1',
+              label: 'Expense history',
+              kind: 'transaction',
+              source_refs: refs
+            }
+          ]
+        }}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /Open 28 sources/ }));
+    const sources = screen.getByRole('list', { name: 'Sources for Expense history' });
+    expect(within(sources).queryByText('record-28')).toBeNull();
+    await user.click(within(sources).getByRole('button', { name: 'Show 3 more' }));
+    await user.click(within(sources).getByRole('button', { name: /record-28/ }));
+    expect(onOpenReference).toHaveBeenCalledWith(
+      expect.objectContaining({ source_refs: ['transaction:record-28'] })
+    );
+  });
+
+  it('answers a budget question after a failed optional account lookup and keeps the answer for follow-ups', async () => {
+    const user = userEvent.setup();
+    const workbook = makeBasicSpendingWorkbook();
+    const settings = { provider: 'openai', apiMode: 'responses', hasApiKey: true };
+    workbook.settings.advisor = settings;
+    const requests = [];
+    const advisor = {
+      invoke: vi.fn(async (command, payload) => {
+        if (command === 'getSettings') return { ok: true, settings };
+        if (command !== 'runAgentTurn') return { ok: true };
+        requests.push(payload);
+        if (requests.length === 1) {
+          return {
+            ok: true,
+            response: {
+              id: 'planning',
+              output: [
+                {
+                  type: 'function_call',
+                  name: 'read_budget_planning_context',
+                  call_id: 'all',
+                  arguments: '{"month":"2026-12"}'
+                },
+                {
+                  type: 'function_call',
+                  name: 'summarize_spending',
+                  call_id: 'missing',
+                  arguments: '{"groupBy":"category","account":"OTHER PEOPLES MONEY"}'
+                }
+              ]
+            }
+          };
+        }
+        if (requests.length === 2) {
+          const lookup = JSON.parse(payload.input.find((item) => item.call_id === 'all').output);
+          return {
+            ok: true,
+            response: {
+              output_text: `I’d start with ₱${lookup.data.history.monthlyAverage.expense} for December based on recorded spending.`,
+              output: []
+            }
+          };
+        }
+        return {
+          ok: true,
+          response: { output_text: 'We can adjust the categories together.', output: [] }
+        };
+      }),
+      subscribe: () => () => {}
+    };
+    const ports = createNullRendererPorts({
+      advisor,
+      clock: { today: () => '2026-12-01', now: () => '2026-12-01T10:37:00Z' }
+    });
+    render(<AppShell initialWorkbook={workbook} ports={ports} routeId="ledger" />);
+    await user.click(screen.getAllByRole('button', { name: 'Ask Cavalry' })[0]);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message Cavalry' }),
+      'Based on all my transactions, what should my December budget be?'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    const answer = 'I’d start with ₱2029 for December based on recorded spending.';
+    expect(await screen.findByText(answer)).not.toBeNull();
+    const lookups = screen.getByRole('button', { name: 'Workbook lookups (2)' });
+    expect(lookups.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/was not found/i)).toBeNull();
+    await user.click(lookups);
+    expect(screen.getByText(/OTHER PEOPLES MONEY.*was not found/i)).not.toBeNull();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message Cavalry' }),
+      'What if I cut shopping?'
+    );
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(await screen.findByText('We can adjust the categories together.')).not.toBeNull();
+    expect(JSON.stringify(requests[2].input)).toContain(answer);
+  });
+
   it('edits, reveals, and clears transparent local memory inside Assistant settings', async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
@@ -213,6 +356,7 @@ describe('Cavalry assistant', () => {
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     await user.click(screen.getByRole('button', { name: 'More options' }));
     await user.click(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+    await user.click(await screen.findByText('Memory details'));
 
     expect(await screen.findByRole('heading', { name: 'Personalization' })).not.toBeNull();
     const memoryField = screen.getByRole('textbox', {
@@ -220,15 +364,13 @@ describe('Cavalry assistant', () => {
     });
     expect(memoryField.value).toBe('I prefer concise explanations.');
     expect(screen.getByText('memory.md')).not.toBeNull();
-    expect(
-      screen.getByRole('switch', { name: 'Enable local memory' }).getAttribute('aria-checked')
-    ).toBe('true');
+    expect(screen.getByRole('switch', { name: 'Use memory' }).getAttribute('aria-checked')).toBe(
+      'true'
+    );
 
     await user.clear(memoryField);
     await user.type(memoryField, 'My emergency fund is my top priority.');
-    await user.click(
-      screen.getByRole('switch', { name: 'Allow approved memory updates from chats' })
-    );
+    await user.click(screen.getByRole('switch', { name: 'Remember from chats' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(advisor.invoke).toHaveBeenCalledWith('saveMemory', {
@@ -289,6 +431,7 @@ describe('Cavalry assistant', () => {
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     await user.click(screen.getByRole('button', { name: 'More options' }));
     await user.click(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+    await user.click(await screen.findByText('Memory details'));
     let memoryField = await screen.findByRole('textbox', {
       name: 'What should Cavalry know about you?'
     });
@@ -384,6 +527,7 @@ describe('Cavalry assistant', () => {
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     await user.click(screen.getByRole('button', { name: 'More options' }));
     await user.click(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+    await user.click(await screen.findByText('Memory details'));
     await screen.findByRole('heading', { name: 'Personalization' });
 
     await user.type(screen.getByRole('textbox', { name: 'New memory item' }), 'Keep it concise.');
@@ -395,7 +539,7 @@ describe('Cavalry assistant', () => {
       })
     );
 
-    const itemField = await screen.findByRole('textbox', { name: 'Memory item memory-item-1' });
+    const itemField = await screen.findByRole('textbox', { name: 'Saved memory 1' });
     await user.clear(itemField);
     await user.type(itemField, 'Keep every answer concise.');
     const itemCard = itemField.closest('.cavalry-assistant-memory-item');
@@ -415,7 +559,7 @@ describe('Cavalry assistant', () => {
         expectedRevision: 'revision-3'
       })
     );
-    expect(await screen.findByText('No structured memory items yet.')).not.toBeNull();
+    expect(await screen.findByText('No memories saved yet.')).not.toBeNull();
   });
 
   it('preserves unsaved settings and item drafts across independent memory saves', async () => {
@@ -475,6 +619,7 @@ describe('Cavalry assistant', () => {
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     await user.click(screen.getByRole('button', { name: 'More options' }));
     await user.click(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+    await user.click(await screen.findByText('Memory details'));
     const settingsField = await screen.findByRole('textbox', {
       name: 'What should Cavalry know about you?'
     });
@@ -491,7 +636,7 @@ describe('Cavalry assistant', () => {
     );
     expect(settingsField.value).toBe('Unsaved free-form draft.');
 
-    const itemField = screen.getByRole('textbox', { name: 'Memory item memory-item-1' });
+    const itemField = screen.getByRole('textbox', { name: 'Saved memory 1' });
     await user.clear(itemField);
     await user.type(itemField, 'Unsaved structured item edit.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -563,9 +708,9 @@ describe('Cavalry assistant', () => {
     expect(
       dialog.querySelector('.cavalry-assistant-empty-mark.cavalry-assistant-mark')
     ).not.toBeNull();
-    expect(screen.getByText('Working with Transactions')).not.toBeNull();
+    expect(screen.getByText('Transactions')).not.toBeNull();
     expect(screen.getByText('The Plan')).not.toBeNull();
-    expect(screen.getByRole('heading', { name: 'What do you want to do?' })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'What’s on your mind?' })).not.toBeNull();
     expect(screen.queryByText('AI Drafts')).toBeNull();
     expect(screen.queryByText('Sources')).toBeNull();
   });
@@ -990,7 +1135,8 @@ describe('Cavalry assistant', () => {
     });
   });
 
-  it('accepts 40 selected images and sends all of them to the Responses API', async () => {
+  it('accepts 40 selected images and sends all of them to the Responses API with amounts hidden', async () => {
+    stubImageCodec();
     const user = userEvent.setup();
     const advisor = {
       subscribe: () => () => {},
@@ -1004,22 +1150,21 @@ describe('Cavalry assistant', () => {
       }))
     };
     render(
-      <AssistantHarness
-        advisor={advisor}
-        executeTool={vi.fn()}
-        settings={{ provider: 'openai', apiMode: 'responses', hasApiKey: true }}
-      />
+      <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: vi.fn() }}>
+        <AssistantHarness
+          advisor={advisor}
+          executeTool={vi.fn()}
+          settings={{ provider: 'openai', apiMode: 'responses', hasApiKey: true }}
+        />
+      </AmountVisibilityProvider>
     );
 
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
-    const files = Array.from(
-      { length: 40 },
-      (_, index) => new File([`image-${index}`], `receipt-${index + 1}.png`, { type: 'image/png' })
-    );
-    await user.upload(screen.getByLabelText('Choose images'), files);
+    const files = Array.from({ length: 40 }, (_, index) => receiptFile(`receipt-${index + 1}.png`));
+    await user.upload(screen.getByLabelText('Choose files'), files);
 
-    expect(await screen.findByText(/40\/50 attached/)).not.toBeNull();
-    expect(screen.getByLabelText('Images ready to send').children).toHaveLength(40);
+    expect(await screen.findByText(/40\/50 attached/, {}, { timeout: 3000 })).not.toBeNull();
+    expect(screen.getByLabelText('Files ready to send').children).toHaveLength(40);
     await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     expect(await screen.findByText('I reviewed all 40 images.')).not.toBeNull();
@@ -1033,65 +1178,58 @@ describe('Cavalry assistant', () => {
     'discards images still being prepared when the %s changes',
     async (scope) => {
       const user = userEvent.setup();
-      let finishRead;
-      const reader = vi.spyOn(globalThis, 'FileReader').mockImplementation(function () {
-        return {
-          readAsDataURL() {
-            finishRead = () => {
-              this.result = 'data:image/png;base64,cmVjZWlwdA==';
-              this.onload();
-            };
-          }
-        };
-      });
-      try {
-        const props = {
-          activeRouteId: 'ledger',
-          advisor: {
-            subscribe: () => () => {},
-            invoke: vi.fn(async () => ({
-              ok: true,
-              response: { output_text: 'Ready for your receipt.', output: [] }
-            }))
-          },
-          conversationStorage: createMemoryStorage(),
-          executeTool: vi.fn(),
-          isOpen: true,
-          settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
-          workbook: { id: 'first-workbook', name: 'First workbook' }
-        };
-        const view = render(<CavalryAssistant {...props} />);
-        await user.type(screen.getByRole('textbox', { name: 'Message Cavalry' }), 'Hello');
-        await user.click(screen.getByRole('button', { name: 'Send message' }));
-        await screen.findByText('Ready for your receipt.');
-        await user.upload(
-          screen.getByLabelText('Choose images'),
-          new File(['receipt'], 'receipt.png', { type: 'image/png' })
+      const decode = stubImageCodec();
+      const close = vi.fn();
+      let finishDecode;
+      decode.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDecode = () => resolve({ width: 1, height: 1, close });
+          })
+      );
+      const props = {
+        activeRouteId: 'ledger',
+        advisor: {
+          subscribe: () => () => {},
+          invoke: vi.fn(async () => ({
+            ok: true,
+            response: { output_text: 'Ready for your receipt.', output: [] }
+          }))
+        },
+        conversationStorage: createMemoryStorage(),
+        executeTool: vi.fn(),
+        isOpen: true,
+        settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
+        workbook: { id: 'first-workbook', name: 'First workbook' }
+      };
+      const view = render(<CavalryAssistant {...props} />);
+      await user.type(screen.getByRole('textbox', { name: 'Message Cavalry' }), 'Hello');
+      await user.click(screen.getByRole('button', { name: 'Send message' }));
+      await screen.findByText('Ready for your receipt.');
+      await user.upload(screen.getByLabelText('Choose files'), receiptFile('receipt.png'));
+      await waitFor(() => expect(finishDecode).toBeTypeOf('function'));
+      if (scope === 'workbook') {
+        view.rerender(
+          <CavalryAssistant
+            {...props}
+            workbook={{ id: 'second-workbook', name: 'Second workbook' }}
+          />
         );
-        expect(finishRead, screen.queryByRole('alert')?.textContent).toBeTypeOf('function');
-        if (scope === 'workbook') {
-          view.rerender(
-            <CavalryAssistant
-              {...props}
-              workbook={{ id: 'second-workbook', name: 'Second workbook' }}
-            />
-          );
-        } else {
-          await user.click(screen.getByRole('button', { name: 'New conversation' }));
-        }
-
-        await act(async () => finishRead());
-
-        expect(screen.queryByLabelText('Images ready to send')).toBeNull();
-        expect(screen.queryByText(/image ready/)).toBeNull();
-        expect(screen.queryByText('Preparing images…')).toBeNull();
-      } finally {
-        reader.mockRestore();
+      } else {
+        await user.click(screen.getByRole('button', { name: 'New conversation' }));
       }
+
+      await act(async () => finishDecode());
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+
+      expect(screen.queryByLabelText('Files ready to send')).toBeNull();
+      expect(screen.queryByText(/file ready/)).toBeNull();
+      expect(screen.queryByText('Preparing files…')).toBeNull();
     }
   );
 
   it('accepts a 40-image drag-and-drop batch', async () => {
+    stubImageCodec();
     const user = userEvent.setup();
     render(
       <AssistantHarness
@@ -1103,16 +1241,13 @@ describe('Cavalry assistant', () => {
 
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
     const panel = screen.getByRole('dialog', { name: 'Cavalry assistant' });
-    const files = Array.from(
-      { length: 40 },
-      (_, index) => new File([`drop-${index}`], `drop-${index + 1}.jpg`, { type: 'image/jpeg' })
-    );
+    const files = Array.from({ length: 40 }, (_, index) => receiptFile(`drop-${index + 1}.png`));
     fireEvent.dragEnter(panel, { dataTransfer: { types: ['Files'] } });
-    expect(screen.getByText('Drop images to attach them')).not.toBeNull();
+    expect(screen.getByText('Drop files to attach them')).not.toBeNull();
     fireEvent.drop(panel, { dataTransfer: { types: ['Files'], files } });
 
-    expect(await screen.findByText(/40\/50 attached/)).not.toBeNull();
-    expect(screen.getByLabelText('Images ready to send').children).toHaveLength(40);
+    expect(await screen.findByText(/40\/50 attached/, {}, { timeout: 3000 })).not.toBeNull();
+    expect(screen.getByLabelText('Files ready to send').children).toHaveLength(40);
   });
 
   it('pauses for clarification and continues when a quick answer is selected', async () => {
@@ -1219,7 +1354,7 @@ describe('Cavalry assistant', () => {
     expect(await screen.findByText('Your savings rate is 42%.')).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New conversation' }));
-    expect(screen.getByRole('heading', { name: 'What do you want to do?' })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'What’s on your mind?' })).not.toBeNull();
     await user.type(screen.getByRole('textbox', { name: 'Message Cavalry' }), 'Find largest bill');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
     expect(await screen.findByText('Your largest bill is Rent.')).not.toBeNull();
@@ -1480,7 +1615,7 @@ describe('Cavalry assistant', () => {
     expect(executeTool.mock.calls[1][2]).toMatchObject({ approvedByUser: true });
   });
 
-  it('persists reload-safe confirmation copy and a deliberate card cancellation final', async () => {
+  it('keeps confirmation compact and cancelled proposals inactive after reload', async () => {
     const user = userEvent.setup();
     const storage = createMemoryStorage();
     const advisor = {
@@ -1540,21 +1675,23 @@ describe('Cavalry assistant', () => {
     await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     expect(await screen.findByRole('button', { name: 'Confirm' })).not.toBeNull();
-    expect(
-      await screen.findByText(/If you leave or reload this chat, ask Cavalry to prepare it again/i)
-    ).not.toBeNull();
+    expect(await screen.findByText('Review the change below before confirming.')).not.toBeNull();
     const storageKey = getCavalryAssistantConversationStorageKey({
       id: 'workbook-1',
       name: 'The Plan'
     });
     await waitFor(() =>
-      expect(storage.entries.get(storageKey)).toContain('ask Cavalry to prepare it again')
+      expect(storage.entries.get(storageKey)).toContain(
+        'Review the change below before confirming.'
+      )
     );
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByText('Cancelled. No changes were made.')).not.toBeNull();
+    expect(await screen.findByText('Cancelled. Pending changes were not applied.')).not.toBeNull();
     await waitFor(() =>
-      expect(storage.entries.get(storageKey)).toContain('Cancelled. No changes were made.')
+      expect(storage.entries.get(storageKey)).toContain(
+        'Cancelled. Pending changes were not applied.'
+      )
     );
     firstView.unmount();
 
@@ -1567,7 +1704,9 @@ describe('Cavalry assistant', () => {
       />
     );
     await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
-    expect(await screen.findByText('Cancelled. No changes were made.')).not.toBeNull();
+    expect(await screen.findByText('Cancelled. Pending changes were not applied.')).not.toBeNull();
+    expect(screen.getByText('This proposal is no longer active.')).not.toBeNull();
+    expect(screen.queryByText('Review the change below before confirming.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
   });
 
@@ -1834,6 +1973,11 @@ describe('Cavalry assistant', () => {
 
     expect(await screen.findByText(/Recorded “Coffee”/)).not.toBeNull();
     expect(screen.getByRole('alert').textContent).toContain('The model disconnected.');
+    const details = screen.getByText('Details').closest('details');
+    expect(details.open).toBe(false);
+    await user.click(screen.getByText('Details'));
+    expect(details.open).toBe(true);
+    expect(within(details).getByText('Saved')).not.toBeNull();
   });
 
   it('presents duplicate remember_memory as already current instead of saved or failed', async () => {
@@ -1974,6 +2118,9 @@ describe('Cavalry assistant', () => {
 
     expect(await screen.findByText(/without a verified durable receipt/i)).not.toBeNull();
     expect(screen.queryByText('Done. The transaction was definitely saved.')).toBeNull();
+    const receipt = screen.getByRole('region', { name: 'Action result' });
+    expect(receipt.closest('details')).toBeNull();
+    expect(within(receipt).getByText('Save unconfirmed')).not.toBeNull();
   });
 
   it('persists a deterministic failed-write result instead of later model success prose', async () => {
@@ -2283,4 +2430,28 @@ describe('Cavalry assistant', () => {
     fireEvent.keyDown(handle, { key: 'End' });
     expect(dialog.style.getPropertyValue('--cavalry-assistant-panel-width')).toBe(`${max}px`);
   });
+});
+
+it('navigates enabled assistant menu items and dismisses one surface with each Escape', async () => {
+  const user = userEvent.setup();
+  render(
+    <AssistantHarness
+      advisor={{ subscribe: () => () => {} }}
+      executeTool={vi.fn()}
+      settings={{ provider: 'custom', model: 'Qwen' }}
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Ask Cavalry' }));
+  const trigger = screen.getByRole('button', { name: 'More options' });
+  await user.click(trigger);
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Chat history' }));
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Assistant settings' }));
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(trigger);
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.getByRole('heading', { name: 'Chat history' })).not.toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('heading', { name: 'Chat history' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Message Cavalry' })).not.toBeNull();
 });

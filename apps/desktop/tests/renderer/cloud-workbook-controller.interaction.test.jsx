@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   readCloudWorkbookSyncState,
+  readCloudWorkbookAutoSyncPreference,
   writeCloudWorkbookAutoSyncPreference,
   writeCloudWorkbookSyncState
 } from '../../src/renderer/app/cloud-workbook-sync-state.js';
@@ -94,6 +95,151 @@ function createAutoSyncTimers() {
 }
 
 describe('cloud workbook controller interactions', () => {
+  it('keeps the open workbook local when the verified account changes, including later saves and restart', async () => {
+    let state = { ...signedInState(), workbooks: [] };
+    let update;
+    const cloud = {
+      invoke: vi.fn(async (command) => ({ ok: true, state })),
+      subscribe(callback) {
+        update = callback;
+        return () => {};
+      }
+    };
+    const syncStorage = createSyncStorage();
+    const timers = createAutoSyncTimers();
+    const workbook = { id: 'private-plan', name: 'Private Plan' };
+    const hook = renderHook(
+      ({ sequence }) =>
+        useCloudWorkbookController({
+          cloud,
+          workbook,
+          syncStorage,
+          saveStatus: 'saved',
+          localSaveSequence: sequence,
+          autoSyncSchedulerOptions: timers.options
+        }),
+      { initialProps: { sequence: 1 } }
+    );
+    await waitFor(() => expect(hook.result.current.model.user?.id).toBe('user-1'));
+    await act(async () => {
+      state = { ...state, user: { id: 'user-2' }, sessionGeneration: 2 };
+      update(state);
+    });
+    await waitFor(() => expect(hook.result.current.model.current.autoSyncEnabled).toBe(false));
+    expect(readCloudWorkbookAutoSyncPreference(syncStorage, 'user-2', workbook.id)).toBe(false);
+    hook.rerender({ sequence: 2 });
+    expect(timers.hasPending()).toBe(false);
+    expect(cloud.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
+    hook.unmount();
+    const restarted = renderHook(() =>
+      useCloudWorkbookController({
+        cloud,
+        workbook,
+        syncStorage,
+        saveStatus: 'saved',
+        autoSyncSchedulerOptions: timers.options
+      })
+    );
+    await waitFor(() => expect(restarted.result.current.model.user?.id).toBe('user-2'));
+    expect(restarted.result.current.model.current.autoSyncEnabled).toBe(false);
+    expect(cloud.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
+  });
+
+  it('can connect another account before opening a workbook without blocking that account’s library', async () => {
+    let state = signedInState();
+    let update;
+    const cloud = {
+      invoke: vi.fn(async () => ({ ok: true, state })),
+      subscribe(callback) {
+        update = callback;
+        return () => {};
+      }
+    };
+    const syncStorage = createSyncStorage();
+    const hook = renderHook(
+      ({ workbook }) => useCloudWorkbookController({ cloud, workbook, syncStorage }),
+      { initialProps: { workbook: null } }
+    );
+    await waitFor(() => expect(hook.result.current.model.user?.id).toBe('user-1'));
+    await act(async () => {
+      state = { ...state, user: { id: 'user-2' } };
+      update(state);
+    });
+    hook.rerender({ workbook: { id: 'new-account-plan', name: 'New Account Plan' } });
+    expect(hook.result.current.model.current.autoSyncEnabled).toBe(true);
+    expect(hook.result.current.model.error).toBe('');
+  });
+
+  it('blocks account selection and sign-out when the current workbook cannot be saved', async () => {
+    const cloud = makeCloud();
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud,
+        workbook: { id: 'local', name: 'Local' },
+        syncStorage: createSyncStorage(),
+        saveWorkbook: async () => ({ ok: false, error: 'Disk full.' })
+      })
+    );
+    await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+    for (const operation of ['select-account', 'sign-out']) {
+      let result;
+      await act(async () => {
+        result = await hook.result.current.execute(operation, { source: 'browser' });
+      });
+      expect(result).toMatchObject({ ok: false, error: 'Disk full.' });
+    }
+    expect(cloud.invoke).not.toHaveBeenCalledWith('selectAccount', expect.anything());
+    expect(cloud.invoke).not.toHaveBeenCalledWith('signOut', expect.anything());
+  });
+
+  it('saves before selecting the browser account and allows canceling an outstanding browser request', async () => {
+    const sequence = [];
+    let finish;
+    const cloud = {
+      invoke: vi.fn(async (command) => {
+        if (command === 'getState') return { ok: true, state: signedInState() };
+        if (command === 'selectAccount') {
+          sequence.push('select');
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        }
+        if (command === 'cancelAccountSignIn') {
+          finish({ ok: false, canceled: true });
+          return { ok: true };
+        }
+        return { ok: true };
+      }),
+      subscribe: () => () => {}
+    };
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud,
+        workbook: { id: 'local', name: 'Local' },
+        syncStorage: createSyncStorage(),
+        saveWorkbook: async () => {
+          sequence.push('save');
+          return { ok: true };
+        }
+      })
+    );
+    await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+    let selection;
+    await act(async () => {
+      selection = hook.result.current.execute('select-account', { source: 'browser' });
+    });
+    await waitFor(() => expect(sequence).toEqual(['save', 'select']));
+    await act(async () => {
+      expect(await hook.result.current.execute('cancel-sign-in')).toMatchObject({ ok: true });
+      await selection;
+    });
+    expect(cloud.invoke).toHaveBeenCalledWith('selectAccount', {
+      source: 'browser',
+      expectedUserId: 'user-1'
+    });
+    expect(hook.result.current.model.user.id).toBe('user-1');
+  });
+
   it('does not retry a permanent CloudKit rejection automatically', () => {
     expect(
       isRetryableAutomaticSyncFailure({
@@ -158,7 +304,7 @@ describe('cloud workbook controller interactions', () => {
     expect(hook.result.current.model.failedOperation).toBe('');
   });
 
-  it('clears a retryable UI error after a newer successful native sync state', async () => {
+  it('clears a retryable library error after a newer successful native sync state', async () => {
     let listener = null;
     const cloud = {
       invoke: vi.fn(async (command) => {
@@ -168,7 +314,7 @@ describe('cloud workbook controller interactions', () => {
             state: { ...signedInState(), workbooks: [], lastSyncAt: '2026-08-31T01:00:00Z' }
           };
         }
-        if (command === 'uploadWorkbook') {
+        if (command === 'listWorkbooks') {
           return {
             ok: false,
             code: 'cloud_upload_failed',
@@ -194,7 +340,7 @@ describe('cloud workbook controller interactions', () => {
     await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
 
     await act(async () => {
-      await hook.result.current.execute('upload');
+      await hook.result.current.execute('refresh');
     });
     expect(hook.result.current.model.error).toBe('iCloud is temporarily unavailable.');
 
@@ -207,6 +353,155 @@ describe('cloud workbook controller interactions', () => {
       });
     });
     await waitFor(() => expect(hook.result.current.model.error).toBe(''));
+  });
+
+  it.each(['manual', 'automatic'])(
+    'retains a failed current save through library refreshes until a successful %s retry',
+    async (retry) => {
+      const timers = createAutoSyncTimers();
+      const workbook = { id: 'cloud-workbook', name: 'Cloud Plan' };
+      let state = { ...signedInState(), lastSyncAt: '2026-09-03T04:09:00Z' };
+      let listener;
+      let uploadCount = 0;
+      const cloud = {
+        invoke: vi.fn(async (command) => {
+          if (command === 'getState') return { ok: true, state };
+          if (command === 'listWorkbooks') {
+            state = { ...state, lastSyncAt: '2026-09-06T03:28:00Z' };
+            return { ok: true, state };
+          }
+          if (command === 'uploadWorkbook') {
+            if (++uploadCount === 1) {
+              return {
+                ok: false,
+                code: 'cloudkit_request_failed',
+                error: 'iCloud is temporarily unavailable.',
+                retryable: true
+              };
+            }
+            const metadata = { id: workbook.id, name: workbook.name, revision: 3 };
+            state = { ...state, workbooks: [metadata], lastSyncAt: '2026-09-06T03:29:00Z' };
+            return { ok: true, metadata, state };
+          }
+          return { ok: true, state };
+        }),
+        subscribe(callback) {
+          listener = callback;
+          return () => {};
+        }
+      };
+      const syncStorage = createSyncStorage(2, false, workbook);
+      const hook = renderHook(
+        ({ localSaveSequence, saveStatus }) =>
+          useCloudWorkbookController({
+            cloud,
+            workbook,
+            syncStorage,
+            localSaveSequence,
+            saveStatus,
+            autoSyncSchedulerOptions: timers.options
+          }),
+        { initialProps: { localSaveSequence: 0, saveStatus: 'dirty' } }
+      );
+      await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+      await act(async () => {
+        expect(await hook.result.current.execute('upload')).toMatchObject({ ok: false });
+      });
+      expect(hook.result.current.model.current.status).toBe('attention');
+
+      act(() => listener({ ...state, lastSyncAt: '2026-09-06T03:27:00Z' }));
+      expect(hook.result.current.model).toMatchObject({
+        errorCode: 'cloudkit_request_failed',
+        current: { status: 'attention' }
+      });
+      await act(async () => {
+        expect(await hook.result.current.execute('refresh')).toMatchObject({ ok: true });
+      });
+      expect(hook.result.current.model).toMatchObject({
+        errorCode: 'cloudkit_request_failed',
+        errorOperation: 'upload',
+        current: { status: 'attention' }
+      });
+
+      if (retry === 'automatic') {
+        hook.rerender({ localSaveSequence: 1, saveStatus: 'saved' });
+        await waitFor(() => expect(hook.result.current.model.current.status).toBe('waiting'));
+        act(() => timers.runLatest());
+      } else {
+        await act(async () => {
+          expect(await hook.result.current.execute('upload')).toMatchObject({ ok: true });
+        });
+      }
+      await waitFor(() =>
+        expect(hook.result.current.model).toMatchObject({
+          error: '',
+          current: { status: 'synced', revision: 3 }
+        })
+      );
+      expect(readCloudWorkbookSyncState(syncStorage, 'user-1', workbook.id).baseWorkbook).toEqual(
+        workbook
+      );
+    }
+  );
+
+  it('clears a failed queued save only after the host confirms that workbook', async () => {
+    const workbook = { id: 'cloud-workbook', name: 'Cloud Plan' };
+    let listener;
+    const pendingState = {
+      ...signedInState(),
+      lastSyncAt: '2026-09-03T04:09:00Z',
+      pendingCount: 1,
+      workbooks: [{ ...workbook, revision: 3, pending: true, inCloud: true }]
+    };
+    const cloud = {
+      invoke: vi.fn(async (command) => {
+        if (command === 'uploadWorkbook') {
+          return {
+            ok: false,
+            code: 'cloudkit_request_failed',
+            error: 'iCloud is temporarily unavailable.',
+            retryable: true,
+            state: pendingState
+          };
+        }
+        return { ok: true, state: signedInState() };
+      }),
+      subscribe(callback) {
+        listener = callback;
+        return () => {};
+      }
+    };
+    const syncStorage = createSyncStorage(2, false, workbook);
+    const hook = renderHook(() => useCloudWorkbookController({ cloud, workbook, syncStorage }));
+    await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+    await act(async () => {
+      expect(await hook.result.current.execute('upload')).toMatchObject({ ok: false });
+    });
+    expect(hook.result.current.model.current.status).toBe('attention');
+
+    act(() =>
+      listener({
+        ...pendingState,
+        lastSyncAt: '2026-09-06T03:27:00Z',
+        workbooks: [...pendingState.workbooks, { id: 'another-workbook', revision: 4 }]
+      })
+    );
+    expect(hook.result.current.model.errorCode).toBe('cloudkit_request_failed');
+
+    act(() =>
+      listener({
+        ...pendingState,
+        lastSyncAt: '2026-09-06T03:28:00Z',
+        pendingCount: 0,
+        workbooks: [{ ...workbook, revision: 3, pending: false, inCloud: true }]
+      })
+    );
+    await waitFor(() =>
+      expect(hook.result.current.model).toMatchObject({
+        error: '',
+        current: { status: 'synced', revision: 3 }
+      })
+    );
   });
 
   it('automatically uploads the latest workbook after its local file save succeeds', async () => {
@@ -264,6 +559,7 @@ describe('cloud workbook controller interactions', () => {
     });
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook: { id: 'cloud-workbook', name: 'Latest local plan' },
         expectedRevision: null
       })
@@ -291,6 +587,7 @@ describe('cloud workbook controller interactions', () => {
     });
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook: { id: 'cloud-workbook', name: 'Second saved plan' },
         expectedRevision: 1
       })
@@ -339,8 +636,71 @@ describe('cloud workbook controller interactions', () => {
 
     expect(hook.result.current.model.error).toBe('');
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook,
       expectedRevision: 2
+    });
+  });
+
+  it.each([
+    [{ code: 'cloudkit_request_rejected', retryable: false }, 'attention'],
+    [{ code: 'cloudkit_unknown_error', retryable: false }, 'attention'],
+    [{ code: 'future_permanent_error', retryable: false }, 'attention'],
+    [{ code: 'cloud_upload_failed' }, 'retrying'],
+    [{ code: 'cloudkit_request_failed', retryable: true }, 'retrying']
+  ])('applies host retry policy through the autosave scheduler for %j', async (failure, status) => {
+    const timers = createAutoSyncTimers();
+    const schedule = vi.spyOn(timers.options, 'scheduleTimer');
+    const workbook = { id: 'cloud-workbook', name: 'Cloud Plan' };
+    const cloud = {
+      invoke: vi.fn(async (command) =>
+        command === 'uploadWorkbook'
+          ? {
+              ok: false,
+              ...failure,
+              error: 'The current save did not complete.',
+              errorDetails: 'Request: records/modify.'
+            }
+          : { ok: true, state: signedInState() }
+      ),
+      subscribe: () => () => {}
+    };
+    const syncStorage = createSyncStorage(2, false, workbook);
+    const hook = renderHook(
+      ({ localSaveSequence, saveStatus }) =>
+        useCloudWorkbookController({
+          cloud,
+          workbook,
+          syncStorage,
+          localSaveSequence,
+          saveStatus,
+          autoSyncSchedulerOptions: timers.options
+        }),
+      { initialProps: { localSaveSequence: 0, saveStatus: 'dirty' } }
+    );
+    await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+    hook.rerender({ localSaveSequence: 1, saveStatus: 'saved' });
+    await waitFor(() => expect(hook.result.current.model.current.status).toBe('waiting'));
+    act(() => timers.runLatest());
+    await waitFor(() => expect(hook.result.current.model.current.status).toBe(status));
+
+    expect(
+      cloud.invoke.mock.calls.filter(([command]) => command === 'uploadWorkbook')
+    ).toHaveLength(1);
+    expect(schedule.mock.calls.map(([, delay]) => delay)).toEqual(
+      status === 'retrying' ? [800, 5000] : [800]
+    );
+    if (status === 'attention') {
+      expect(hook.result.current.model).toMatchObject({
+        errorCode: failure.code,
+        errorDetails: 'Request: records/modify.',
+        errorRetryable: false,
+        errorOperation: 'upload'
+      });
+    }
+    expect(readCloudWorkbookSyncState(syncStorage, 'user-1', workbook.id)).toMatchObject({
+      revision: 2,
+      baseWorkbook: workbook
     });
   });
 
@@ -521,6 +881,7 @@ describe('cloud workbook controller interactions', () => {
     });
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook,
         expectedRevision: null
       })
@@ -601,6 +962,7 @@ describe('cloud workbook controller interactions', () => {
         await hook.result.current.execute('upload');
       });
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook: { ...workbook, name: 'Saved while paused' },
         expectedRevision: null
       });
@@ -656,6 +1018,7 @@ describe('cloud workbook controller interactions', () => {
     });
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook,
         expectedRevision: null
       })
@@ -724,6 +1087,7 @@ describe('cloud workbook controller interactions', () => {
       await hook.result.current.execute('upload');
     });
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook: { ...workbook, name: 'Mac Plan edited locally' },
       expectedRevision: null,
       conflictResolution: 'keep_local'
@@ -809,6 +1173,7 @@ describe('cloud workbook controller interactions', () => {
 
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook: expect.any(Object),
         expectedRevision: 6,
         conflictResolution: 'keep_local'
@@ -886,6 +1251,7 @@ describe('cloud workbook controller interactions', () => {
 
     await waitFor(() =>
       expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedUserId: 'user-1',
         workbook: expect.any(Object),
         expectedRevision: 7,
         conflictResolution: 'keep_local'
@@ -1239,11 +1605,13 @@ describe('cloud workbook controller interactions', () => {
     });
     expect(recreated).toMatchObject({ ok: true });
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook: { id: 'cloud-workbook', name: 'Local Plan' },
       expectedRevision: null,
       conflictResolution: 'keep_local'
     });
     expect(cloud.invoke).toHaveBeenCalledWith('clearConflictNotice', {
+      expectedUserId: 'user-1',
       workbookId: 'cloud-workbook'
     });
     expect(result.current.model.current).toMatchObject({
@@ -1321,7 +1689,7 @@ describe('cloud workbook controller interactions', () => {
     expect(result.current.model.current).toMatchObject({
       conflict: false,
       revision: 3,
-      status: 'synced',
+      status: 'attention',
       conflictNotice: null
     });
     expect(result.current.model.error).toBe('iCloud kept changing. Try again.');
@@ -1409,6 +1777,7 @@ describe('cloud workbook controller interactions', () => {
       ])
     );
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook: savedWorkbook,
       expectedRevision: 3,
       conflictResolution: 'keep_local'
@@ -1621,11 +1990,13 @@ describe('cloud workbook controller interactions', () => {
       ])
     );
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook: mergedWorkbook,
       expectedRevision: 3,
       conflictResolution: 'keep_local'
     });
     expect(cloud.invoke).toHaveBeenCalledWith('clearConflictNotice', {
+      expectedUserId: 'user-1',
       workbookId: 'cloud-workbook'
     });
   });
@@ -1748,10 +2119,12 @@ describe('cloud workbook controller interactions', () => {
       ])
     );
     expect(cloud.invoke).toHaveBeenCalledWith('downloadConflictPackage', {
+      expectedUserId: 'user-1',
       workbookId: 'cloud-workbook',
       conflictNoticeId: 'conflict-from-mac'
     });
     expect(cloud.invoke).toHaveBeenCalledWith('clearConflictNotice', {
+      expectedUserId: 'user-1',
       workbookId: 'cloud-workbook'
     });
   });
@@ -1826,6 +2199,7 @@ describe('cloud workbook controller interactions', () => {
       await first.result.current.execute('upload');
     });
     expect(cloud.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+      expectedUserId: 'user-1',
       workbook: localWorkbook,
       expectedRevision: 7
     });

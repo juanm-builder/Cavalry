@@ -1,6 +1,6 @@
 {
   "name": "@cavalry/desktop",
-  "version": "2.2.9",
+  "version": "2.2.21",
   "description": "Cavalry local-first desktop finance app powered by Tauri.",
   "author": "Cavalry",
   "license": "Apache-2.0",
@@ -40,6 +40,7 @@
     "test": "npm run test:unit && npm run test:renderer",
     "test:unit": "vitest run",
     "test:renderer": "vitest run --config vitest.renderer.config.mjs",
+    "test:cloudkit:native": "node scripts/verify-cloudkit-durability.mjs && node scripts/verify-cloudkit-account-events.mjs && node scripts/verify-cloudkit-records.mjs",
     "test:integration": "vitest run tests/application tests/host",
     "test:e2e": "npm run build && node scripts/core-dom-smoke.mjs",
     "check": "npm run lint && npm run typecheck && npm run build && npm run test && npm run sidecar:smoke && npm run recovery:smoke",
@@ -66,7 +67,7 @@
     "jsdom": "^26.0.0",
     "prettier": "^3.9.6",
     "typescript": "^7.0.2",
-    "vite": "7.3.6",
+    "vite": "7.3.8",
     "vitest": "^4.1.10"
   },
   "engines": {

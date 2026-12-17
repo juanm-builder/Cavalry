@@ -99,6 +99,47 @@ function makePorts(overrides = {}) {
 }
 
 describe('finance application composition', () => {
+  it('opens dashboard customization, applies saved visibility, and keeps canceled changes out of the workbook', async () => {
+    const user = userEvent.setup();
+    const { ports, save } = makePorts();
+    const workbook = makeApplicationWorkbook();
+    workbook.settings.dashboardLayout = [
+      { id: 'money_shape', visible: true },
+      { id: 'command', visible: false },
+      { id: 'flows', visible: true }
+    ];
+    const app = render(<AppShell initialWorkbook={workbook} ports={ports} routeId="dashboard" />);
+    const visibleModules = () =>
+      [...app.container.querySelectorAll('[data-dashboard-module]')].map(
+        (node) => node.dataset.dashboardModule
+      );
+    const open = async () => {
+      await user.click(screen.getByRole('button', { name: 'Customize', exact: true }));
+      return within(await screen.findByRole('dialog', { name: 'Customize dashboard' }));
+    };
+    expect(visibleModules()).toEqual(['money_shape', 'flows']);
+    let dialog = await open();
+    await user.click(dialog.getByRole('button', { name: 'Reset defaults' }));
+    expect(dialog.getByRole('checkbox', { name: 'Net worth and cash flow' }).checked).toBe(true);
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(visibleModules()).toEqual(['money_shape', 'flows']);
+    expect(save).not.toHaveBeenCalled();
+
+    dialog = await open();
+    await user.click(dialog.getByRole('button', { name: 'Reset defaults' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Assets and obligations' }));
+    await user.click(dialog.getByRole('button', { name: 'Apply' }));
+    expect(screen.queryByRole('dialog', { name: 'Customize dashboard' })).toBeNull();
+    expect(visibleModules()).toEqual(['command', 'flows']);
+    await waitFor(() =>
+      expect(save.mock.calls.at(-1)?.[0].settings.dashboardLayout).toEqual([
+        { id: 'command', visible: true },
+        { id: 'flows', visible: true },
+        { id: 'money_shape', visible: false }
+      ])
+    );
+  });
+
   it('opens the account wizard from the global quick-add shortcut', async () => {
     const user = userEvent.setup();
     const { ports } = makePorts();
@@ -205,7 +246,7 @@ describe('finance application composition', () => {
       <AppShell initialWorkbook={makeApplicationWorkbook()} ports={ports} routeId="budgets" />
     );
 
-    await user.click(screen.getByRole('button', { name: 'Create budget' }));
+    await user.click(screen.getByRole('button', { name: 'Add spending plan' }));
     const editor = await screen.findByRole('dialog', { name: 'Budget editor' });
     await user.click(within(editor).getByRole('combobox', { name: 'Budget category' }));
     await user.click(screen.getByRole('option', { name: 'Food' }));
@@ -230,7 +271,7 @@ describe('finance application composition', () => {
     const { ports, save } = makePorts();
     render(<AppShell initialWorkbook={workbook} ports={ports} routeId="budgets" />);
 
-    await user.click(screen.getByRole('button', { name: 'Create budget' }));
+    await user.click(screen.getByRole('button', { name: 'Add spending plan' }));
     const editor = await screen.findByRole('dialog', { name: 'Budget editor' });
     await user.type(within(editor).getByLabelText('Planned amount'), '2400');
     await user.type(within(editor).getByLabelText('Budget notes'), 'Monthly trip contribution');
@@ -270,7 +311,7 @@ describe('finance application composition', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Next month' }));
-    await user.click(screen.getByRole('button', { name: 'Create budget' }));
+    await user.click(screen.getByRole('button', { name: 'Add spending plan' }));
     const editor = await screen.findByRole('dialog', { name: 'Budget editor' });
     expect(within(editor).getByText('August 2026')).not.toBeNull();
     await user.click(within(editor).getByRole('combobox', { name: 'Budget category' }));
@@ -454,7 +495,9 @@ describe('finance application composition', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Add bill or subscription' })).toBeNull();
     expect(screen.queryAllByRole('alert').map((alert) => alert.textContent)).toEqual([]);
-    await waitFor(() => expect(save).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(save.mock.calls.at(-1)?.[0]?.recurringItems.at(-1)?.name).toBe('Internet')
+    );
     const savedWorkbook = save.mock.calls.at(-1)[0];
     const createdCategory = savedWorkbook.categories.find(
       (category) => category.name === 'Trip Fund'
@@ -466,6 +509,6 @@ describe('finance application composition', () => {
     });
     expect((await screen.findAllByText('Internet')).length).toBeGreaterThan(0);
 
-    expect(screen.getByRole('button', { name: /Find recurring charges/ })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Find recurring/ })).not.toBeNull();
   });
 });

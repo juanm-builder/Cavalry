@@ -27,7 +27,33 @@ describe('csv import parser', () => {
   it('parses common money formats without guessing blank values', () => {
     expect(parseCsvNumber('1,234.50')).toBe(1234.5);
     expect(parseCsvNumber('(1,234.50)')).toBe(-1234.5);
+    expect(parseCsvNumber('₱1,234.50')).toBe(1234.5);
+    expect(parseCsvNumber('PHP -250.00')).toBe(-250);
+    expect(parseCsvNumber('-.50 USD')).toBe(-0.5);
     expect(Number.isNaN(parseCsvNumber(''))).toBe(true);
+  });
+
+  it('rejects malformed amounts instead of silently joining unrelated digits', () => {
+    for (const value of [
+      '1e3',
+      '12,50',
+      '1.234,50',
+      '1x2',
+      '1 2',
+      '1%',
+      '(10',
+      '--10',
+      '10-',
+      'foo123'
+    ]) {
+      expect(parseCsvNumber(value), value).toBeNaN();
+    }
+  });
+
+  it('does not join text after a closing quote to the quoted amount', () => {
+    const parsed = parseCsv('date,amount\n2026-06-02,"10"2');
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors[0]).toMatchObject({ code: 'stray_quote', lineNumber: 2 });
   });
 
   it('reports unclosed quoted fields as parse errors', () => {

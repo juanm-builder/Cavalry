@@ -1,7 +1,9 @@
 // Reporting preserves the established posted-flow classification used by schema-v2 workbooks.
 
-import { roundMoney } from '../money.js';
+import { addCategoryTotals, getTransactionCategoryAllocations } from './category-splits.js';
+import { normalizeDateKey, roundMoney } from '../money.js';
 import {
+  addCashMovement,
   createTransactionContributionReader,
   getTransactionContributions
 } from './transaction-contributions.js';
@@ -18,33 +20,13 @@ function formatISODate(date) {
   ].join('-');
 }
 
-function parseISODate(value) {
-  const match = String(value || '')
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) {
-    return null;
-  }
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return date.getFullYear() === Number(match[1]) &&
-    date.getMonth() === Number(match[2]) - 1 &&
-    date.getDate() === Number(match[3])
-    ? date
-    : null;
-}
-
-function normalizeDateKey(value) {
-  const direct = String(value || '')
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (direct) {
-    return parseISODate(direct[0]) ? direct[0] : '';
+function normalizeRangeDate(value) {
+  if (value == null || value === '') return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return normalizeDateKey(value);
   }
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  return formatISODate(date);
+  return Number.isNaN(date.getTime()) ? '' : formatISODate(date);
 }
 
 function normalizeMonthValue(value) {
@@ -82,8 +64,8 @@ function isTransactionWithinDateRange(transaction, start, end) {
 }
 
 function getTransactionsForDateRange(transactions, startDate, endDate) {
-  const start = normalizeDateKey(startDate);
-  const end = normalizeDateKey(endDate);
+  const start = normalizeRangeDate(startDate);
+  const end = normalizeRangeDate(endDate);
   return asArray(transactions).filter((transaction) => {
     return isTransactionWithinDateRange(transaction, start, end);
   });
@@ -128,6 +110,14 @@ export function flowKindMatches(kind, requestedType) {
   return false;
 }
 
+function flowAmount(contribution, type) {
+  const cash = contribution.metrics.cashFlow;
+  if (type === 'inflow') return Math.max(0, cash);
+  if (type === 'outflow') return Math.max(0, -cash);
+  if (type === 'both') return cash;
+  return contribution.signedBaseAmount;
+}
+
 export function getFlowTransactions(workbook, rangeOrMonthKey, type, options = {}) {
   const fallbackRange = options.defaultRange || {};
   const range =
@@ -139,18 +129,23 @@ export function getFlowTransactions(workbook, rangeOrMonthKey, type, options = {
     workbook && workbook.transactions ? workbook.transactions : [],
     range && range.start,
     range && range.end
-  ).filter((transaction) => flowKindMatches(readContribution(transaction).flowKind, type));
+  ).filter((transaction) => {
+    const contribution = readContribution(transaction);
+    if (['both', 'outflow', 'inflow'].includes(type))
+      return contribution.resolved && flowAmount(contribution, type) !== 0;
+    return flowKindMatches(contribution.flowKind, type);
+  });
 }
 
-export function getFlowBreakdown(workbook, transactions) {
+export function getFlowBreakdown(workbook, transactions, type) {
   // Imported identifiers may also be Object prototype names.
   const categoryTotals = Object.create(null);
   const readContribution = createTransactionContributionReader(workbook);
   asArray(transactions).forEach((transaction) => {
     const contribution = readContribution(transaction);
-    const categoryId = contribution.categoryId;
-    categoryTotals[categoryId] = roundMoney(
-      (categoryTotals[categoryId] || 0) + contribution.signedBaseAmount
+    addCategoryTotals(
+      categoryTotals,
+      getTransactionCategoryAllocations(transaction, flowAmount(contribution, type))
     );
   });
   return Object.keys(categoryTotals)
@@ -172,16 +167,16 @@ export function getMonthlyFlowBreakdown(workbook, monthKey, type, options = {}) 
   const readContribution = createTransactionContributionReader(workbook);
   return {
     transactions,
-    rows: getFlowBreakdown(workbook, transactions),
+    rows: getFlowBreakdown(workbook, transactions, type),
     total: roundMoney(
       transactions.reduce((sum, transaction) => {
-        return sum + readContribution(transaction).signedBaseAmount;
+        return sum + flowAmount(readContribution(transaction), type);
       }, 0)
     )
   };
 }
 
-export function getPeriodActivitySummary(workbook, range, _options = {}) {
+export function getPeriodActivitySummary(workbook, range) {
   const transactions = getTransactionsForDateRange(
     workbook && workbook.transactions ? workbook.transactions : [],
     range && range.start,
@@ -192,6 +187,7 @@ export function getPeriodActivitySummary(workbook, range, _options = {}) {
     expense: 0,
     savings: 0,
     debt: 0,
+    inflow: 0,
     outflow: 0,
     net: 0,
     categoryTotals: Object.create(null),
@@ -200,6 +196,7 @@ export function getPeriodActivitySummary(workbook, range, _options = {}) {
   const readContribution = createTransactionContributionReader(workbook);
   transactions.forEach((transaction) => {
     const contribution = readContribution(transaction);
+    addCashMovement(summary, contribution);
     const kind = contribution.flowKind;
     const amount = contribution.signedBaseAmount;
     if (kind === 'inflow') {
@@ -212,14 +209,12 @@ export function getPeriodActivitySummary(workbook, range, _options = {}) {
       summary.debt = roundMoney(summary.debt + amount);
     }
     if (kind === 'inflow' || kind === 'expense' || kind === 'savings' || kind === 'debt') {
-      const categoryId = contribution.categoryId;
-      summary.categoryTotals[categoryId] = roundMoney(
-        (summary.categoryTotals[categoryId] || 0) + amount
+      addCategoryTotals(
+        summary.categoryTotals,
+        getTransactionCategoryAllocations(transaction, amount)
       );
     }
   });
-  summary.outflow = roundMoney(summary.expense + summary.savings + summary.debt);
-  summary.net = roundMoney(summary.income - summary.outflow);
   summary.categoryTotals = { ...summary.categoryTotals };
   return summary;
 }

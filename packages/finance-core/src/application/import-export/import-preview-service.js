@@ -1,6 +1,7 @@
 import { normalizeDateKey, roundMoney } from '../../domain/money.js';
 import { buildManualLedgerTransaction } from '../../domain/ledger/transactions.js';
 import { normalizeCsvHeader, parseCsv, parseCsvNumber } from './csv-import-parser.js';
+import { getCsvPrimaryAccountId } from './csv-transaction-account.js';
 
 const COLUMN_ALIASES = Object.freeze({
   transactionId: ['transaction_id', 'id'],
@@ -14,6 +15,8 @@ const COLUMN_ALIASES = Object.freeze({
   accountId: ['account_id', 'primary_account_id'],
   category: ['category', 'category_name'],
   categoryId: ['category_id'],
+  categorySplits: ['category_splits'],
+  fxRateToBase: ['fx_rate_to_base'],
   template: ['template', 'type', 'direction', 'transaction_type'],
   note: ['note', 'notes'],
   reference: ['reference', 'ref']
@@ -58,13 +61,8 @@ function parseDate(value) {
   if (!slash) {
     return '';
   }
-  const month = Number(slash[1]);
-  const day = Number(slash[2]);
-  const year = Number(slash[3]);
-  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31)) {
-    return '';
-  }
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const [, month, day, year] = slash;
+  return normalizeDateKey(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`);
 }
 
 function mapColumns(headers, overrides = {}) {
@@ -186,11 +184,11 @@ function parseAmount(row, mapping) {
   if (hasDebit || hasCredit) {
     const debit = hasDebit ? parseCsvNumber(debitRaw) : 0;
     const credit = hasCredit ? parseCsvNumber(creditRaw) : 0;
-    if (hasDebit && !Number.isFinite(debit)) {
-      issues.push(makeIssue('error', 'invalid_debit', 'Debit amount is not a valid number.'));
+    if (!Number.isFinite(debit) || debit < 0) {
+      issues.push(makeIssue('error', 'invalid_debit', 'Debit must be a non-negative number.'));
     }
-    if (hasCredit && !Number.isFinite(credit)) {
-      issues.push(makeIssue('error', 'invalid_credit', 'Credit amount is not a valid number.'));
+    if (!Number.isFinite(credit) || credit < 0) {
+      issues.push(makeIssue('error', 'invalid_credit', 'Credit must be a non-negative number.'));
     }
     if (Number.isFinite(debit) && debit > 0 && Number.isFinite(credit) && credit > 0) {
       issues.push(
@@ -237,7 +235,13 @@ function templateFromText(value) {
     return 'expense_paid';
   if (['expense_charged', 'charge', 'charged', 'credit_card'].includes(key))
     return 'expense_charged';
-  if (['transfer', 'debt_payment', 'liability_payment', 'opening_balance'].includes(key))
+  if (['refund', 'merchant_refund', 'chargeback', 'reversal'].includes(key))
+    return 'merchant_refund';
+  if (
+    ['transfer', 'debt_payment', 'liability_payment', 'opening_balance', 'manual_journal'].includes(
+      key
+    )
+  )
     return key;
   return '';
 }
@@ -249,13 +253,14 @@ function deriveTemplate({ explicitTemplate, amountDirection, account, category, 
       template === 'transfer' ||
       template === 'debt_payment' ||
       template === 'liability_payment' ||
-      template === 'opening_balance'
+      template === 'opening_balance' ||
+      template === 'manual_journal'
     ) {
       issues.push(
         makeIssue(
           'error',
           'unsupported_template',
-          'CSV import currently supports income and expense rows only.',
+          'CSV import supports income, expense and merchant refund rows only.',
           { template }
         )
       );
@@ -291,8 +296,8 @@ function deriveTemplate({ explicitTemplate, amountDirection, account, category, 
   return '';
 }
 
-function validateResolvedShape(account, category, template, issues) {
-  if (category && !category.linkedAccountId) {
+function validateResolvedShape(account, category, template, amountDirection, accountsById, issues) {
+  if (category && !accountsById.has(asString(category.linkedAccountId))) {
     issues.push(
       makeIssue(
         'error',
@@ -303,6 +308,32 @@ function validateResolvedShape(account, category, template, issues) {
         }
       )
     );
+  }
+  const receivesFunds = template === 'income_received' || template === 'merchant_refund';
+  if (template && amountDirection && receivesFunds !== (amountDirection === 'income')) {
+    issues.push(
+      makeIssue(
+        'error',
+        'amount_direction_mismatch',
+        'The amount direction conflicts with the transaction type or category.'
+      )
+    );
+  }
+  if (template === 'merchant_refund') {
+    if (category?.type !== 'expense') {
+      issues.push(
+        makeIssue('error', 'category_type_mismatch', 'Refunds require an expense category.')
+      );
+    }
+    if (!['asset', 'liability'].includes(account?.group)) {
+      issues.push(
+        makeIssue(
+          'error',
+          'account_type_mismatch',
+          'Refunds require an asset or liability account.'
+        )
+      );
+    }
   }
   if (template === 'income_received') {
     if (!(category && category.type === 'income')) {
@@ -346,79 +377,63 @@ function validateResolvedShape(account, category, template, issues) {
   }
 }
 
-function getPrimaryAccountId(workbook, transaction) {
-  const accountsById = new Map(
-    (Array.isArray(workbook && workbook.accounts) ? workbook.accounts : []).map((account) => [
-      asString(account.id),
-      account
-    ])
-  );
-  const template = asString(transaction && transaction.template);
-  if (transaction && transaction.primaryAccountId) {
-    return asString(transaction.primaryAccountId);
-  }
-  const lines = Array.isArray(transaction && transaction.lines) ? transaction.lines : [];
-  if (template === 'income_received') {
-    const line = lines.find(
-      (item) =>
-        item.direction === 'debit' &&
-        accountsById.get(asString(item.accountId)) &&
-        accountsById.get(asString(item.accountId)).group === 'asset'
-    );
-    return line ? asString(line.accountId) : '';
-  }
-  if (template === 'expense_charged') {
-    const line = lines.find(
-      (item) =>
-        item.direction === 'credit' &&
-        accountsById.get(asString(item.accountId)) &&
-        accountsById.get(asString(item.accountId)).group === 'liability'
-    );
-    return line ? asString(line.accountId) : '';
-  }
-  const line = lines.find(
-    (item) =>
-      item.direction === 'credit' &&
-      accountsById.get(asString(item.accountId)) &&
-      accountsById.get(asString(item.accountId)).group === 'asset'
-  );
-  return line ? asString(line.accountId) : '';
+function duplicateKey(workbook, transaction, accountsById) {
+  // A reordered split is the same purchase, but a different allocation is not.
+  const splits = transaction.categorySplits;
+  const allocation =
+    Array.isArray(splits) && splits.length
+      ? splits
+          .map((part) => [part?.categoryId, Number(part?.amount)])
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      : asString(transaction.categoryId);
+  return JSON.stringify([
+    asString(transaction.date),
+    roundMoney(transaction.amount),
+    normalizeCurrency(transaction.originalCurrency || transaction.currency, workbook),
+    allocation,
+    getCsvPrimaryAccountId(transaction, accountsById),
+    textKey(transaction.description),
+    transaction.template === 'merchant_refund'
+  ]);
 }
 
-function findDuplicateTransaction(workbook, candidate) {
-  const candidateAccountId = getPrimaryAccountId(workbook, candidate);
-  const candidateDescription = textKey(candidate && candidate.description);
-  return (
-    (Array.isArray(workbook && workbook.transactions) ? workbook.transactions : []).find(
-      (transaction) => {
-        return (
-          asString(transaction && transaction.date) === asString(candidate && candidate.date) &&
-          roundMoney(Number(transaction && transaction.amount) || 0) ===
-            roundMoney(Number(candidate && candidate.amount) || 0) &&
-          asString(transaction && transaction.categoryId) ===
-            asString(candidate && candidate.categoryId) &&
-          getPrimaryAccountId(workbook, transaction) === candidateAccountId &&
-          textKey(transaction && transaction.description) === candidateDescription
-        );
-      }
-    ) || null
-  );
+function buildPreviewLookups(workbook) {
+  const accountLookup = buildLookup(workbook.accounts, 'account');
+  const categoryLookup = buildLookup(workbook.categories, 'category');
+  const existing = new Map();
+  for (const transaction of Array.isArray(workbook.transactions) ? workbook.transactions : []) {
+    if (!transaction) continue;
+    const key = duplicateKey(workbook, transaction, accountLookup.byId);
+    if (!existing.has(key)) existing.set(key, transaction);
+  }
+  return { accountLookup, categoryLookup, existing, imported: new Map() };
 }
 
 function createPreviewId(prefix, index, rowNumber) {
   return `${prefix}_preview_${String(rowNumber)}_${String(index)}`;
 }
 
-function buildRowPreview(workbook, row, rowIndex, mapping, options) {
+function buildRowPreview(workbook, row, rowIndex, mapping, options, lookups) {
   const issues = Array.isArray(row.issues) ? row.issues.slice() : [];
-  const accountLookup = buildLookup(workbook && workbook.accounts, 'account');
-  const categoryLookup = buildLookup(workbook && workbook.categories, 'category');
+  const { accountLookup, categoryLookup, existing, imported } = lookups;
   const date = parseDate(valueFor(row, mapping, 'date'));
   if (!date) {
     issues.push(makeIssue('error', 'date_invalid', 'Enter a valid transaction date.'));
   }
   const amountResult = parseAmount(row, mapping);
   issues.push(...amountResult.issues);
+  const rateText = asString(valueFor(row, mapping, 'fxRateToBase'));
+  const fxRateToBase = Number(rateText);
+  if (
+    rateText &&
+    (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(rateText) ||
+      !Number.isFinite(fxRateToBase) ||
+      fxRateToBase <= 0)
+  ) {
+    issues.push(
+      makeIssue('error', 'invalid_fx_rate', 'Enter a positive exchange rate to the base currency.')
+    );
+  }
   const accountMatch = resolveLookupValue(
     accountLookup,
     valueFor(row, mapping, 'accountId'),
@@ -439,13 +454,21 @@ function buildRowPreview(workbook, row, rowIndex, mapping, options) {
     category: categoryMatch.value,
     issues
   });
-  validateResolvedShape(accountMatch.value, categoryMatch.value, template, issues);
+  validateResolvedShape(
+    accountMatch.value,
+    categoryMatch.value,
+    template,
+    amountResult.direction,
+    accountLookup.byId,
+    issues
+  );
 
   const fields = {
     template,
     date,
     description: asString(valueFor(row, mapping, 'description')),
     amount: amountResult.amount,
+    ...(rateText && fxRateToBase > 0 && Number.isFinite(fxRateToBase) ? { fxRateToBase } : {}),
     currency: normalizeCurrency(valueFor(row, mapping, 'currency'), workbook),
     primaryAccountId: accountMatch.value ? asString(accountMatch.value.id) : '',
     categoryId: categoryMatch.value ? asString(categoryMatch.value.id) : '',
@@ -455,6 +478,29 @@ function buildRowPreview(workbook, row, rowIndex, mapping, options) {
       `csv:${String(row.lineNumber || rowIndex + 2)}`
   };
 
+  const splitText = asString(valueFor(row, mapping, 'categorySplits'));
+  if (splitText) {
+    try {
+      fields.categorySplits = JSON.parse(splitText);
+      if (
+        !Array.isArray(fields.categorySplits) ||
+        fields.categorySplits.length < 2 ||
+        fields.categorySplits[0]?.categoryId !== fields.categoryId
+      ) {
+        issues.push(
+          makeIssue(
+            'error',
+            'invalid_category_splits',
+            'Invalid split categories or primary category.'
+          )
+        );
+      }
+    } catch {
+      issues.push(
+        makeIssue('error', 'invalid_category_splits', 'Could not read the split categories.')
+      );
+    }
+  }
   let transaction = null;
   if (!hasError(issues)) {
     try {
@@ -463,7 +509,12 @@ function buildRowPreview(workbook, row, rowIndex, mapping, options) {
         reference: fields.reference,
         createId: (prefix, index) => createPreviewId(prefix, index, row.lineNumber || rowIndex + 2)
       });
-      const duplicate = findDuplicateTransaction(workbook, transaction);
+      const key = duplicateKey(workbook, transaction, accountLookup.byId);
+      const duplicate = existing.get(key);
+      const sourceId = asString(valueFor(row, mapping, 'transactionId'));
+      const sourceKey = sourceId
+        ? JSON.stringify([sourceId])
+        : JSON.stringify([key, asString(valueFor(row, mapping, 'reference')), fields.note]);
       if (duplicate) {
         issues.push(
           makeIssue(
@@ -475,6 +526,15 @@ function buildRowPreview(workbook, row, rowIndex, mapping, options) {
             }
           )
         );
+      } else if (imported.has(sourceKey)) {
+        const lineNumber = imported.get(sourceKey);
+        issues.push(
+          makeIssue('warning', 'duplicate_candidate', `This row matches CSV line ${lineNumber}.`, {
+            lineNumber
+          })
+        );
+      } else if (!hasWarning(issues)) {
+        imported.set(sourceKey, row.lineNumber || rowIndex + 2);
       }
     } catch (error) {
       issues.push(
@@ -524,12 +584,15 @@ function summarizeRows(rows, parseResult) {
 export function buildImportPreview(workbook, csvText, options = {}) {
   const parseResult = typeof csvText === 'string' ? parseCsv(csvText) : csvText;
   const mapping = mapColumns(parseResult && parseResult.normalizedHeaders, options.mapping || {});
-  const rows = (parseResult && Array.isArray(parseResult.rows) ? parseResult.rows : []).map(
-    (row, index) => {
-      return buildRowPreview(workbook || {}, row, index, mapping, options);
-    }
-  );
   const parseErrors = parseResult && Array.isArray(parseResult.errors) ? parseResult.errors : [];
+  // Structural errors can change which value belongs to a column. Never build
+  // an applicable preview from a file with ambiguous headers or broken quoting.
+  const sourceRows =
+    !hasError(parseErrors) && Array.isArray(parseResult?.rows) ? parseResult.rows : [];
+  const lookups = sourceRows.length ? buildPreviewLookups(workbook || {}) : null;
+  const rows = sourceRows.map((row, index) =>
+    buildRowPreview(workbook || {}, row, index, mapping, options, lookups)
+  );
   return {
     ok:
       parseErrors.every((issue) => issue.severity !== 'error') &&

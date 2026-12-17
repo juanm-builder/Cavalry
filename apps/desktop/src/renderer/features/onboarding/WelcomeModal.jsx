@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { createPortal } from 'react-dom';
 
 import cavalryMark from '../../assets/cavalry-mark.png';
@@ -13,15 +14,15 @@ function Icon({ name, className = '' }) {
 const WELCOME_POINTS = Object.freeze([
   {
     id: 'private',
-    icon: 'auto_awesome',
-    title: 'Your data stays with you',
-    body: 'Your financial data is stored locally on your Mac. You are in control.'
+    icon: 'lock',
+    title: 'Choose where to save',
+    body: 'Keep your workbook on this Mac or turn on iCloud sync in Settings.'
   },
   {
     id: 'assistant',
     icon: 'forum',
-    title: 'AI that works for you',
-    body: 'Ask questions, get insights, and let Cavalry help you take action.'
+    title: 'Ask about your finances',
+    body: 'Connect an assistant in Settings to ask about spending, bills and budgets.'
   },
   {
     id: 'early-access',
@@ -40,6 +41,7 @@ export function WelcomeModal({ onDismiss, onGetStarted }) {
         aria-labelledby="onboarding-welcome-title"
         aria-modal="true"
         className="modal-card onboarding-welcome"
+        ref={manageDialogFocus}
         role="dialog"
       >
         <header className="onboarding-welcome-header">

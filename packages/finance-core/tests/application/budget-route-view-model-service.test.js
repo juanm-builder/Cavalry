@@ -49,6 +49,72 @@ function ids(rows) {
 }
 
 describe('budget route view-model service', () => {
+  it('keeps receipts for zero-net spending and exposes missing rates without adding unverified amounts', () => {
+    const workbook = makeBudgetWorkbook();
+    workbook.sheets[0].budgets = [];
+    workbook.transactions = [
+      makeTransaction({ id: 'sale', categoryId: 'food', amount: 100 }),
+      makeTransaction({
+        id: 'refund',
+        template: 'merchant_refund',
+        categoryId: 'food',
+        amount: 100
+      }),
+      makeTransaction({
+        id: 'euro',
+        categoryId: 'shopping',
+        originalCurrency: 'EUR',
+        amount: 10,
+        baseAmount: 0
+      })
+    ];
+    workbook.recurringItems = [
+      {
+        id: 'bill',
+        name: 'Online service',
+        categoryId: 'subscriptions',
+        amount: 10,
+        currency: 'EUR',
+        anchorDate: '2026-06-04',
+        frequency: 'Monthly',
+        isActive: true
+      }
+    ];
+    const model = buildBudgetRouteViewModel(workbook, {
+      range: { start: '2026-06-01', end: '2026-06-30' }
+    });
+    expect(model.summary).toMatchObject({ spent: 0, committedSpending: 0 });
+    expect(model.categoryRows.find((row) => row.categoryId === 'food')?.receipt).toMatchObject({
+      includedCount: 2,
+      value: 0
+    });
+    expect(model.trust.unresolvedCount).toBe(2);
+    expect(model.trust.warnings).toContainEqual(expect.objectContaining({ transactionId: 'euro' }));
+    expect(ids(model.sections.needsAttention).sort()).toEqual(['shopping', 'subscriptions']);
+  });
+
+  it.each(['__proto__', 'constructor', 'toString'])(
+    'keeps receipts and plans for category %s',
+    (id) => {
+      const workbook = makeBudgetWorkbook();
+      workbook.categories.push({ id, name: 'Imported', type: 'expense' });
+      workbook.sheets[0].budgets = [{ categoryId: id, planned: 150 }];
+      workbook.transactions = [makeTransaction({ categoryId: id, amount: 75 })];
+      const model = buildBudgetRouteViewModel(workbook, {
+        range: { start: '2026-06-01', end: '2026-06-30' }
+      });
+      expect(model.summary).toMatchObject({ spent: 75, totalBudget: 150 });
+      expect(model.planVsActual.trustedPlannedByCategory).toEqual({ [id]: 150 });
+      expect(model.categoryRows[0]).toMatchObject({
+        categoryId: id,
+        actual: 75,
+        planned: 150,
+        receipt: { value: 75 },
+        commitmentRows: []
+      });
+    }
+  );
+
   it('builds empty budget route data for missing workbooks', () => {
     const model = buildBudgetRouteViewModel(null, {
       range: {
@@ -92,6 +158,22 @@ describe('budget route view-model service', () => {
     });
     expect(model.categoryRows).toEqual([]);
     expect(model.spendingRows).toEqual([]);
+  });
+
+  it('identifies the payment account from ledger lines for category transaction filters', () => {
+    const model = buildBudgetRouteViewModel(makeBudgetWorkbook(), {
+      range: { start: '2026-06-01', end: '2026-06-30' },
+      currentDate: '2026-06-30'
+    });
+    expect(
+      model.categoryRows.find((row) => row.category.id === 'food').transactions[0]
+    ).toMatchObject({ id: 'txn-food-cash', accountId: 'cash', accountName: 'Cash', amount: 250 });
+    expect(
+      model.categoryRows.find((row) => row.category.id === 'subscriptions').transactions[0]
+    ).toMatchObject({ id: 'txn-subscription', accountId: 'bank', amount: 499 });
+    expect(
+      model.categoryRows.find((row) => row.category.id === 'shopping').transactions[0]
+    ).toMatchObject({ id: 'txn-card-shopping', accountId: 'credit-card', amount: 1200 });
   });
 
   it('builds planned category rows when a budget has no activity', () => {

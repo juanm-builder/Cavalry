@@ -22,6 +22,23 @@ import {
 import { cloneFixture } from '../fixtures/core-workbook-fixtures.js';
 
 describe('account balances', () => {
+  it('reads each transaction date only once for a complete as-of snapshot', () => {
+    const workbook = makeNormalAccountWorkbook();
+    let dateReads = 0;
+    for (const transaction of workbook.transactions) {
+      const date = transaction.date;
+      Object.defineProperty(transaction, 'date', {
+        get() {
+          dateReads += 1;
+          return date;
+        }
+      });
+    }
+    const snapshot = getAccountBalanceSnapshotAsOf(workbook, '2026-06-30');
+    expect(snapshot.historical.cash).toBe(-250);
+    expect(dateReads).toBe(workbook.transactions.length);
+  });
+
   it('includes negative asset and liability balances in net position and honors date cutoffs', () => {
     const workbook = {
       currency: 'PHP',

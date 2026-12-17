@@ -291,6 +291,23 @@ describe('Bills route view-model service', () => {
     ]);
   });
 
+  it('uses the remaining balance for partial payments in the due-soon total', () => {
+    const rows = [
+      makeRow({ id: 'upcoming', amount: 125, remainingAmount: 0 }),
+      makeRow({ id: 'partial', status: 'Partial', amount: 800, remainingAmount: 250 }),
+      makeRow({
+        id: 'unresolved',
+        status: 'Partial',
+        remainingAmount: 100,
+        baseAmountVerified: false
+      })
+    ];
+    const model = buildBillsRouteViewModel(rows, { today: '2026-07-01', status: 'partial' });
+
+    expect(model.summary).toMatchObject({ totalDueWeek: 375, totalPartial: 250 });
+    expect(model.viewSummary).toMatchObject({ totalDueWeek: 250, totalPartial: 250 });
+  });
+
   it('groups review, partial, and unrecorded rows as attention without double-counting debt', () => {
     const rows = [
       makeRow({ id: 'row-review', amount: 1000, status: 'Review match' }),

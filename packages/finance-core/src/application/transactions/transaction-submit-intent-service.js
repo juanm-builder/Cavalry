@@ -1,5 +1,6 @@
 // Keeps manual transaction submit decisions testable without owning DOM, workbook mutation, save, or render side effects.
 
+import { getCategorySplitIssue, sameCategorySplits } from '../../domain/ledger/category-splits.js';
 import {
   normalizeRecurringFrequency,
   normalizeRecurringKind
@@ -268,6 +269,7 @@ function hasUnchangedPostingShape(workbook, existingTransaction, composerInput) 
       ).toUpperCase() &&
     numericFxRate(composerInput.fxRateToBase || composerInput.usdExpenseRate) ===
       (Number(existingTransaction.fxRateToBase) || 0) &&
+    sameCategorySplits(composerInput.categorySplits, existingTransaction.categorySplits, true) &&
     asLegacyId(composerInput.categoryId) === asLegacyId(existingTransaction.categoryId) &&
     asLegacyId(composerInput.primaryAccountId) === assignments.primaryAccountId &&
     asLegacyId(composerInput.secondaryAccountId) === assignments.secondaryAccountId
@@ -347,16 +349,6 @@ function normalizeDuplicateDescription(value) {
   return asString(value).replace(/\s+/g, ' ').toLowerCase();
 }
 
-function transactionHasAccount(transaction, accountId) {
-  const targetId = asLegacyId(accountId);
-  return !!(
-    targetId &&
-    transaction &&
-    Array.isArray(transaction.lines) &&
-    transaction.lines.some((line) => asLegacyId(line && line.accountId) === targetId)
-  );
-}
-
 function getDuplicateCandidate(workbook, composerInput, existingIndex) {
   if (existingIndex >= 0) {
     return null;
@@ -366,18 +358,38 @@ function getDuplicateCandidate(workbook, composerInput, existingIndex) {
   const description = normalizeDuplicateDescription(composerInput.description);
   const categoryId = asLegacyId(composerInput.categoryId);
   const primaryAccountId = asLegacyId(composerInput.primaryAccountId);
-  if (!(date && amount > 0 && description && categoryId && primaryAccountId)) {
+  const secondaryAccountId = asLegacyId(composerInput.secondaryAccountId);
+  const template = normalizeTemplate(composerInput.template);
+  const movesBetweenAccounts = ['transfer', 'debt_payment', 'liability_payment'].includes(template);
+  const categoryRequired = !movesBetweenAccounts && template !== 'opening_balance';
+  const currency = asString(composerInput.currency || workbook.currency).toUpperCase();
+  if (
+    !(date && amount > 0 && description && primaryAccountId) ||
+    (categoryRequired && !categoryId)
+  ) {
     return null;
   }
   return (
-    getWorkbookTransactions(workbook).find(
-      (transaction) =>
+    getWorkbookTransactions(workbook).find((transaction) => {
+      const sameDetails =
+        normalizeTemplate(transaction && transaction.template) === template &&
+        asString(
+          (transaction && (transaction.originalCurrency || transaction.currency)) ||
+            workbook.currency
+        ).toUpperCase() === currency &&
         normalizeDateKey(transaction && transaction.date) === date &&
         roundMoney(Number(transaction && transaction.amount) || 0) === amount &&
-        asLegacyId(transaction && transaction.categoryId) === categoryId &&
-        normalizeDuplicateDescription(transaction && transaction.description) === description &&
-        transactionHasAccount(transaction, primaryAccountId)
-    ) || null
+        (composerInput.categorySplits?.length ||
+          asLegacyId(transaction && transaction.categoryId) === categoryId) &&
+        sameCategorySplits(transaction.categorySplits, composerInput.categorySplits) &&
+        normalizeDuplicateDescription(transaction && transaction.description) === description;
+      if (!sameDetails) return false;
+      const assignments = existingTransactionAssignments(workbook, transaction);
+      return (
+        assignments.primaryAccountId === primaryAccountId &&
+        (!movesBetweenAccounts || assignments.secondaryAccountId === secondaryAccountId)
+      );
+    }) || null
   );
 }
 
@@ -390,6 +402,18 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
       )
     : -1;
   const isEdit = existingIndex >= 0;
+  if (transactionId && !isEdit) {
+    return {
+      transactionId,
+      existingIndex,
+      isEdit,
+      error: {
+        code: 'update_transaction_not_found',
+        field: 'transactionId',
+        message: 'This transaction was deleted. Close the editor to refresh the ledger.'
+      }
+    };
+  }
 
   const advisorThreadId = asString(getRawValue(rawInput, 'advisorThreadId', ''));
   const advisorMessageId = asString(getRawValue(rawInput, 'advisorMessageId', ''));
@@ -400,9 +424,8 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
     getRawValue(rawInput, 'recurringTrackingMode', 'none')
   );
   const selectedRecurringItemId = asString(getRawValue(rawInput, 'recurringItemId', ''));
-  const recurringOccurrenceDate = normalizeDateKey(
-    getRawValue(rawInput, 'recurringOccurrenceDate', '')
-  );
+  const requestedOccurrenceDate = asString(getRawValue(rawInput, 'recurringOccurrenceDate', ''));
+  const recurringOccurrenceDate = normalizeDateKey(requestedOccurrenceDate);
   const linkedRecurringItem =
     recurringTrackingMode === 'link' && selectedRecurringItemId
       ? getWorkbookRecurringItem(workbook, selectedRecurringItemId)
@@ -418,13 +441,23 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
           code: 'missing_recurring_item',
           message: 'Choose a valid bill or subscription tracker.'
         }
-      : null;
+      : linkedRecurringItem && requestedOccurrenceDate && !recurringOccurrenceDate
+        ? {
+            code: 'invalid_recurring_occurrence_date',
+            message: 'Choose a valid bill occurrence date.'
+          }
+        : null;
   const rawFxRateToBase = getRawValue(
     rawInput,
     'fxRateToBase',
     getRawValue(rawInput, 'usdExpenseRate', '')
   );
   const primaryAccountId = asLegacyId(getRawValue(rawInput, 'primaryAccountId', ''));
+  const existingTransaction = isEdit ? transactions[existingIndex] : null;
+  const categorySplits =
+    rawInput.categorySplits === undefined
+      ? existingTransaction?.categorySplits
+      : rawInput.categorySplits;
   const composerInput = {
     template: routeExpenseTemplateByAccount(
       workbook,
@@ -437,7 +470,11 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
     fxRateToBase: rawFxRateToBase,
     usdExpenseRate: getRawValue(rawInput, 'usdExpenseRate', rawFxRateToBase),
     description: asString(getRawValue(rawInput, 'description', '')),
-    categoryId: asLegacyId(getRawValue(rawInput, 'categoryId', '')),
+    categoryId:
+      Array.isArray(categorySplits) && categorySplits.length
+        ? asLegacyId(categorySplits[0]?.categoryId)
+        : asLegacyId(getRawValue(rawInput, 'categoryId', '')),
+    ...(categorySplits !== undefined ? { categorySplits } : {}),
     primaryAccountId,
     secondaryAccountId: asLegacyId(getRawValue(rawInput, 'secondaryAccountId', '')),
     counterpartyId: asLegacyId(getRawValue(rawInput, 'counterpartyId', '')),
@@ -450,8 +487,9 @@ export function buildManualTransactionSubmitIntent(workbook, rawInput = {}) {
         ? asString(transactions[existingIndex] && transactions[existingIndex].recurringItemId)
         : '')
   };
-  const assignmentIssue = buildAssignmentIssue(workbook, composerInput);
-  const existingTransaction = existingIndex >= 0 ? transactions[existingIndex] : null;
+  const assignmentIssue =
+    getCategorySplitIssue(workbook, composerInput, existingTransaction) ||
+    buildAssignmentIssue(workbook, composerInput);
   const preserveExistingPostings = hasUnchangedPostingShape(
     workbook,
     existingTransaction,

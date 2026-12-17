@@ -237,10 +237,12 @@ export function WorkbookLandingScreen({
     const normalizedName = name.trim();
     const normalizedYear = Number(year);
     if (!normalizedName) {
+      event.currentTarget.elements.namedItem('name').focus();
       setValidationError('Give your workbook a name so it is easy to recognize later.');
       return;
     }
     if (!Number.isInteger(normalizedYear) || normalizedYear < 1900 || normalizedYear > 9999) {
+      event.currentTarget.elements.namedItem('year').focus();
       setValidationError('Enter a valid four-digit workbook year.');
       return;
     }
@@ -271,8 +273,8 @@ export function WorkbookLandingScreen({
             <h1>Start a workbook</h1>
           </div>
           {error || validationError ? (
-            <div className="panel-note status-bad" role="alert">
-              {error || validationError}
+            <div className="panel-note status-bad" id="workbook-error" role="alert">
+              {validationError || error}
             </div>
           ) : null}
           <div className="field">
@@ -281,6 +283,7 @@ export function WorkbookLandingScreen({
               <CavalryIcon className="landing-input-icon" name="book_2" />
               <input
                 aria-invalid={!name.trim() && !!validationError}
+                aria-describedby={!name.trim() && validationError ? 'workbook-error' : undefined}
                 autoComplete="off"
                 disabled={busy}
                 id="workbook-name"
@@ -304,6 +307,13 @@ export function WorkbookLandingScreen({
                 <input
                   disabled={busy}
                   id="workbook-year"
+                  aria-invalid={!!name.trim() && !!validationError}
+                  aria-describedby={name.trim() && validationError ? 'workbook-error' : undefined}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                    event.preventDefault();
+                    stepYear(event.key === 'ArrowUp' ? 1 : -1);
+                  }}
                   inputMode="numeric"
                   name="year"
                   onBeforeInput={(event) => {

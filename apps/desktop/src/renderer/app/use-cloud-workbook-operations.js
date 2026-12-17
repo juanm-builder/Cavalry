@@ -12,6 +12,7 @@ import {
   asString,
   errorDetailsFromResult,
   errorMessageFromResult,
+  isCloudWorkbookSyncError,
   normalizeCloudState,
   normalizeConflictNotice,
   stateFromResult
@@ -28,7 +29,7 @@ export function useCloudWorkbookOperations({
   ensureDurableSyncState,
   flushDurableSyncState,
   initialEnrollmentRef,
-  invoke,
+  invoke: invokeRaw,
   localConflictNoticeRef,
   navigate,
   pendingOperationRef,
@@ -38,6 +39,7 @@ export function useCloudWorkbookOperations({
   refreshState,
   resolvedSyncStorage,
   saveStatusRef,
+  saveWorkbook,
   setAutoSyncPreferenceEpoch,
   setLocalConflictNotice,
   setUiState,
@@ -51,7 +53,16 @@ export function useCloudWorkbookOperations({
   return useCallback(
     async (operation, payload = {}) => {
       const operationName = asString(operation);
-      const operationWorkbookId = ['refresh', 'connect', 'disconnect'].includes(operationName)
+      const operationUserId = asString(stateRef.current.user?.id);
+      const invoke = (command, request = {}) =>
+        invokeRaw(command, { ...request, expectedUserId: operationUserId });
+      const operationWorkbookId = [
+        'refresh',
+        'connect',
+        'disconnect',
+        'select-account',
+        'sign-out'
+      ].includes(operationName)
         ? ''
         : asString(payload.workbookId || payload.id || workbookRef.current?.id);
       const operationWorkbookName =
@@ -61,6 +72,13 @@ export function useCloudWorkbookOperations({
         (operationWorkbookId === asString(workbookRef.current?.id)
           ? asString(workbookRef.current?.name)
           : '');
+      const setOperationUiState = (next) =>
+        setUiState((current) =>
+          operationName === 'refresh' && isCloudWorkbookSyncError(current, workbookRef.current?.id)
+            ? { ...current, pendingOperation: next.pendingOperation, notice: next.notice }
+            : next
+        );
+      if (operationName === 'cancel-sign-in') return invoke('cancelAccountSignIn');
       if (pendingOperationRef.current) {
         return {
           ok: false,
@@ -177,7 +195,7 @@ export function useCloudWorkbookOperations({
         }
       }
       pendingOperationRef.current = operationName || 'unknown';
-      setUiState({
+      setOperationUiState({
         ...EMPTY_CLOUD_UI_STATE,
         pendingOperation: operationName,
         errorOperation: operationName,
@@ -189,7 +207,22 @@ export function useCloudWorkbookOperations({
       let openSyncContext = null;
       let deleteSyncContext = null;
       try {
-        if (operationName === 'refresh') {
+        if (['select-account', 'sign-out'].includes(operationName)) {
+          autoSyncSchedulerRef.current?.cancelPending();
+          const currentWorkbook = workbookRef.current;
+          if (currentWorkbook) {
+            const saved =
+              typeof saveWorkbook === 'function' ? await saveWorkbook(currentWorkbook) : null;
+            if (!saved?.ok)
+              throw new Error(
+                saved?.error || 'Save this workbook on your Mac before changing accounts.'
+              );
+          }
+          result =
+            operationName === 'select-account'
+              ? await invoke('selectAccount', { source: asString(payload.source) })
+              : await invoke('signOut');
+        } else if (operationName === 'refresh') {
           result = await invoke('listWorkbooks');
         } else if (operationName === 'connect' || operationName === 'disconnect') {
           autoSyncSchedulerRef.current?.cancelPending();
@@ -399,8 +432,10 @@ export function useCloudWorkbookOperations({
             payload,
             invoke,
             applyRemoteState,
-            persistMergedWorkbook,
-            publishConflictReport
+            persistMergedWorkbook: (expected, merged) =>
+              persistMergedWorkbook(expected, merged, operationUserId),
+            publishConflictReport: (report) =>
+              publishConflictReport({ ...report, expectedUserId: operationUserId })
           });
           result = reconciliation.result;
           uploadSyncContext = reconciliation.uploadSyncContext || null;
@@ -600,7 +635,7 @@ export function useCloudWorkbookOperations({
           }
           updateWorkbookConflict(currentWorkbookId, false);
           if (['keep-local', 'reconcile'].includes(operationName)) {
-            await clearSharedConflictNotice(currentWorkbookId);
+            await clearSharedConflictNotice(currentWorkbookId, operationUserId);
           }
         } else if (operationName === 'open' && result && result.ok) {
           const workbookId = asString(openSyncContext && openSyncContext.workbookId);
@@ -622,7 +657,7 @@ export function useCloudWorkbookOperations({
           }
           updateWorkbookConflict(workbookId, false);
           if (openSyncContext?.resolvingConflict) {
-            await clearSharedConflictNotice(workbookId);
+            await clearSharedConflictNotice(workbookId, operationUserId);
           }
         } else if (operationName === 'delete' && result && result.ok) {
           const workbookId = asString(deleteSyncContext && deleteSyncContext.workbookId);
@@ -677,7 +712,7 @@ export function useCloudWorkbookOperations({
           const error = errorMessageFromResult(result) || 'The cloud request failed.';
           const failedOperation =
             operationName === 'retry-sync-state' ? 'sync-state' : operationName;
-          setUiState({
+          setOperationUiState({
             ...EMPTY_CLOUD_UI_STATE,
             pendingOperation: '',
             error,
@@ -688,6 +723,7 @@ export function useCloudWorkbookOperations({
             errorWorkbookId: asString(result && result.errorWorkbookId) || operationWorkbookId,
             errorWorkbookName: operationWorkbookName,
             errorStateSyncAt: asString(stateRef.current.lastSyncAt),
+            errorSaveOperationId: asString(result?.saveOperationId),
             failedOperation,
             failedWorkbookId: operationWorkbookId
           });
@@ -696,6 +732,10 @@ export function useCloudWorkbookOperations({
 
         const notices = {
           refresh: 'iCloud workbooks refreshed.',
+          connect: 'iCloud syncing resumed.',
+          disconnect: 'iCloud syncing paused.',
+          'select-account': 'Account connected. Local copies have been kept.',
+          'sign-out': 'Signed out of Cavalry’s iCloud connection. Saved copies have been kept.',
           upload: result.pending
             ? 'Workbook saved locally and queued for iCloud.'
             : 'Workbook saved to iCloud.',
@@ -711,7 +751,7 @@ export function useCloudWorkbookOperations({
             ? 'Workbook removal queued for iCloud.'
             : 'Workbook removed from iCloud.'
         };
-        setUiState({
+        setOperationUiState({
           ...EMPTY_CLOUD_UI_STATE,
           pendingOperation: '',
           notice: notices[operationName] || '',
@@ -721,7 +761,7 @@ export function useCloudWorkbookOperations({
         return result;
       } catch (error) {
         const message = error && error.message ? error.message : 'The iCloud request failed.';
-        setUiState({
+        setOperationUiState({
           ...EMPTY_CLOUD_UI_STATE,
           pendingOperation: '',
           error: message,
@@ -750,7 +790,7 @@ export function useCloudWorkbookOperations({
       ensureDurableSyncState,
       flushDurableSyncState,
       initialEnrollmentRef,
-      invoke,
+      invokeRaw,
       localConflictNoticeRef,
       navigate,
       pendingOperationRef,
@@ -760,6 +800,7 @@ export function useCloudWorkbookOperations({
       refreshState,
       resolvedSyncStorage,
       saveStatusRef,
+      saveWorkbook,
       setAutoSyncPreferenceEpoch,
       setLocalConflictNotice,
       setUiState,

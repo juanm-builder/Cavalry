@@ -100,6 +100,7 @@ private struct CloudKitDiskState: Codable {
   var rejectedDeletes: [String: String]?
   var rejectedDeleteCodes: [String: String]?
   var rejectedDeleteDetails: [String: String]?
+  var recordRecovery: CavalryCloudKitRecordRecovery?
   var lastError: String?
   var lastErrorCode: String?
   var lastErrorDetails: String?
@@ -125,6 +126,7 @@ private struct CloudKitBridgeRequest: Codable {
   let conflictNoticeId: String?
   let refresh: Bool?
   let enabled: Bool?
+  let expectedAccountId: String?
 }
 
 private struct CloudKitAccount: Codable, Sendable {
@@ -147,6 +149,7 @@ private struct CloudKitBridgeResponse: Codable, Sendable {
   let ok: Bool
   var containerIdentifier: String?
   var cloudEnvironment: String?
+  var syncPaused: Bool?
   var code: String?
   var error: String?
   var errorDetails: String?
@@ -215,11 +218,19 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   private let cloudEnvironment: String
   private let zoneID = CKRecordZone.ID(zoneName: cavalryZoneName)
   private let rootURL: URL
-  private let payloadsURL: URL
-  private let stateURL: URL
+  private var payloadsURL: URL
+  private var stateURL: URL
   private var diskState: CloudKitDiskState
   private var lastPersistedState: Data?
   private var stateReadFailed = false
+  private var legacyState: CloudKitDiskState?
+  private var legacyStateReadFailed = false
+  private var verifiedAccountId: String?
+  private var accountStorageError: String?
+  private var ownerEpoch = 0
+  private var accountCheckEpoch = 0
+  private var accountTask: Task<CloudKitAccount, Never>?
+  private var accountTaskId: UUID?
   private var retiredPayloadFiles: Set<String> = []
   private var syncEnabled = true
   private var changingConnection = false
@@ -289,26 +300,11 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       }
     }
 
-    if !stateReadFailed, configuredCloudEnvironment != "Invalid", diskState.subscriptionIdentifier != cavalrySyncStateVersion {
-      // Subscription identity is part of CKSyncEngine's opaque state. Reset
-      // only that state for this one-time migration; Cavalry's local pending
-      // workbooks and downloaded cache remain intact and are re-seeded below.
-      diskState.syncState = nil
-      diskState.subscriptionIdentifier = cavalrySyncStateVersion
-      diskState.zoneReady = false
-      do {
-        let data = try JSONEncoder().encode(diskState)
-        if let previous = lastPersistedState {
-          try previous.write(to: stateURL.appendingPathExtension("previous"), options: [.atomic])
-        }
-        try data.write(to: stateURL, options: [.atomic])
-        lastPersistedState = data
-      } catch {
-        stateReadFailed = true
-      }
-    }
+    legacyState = stateReadFailed ? nil : diskState
+    legacyStateReadFailed = stateReadFailed
+    stateReadFailed = false
 
-    Task { await self.startIfNeeded() }
+    Task { await self.prepareEngine() }
   }
 
   func setEventSink(_ sink: (@Sendable ([String: String]) -> Void)?) {
@@ -362,7 +358,16 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       }
       return .failure("icloud_disconnected", "Connect iCloud to sync this workbook.")
     }
+    let account = await accountState()
+    guard syncEnabled else { return accountChangedFailure() }
+    let workbookOperation = !["status", "sync"].contains(request.operation)
+    if workbookOperation {
+      guard account.status == "available", let ownerId = verifiedAccountId,
+        account.userId == ownerId, request.expectedAccountId == ownerId
+      else { return accountChangedFailure() }
+    }
     startIfNeeded()
+    let operationEpoch = ownerEpoch
     switch request.operation {
     case "status":
       return await statusResponse()
@@ -377,7 +382,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       if request.refresh == true {
         do {
           try await syncNow()
+          guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
         } catch {
+          guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
           if diskState.remote.isEmpty {
             return cloudFailure(error, fallbackCode: "cloud_list_failed")
           }
@@ -495,7 +502,8 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 
   private func startIfNeeded() {
-    guard !stateReadFailed, syncEnabled, cloudEnvironment != "Invalid", engine == nil else { return }
+    guard !stateReadFailed, syncEnabled, cloudEnvironment != "Invalid", engine == nil,
+      let verifiedAccountId, verifiedAccountId == diskState.accountRecordName else { return }
     var configuration = CKSyncEngine.Configuration(
       database: container.privateCloudDatabase,
       stateSerialization: diskState.syncState,
@@ -504,6 +512,12 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     configuration.automaticallySync = true
     let nextEngine = CKSyncEngine(configuration)
     engine = nextEngine
+    seedPendingChanges(into: nextEngine)
+  }
+
+  private func seedPendingChanges(into nextEngine: CKSyncEngine) {
+    guard syncEnabled, engine === nextEngine, let verifiedAccountId,
+      verifiedAccountId == diskState.accountRecordName else { return }
     if !diskState.zoneReady {
       nextEngine.state.add(
         pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))]
@@ -528,10 +542,17 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
 
   private func statusResponse() async -> CloudKitBridgeResponse {
     guard syncEnabled else {
+      let account = await accountState()
       var response = CloudKitBridgeResponse.success()
       response.cloudEnvironment = cloudEnvironment
-      response.account = CloudKitAccount(status: "disconnected", userId: nil)
-      response.pendingCount = 0
+      response.syncPaused = true
+      response.error = accountStorageError
+      let ownerId = account.status == "available" && account.userId == verifiedAccountId
+        ? account.userId : nil
+      response.account = CloudKitAccount(status: "disconnected", userId: ownerId)
+      response.pendingCount = ownerId != nil && ownerId == diskState.accountRecordName
+        ? diskState.pending.count + diskState.pendingDeletes.count + (diskState.pendingConflictNotices?.count ?? 0)
+        : 0
       return response
     }
     let account = await accountState()
@@ -541,6 +562,14 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     response.containerIdentifier = cavalryContainerIdentifier
     response.cloudEnvironment = cloudEnvironment
     response.account = account
+    guard account.status == "available", account.userId == verifiedAccountId else {
+      if account.status == "available" {
+        response.account = CloudKitAccount(status: "could_not_determine", userId: nil)
+      }
+      response.pendingCount = 0
+      response.error = accountStorageError
+      return response
+    }
     response.pendingCount =
       diskState.pending.count + diskState.pendingDeletes.count
       + (diskState.pendingConflictNotices?.count ?? 0)
@@ -554,29 +583,68 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     return response
   }
 
+  private func stopEngineForOwnerChange() {
+    ownerEpoch += 1
+    verifiedAccountId = nil
+    syncTask?.cancel()
+    sendTask?.cancel()
+    syncTask = nil
+    sendTask = nil
+    let previousEngine = engine
+    engine = nil
+    Task { await previousEngine?.cancelOperations() }
+  }
+
+  private func prepareEngine() async {
+    let account = await accountState()
+    guard account.status == "available", account.userId == verifiedAccountId else { return }
+    startIfNeeded()
+  }
+
   private func accountState() async -> CloudKitAccount {
+    if let accountTask { return await accountTask.value }
+    let generation = accountCheckEpoch
+    let taskId = UUID()
+    let task = Task { await self.resolveAccountState(generation: generation) }
+    accountTask = task
+    accountTaskId = taskId
+    let result = await task.value
+    if accountTaskId == taskId {
+      accountTask = nil
+      accountTaskId = nil
+    }
+    return result
+  }
+
+  private func resolveAccountState(generation: Int) async -> CloudKitAccount {
     do {
       let status = try await container.accountStatus()
+      guard generation == accountCheckEpoch else {
+        return CloudKitAccount(status: "could_not_determine", userId: nil)
+      }
       switch status {
       case .available:
-        do {
-          let userId = try await container.userRecordID().recordName
-          if let previous = diskState.accountRecordName, previous != userId {
-            resetForAccountChange(accountRecordName: userId)
-          } else if diskState.accountRecordName == nil {
-            diskState.accountRecordName = userId
-            try? persist()
-          }
-          return CloudKitAccount(status: "available", userId: userId)
-        } catch {
-          // A synthetic identity would make account-scoped merge bases and
-          // autosave preferences reusable by a different Apple Account.
-          // Fail closed until CloudKit can return the real private user ID.
+        let userId = try await container.userRecordID().recordName
+        guard generation == accountCheckEpoch, !userId.isEmpty else {
           return CloudKitAccount(status: "could_not_determine", userId: nil)
         }
+        if verifiedAccountId != userId {
+          stopEngineForOwnerChange()
+          do {
+            try selectOwnerStorage(userId)
+          } catch {
+            accountStorageError = "Cavalry could not safely open this account's saved iCloud state. Local workbooks and other account libraries are preserved. Restart Cavalry to retry."
+            return CloudKitAccount(status: "could_not_determine", userId: nil)
+          }
+          accountStorageError = nil
+          verifiedAccountId = userId
+        }
+        return CloudKitAccount(status: "available", userId: userId)
       case .noAccount:
+        stopEngineForOwnerChange()
         return CloudKitAccount(status: "no_account", userId: nil)
       case .restricted:
+        stopEngineForOwnerChange()
         return CloudKitAccount(status: "restricted", userId: nil)
       case .couldNotDetermine:
         return CloudKitAccount(status: "could_not_determine", userId: nil)
@@ -586,8 +654,168 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         return CloudKitAccount(status: "could_not_determine", userId: nil)
       }
     } catch {
+      // An unknown owner or unreadable account store cannot seed CloudKit.
       return CloudKitAccount(status: "could_not_determine", userId: nil)
     }
+  }
+
+  private func selectOwnerStorage(_ ownerId: String) throws {
+    let directory = CavalryCloudKitOwnerFiles.directory(root: rootURL, ownerId: ownerId)
+    let nextStateURL = directory.appendingPathComponent("sync-state.json")
+    let nextPayloadsURL = directory.appendingPathComponent("payloads", isDirectory: true)
+    if stateURL == nextStateURL, diskState.accountRecordName == ownerId { return }
+    var data = try CavalryCloudKitOwnerFiles.read(directory: directory, ownerId: ownerId) { data in
+      let state = try JSONDecoder().decode(CloudKitDiskState.self, from: data)
+      try self.validatePayloads(in: state, at: nextPayloadsURL)
+    }
+    if data == nil {
+      guard !legacyStateReadFailed else { throw CloudStoreError.invalidPayload }
+      var initial: CloudKitDiskState
+      if let legacyState, legacyState.accountRecordName == ownerId {
+        initial = legacyState
+      } else {
+        // Never enroll unidentified or another owner's pending work here.
+        initial = CloudKitDiskState()
+        initial.accountRecordName = ownerId
+      }
+      if initial.subscriptionIdentifier != cavalrySyncStateVersion {
+        initial.syncState = nil
+        initial.zoneReady = false
+        initial.subscriptionIdentifier = cavalrySyncStateVersion
+      }
+      let encoded = try JSONEncoder().encode(initial)
+      let sourcePayloads = rootURL.appendingPathComponent("payloads", isDirectory: true)
+      try validatePayloads(in: initial, at: sourcePayloads)
+      try CavalryCloudKitOwnerFiles.create(
+        directory: directory, ownerId: ownerId, data: encoded,
+        payloadFiles: referencedPayloadFiles(in: initial), sourcePayloads: sourcePayloads
+      )
+      data = encoded
+    }
+    guard let data else { throw CloudStoreError.invalidPayload }
+    let nextState = try JSONDecoder().decode(CloudKitDiskState.self, from: data)
+    try validatePayloads(in: nextState, at: nextPayloadsURL)
+    // No asynchronous work or old engine can mutate a newly selected owner.
+    diskState = nextState
+    stateURL = nextStateURL
+    payloadsURL = nextPayloadsURL
+    lastPersistedState = data
+    retiredPayloadFiles.removeAll()
+    stateReadFailed = false
+    try prepareRecordRecovery()
+  }
+
+  private func prepareRecordRecovery() throws {
+    guard diskState.recordRecovery == nil else { return }
+    // Older builds advanced CKSyncEngine's token even when decoding failed,
+    // without retaining the rejected ID. Re-fetch once after this upgrade;
+    // pending edits, remote payloads, and the diagnostic remain intact.
+    let legacyFailure = isRemoteSnapshotIssue(diskState.lastErrorCode, diskState.lastError, diskState.lastErrorOperation)
+    diskState.recordRecovery = CavalryCloudKitRecordRecovery(needsFullRefetch: legacyFailure)
+    if legacyFailure { diskState.syncState = nil }
+    try persist()
+  }
+
+  private func rejectRemoteRecord(_ recordName: String) {
+    if diskState.recordRecovery == nil {
+      diskState.recordRecovery = CavalryCloudKitRecordRecovery()
+    }
+    diskState.recordRecovery?.rejectedRecordNames.insert(recordName)
+    diskState.recordRecovery?.nextRetryAt = Date().addingTimeInterval(60)
+  }
+
+  private func resolveRejectedRemoteRecord(_ recordName: String) {
+    diskState.recordRecovery?.rejectedRecordNames.remove(recordName)
+    guard isRemoteSnapshotIssue(diskState.lastErrorCode, diskState.lastError, diskState.lastErrorOperation),
+      diskState.recordRecovery?.rejectedRecordNames.isEmpty == true,
+      diskState.recordRecovery?.needsFullRefetch == false
+    else { return }
+    clearLastError(operation: diskState.lastErrorOperation, workbookId: diskState.lastErrorWorkbookId)
+  }
+
+  private func completeRecordRecoveryFetch() {
+    guard !fetchCycleHadError, diskState.recordRecovery?.needsFullRefetch == true else { return }
+    diskState.recordRecovery?.needsFullRefetch = false
+    guard diskState.recordRecovery?.rejectedRecordNames.isEmpty == true,
+      isRemoteSnapshotIssue(diskState.lastErrorCode, diskState.lastError, diskState.lastErrorOperation)
+    else { return }
+    clearLastError(operation: diskState.lastErrorOperation, workbookId: diskState.lastErrorWorkbookId)
+  }
+
+  private func retryRejectedRemoteRecords(
+    _ recordNames: [String],
+    syncEngine: CKSyncEngine,
+    operationEpoch: Int
+  ) async throws {
+    // Explicit sync retries the durable rejection set once. Incremental fetches
+    // may never return those unchanged records again. No polling or writes are
+    // performed here, and the usual decoder/merge guards still apply.
+    for start in stride(from: 0, to: recordNames.count, by: 100) {
+      guard operationEpoch == ownerEpoch, engine === syncEngine, syncEnabled else {
+        throw CancellationError()
+      }
+      let names = recordNames[start..<min(start + 100, recordNames.count)].filter {
+        diskState.recordRecovery?.rejectedRecordNames.contains($0) == true
+      }
+      guard !names.isEmpty else { continue }
+      let results = try await container.privateCloudDatabase.records(for: names.map(recordID))
+      guard operationEpoch == ownerEpoch, engine === syncEngine, syncEnabled else {
+        throw CancellationError()
+      }
+      var changed = false
+      var deletedWorkbookIds = Set<String>()
+      for name in names {
+        guard let result = results[recordID(name)] else { throw CloudStoreError.invalidPayload }
+        switch result {
+        case .success(let record):
+          guard record.recordID == recordID(name) else { throw CloudStoreError.invalidPayload }
+          let applied = applyFetchedRecord(record)
+          changed = applied || changed
+          if applied, diskState.recordRecovery?.rejectedRecordNames.contains(name) != true,
+            diskState.pending[name] != nil || diskState.pendingConflictNotices?[name] != nil {
+            syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(recordID(name))])
+          }
+        case .failure(let error):
+          guard (error as? CKError)?.code == .unknownItem else { throw error }
+          let workbookId = diskState.pending[name]?.metadata.id ?? diskState.remote[name]?.metadata.id
+          changed = applyFetchedDeletion(recordID(name)) || changed
+          if let workbookId { deletedWorkbookIds.insert(workbookId) }
+        }
+      }
+      try persist()
+      if changed {
+        if deletedWorkbookIds.isEmpty { emit(reason: "fetched") }
+        else {
+          for workbookId in deletedWorkbookIds.sorted() { emit(reason: "deleted", workbookId: workbookId) }
+        }
+      }
+    }
+  }
+
+  private func validatePayloads(in state: CloudKitDiskState, at directory: URL) throws {
+    var expected: [(String, String)] = state.pending.values.map { ($0.payloadFile, $0.payloadHash) }
+    expected += state.remote.values.map { ($0.payloadFile, $0.payloadHash) }
+    let packages = state.remote.values.compactMap(\.conflictPackage)
+      + (state.pendingConflictNotices ?? [:]).values.compactMap(\.conflictPackage)
+    for package in packages {
+      expected.append((package.sourcePayloadFile, package.sourcePayloadHash))
+      if let file = package.basePayloadFile, let hash = package.basePayloadHash {
+        expected.append((file, hash))
+      }
+    }
+    for (name, hash) in expected {
+      guard name == URL(fileURLWithPath: name).lastPathComponent,
+        !name.isEmpty, name != ".", name != ".."
+      else { throw CloudStoreError.invalidPayload }
+      let payload = try Data(contentsOf: directory.appendingPathComponent(name))
+      guard payload.count <= maximumPayloadBytes, sha256(payload) == hash else {
+        throw CloudStoreError.invalidPayload
+      }
+    }
+  }
+
+  private func accountChangedFailure() -> CloudKitBridgeResponse {
+    .failure("icloud_account_changed", "The iCloud account changed. This operation stopped; saved workbooks remain attached to their original account.")
   }
 
   private func syncNow() async throws {
@@ -595,13 +823,21 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       return try await syncTask.value
     }
     guard let engine else { throw CloudStoreError.engineUnavailable }
+    fetchCycleHadError = false
+    let operationEpoch = ownerEpoch
+    let rejectedRecordNames = diskState.recordRecovery?.reserveRetry(at: Date()) ?? []
+    if !rejectedRecordNames.isEmpty { try persist() }
     let task = Task {
       try await engine.fetchChanges()
+      try Task.checkCancellation()
+      try await retryRejectedRemoteRecords(
+        rejectedRecordNames, syncEngine: engine, operationEpoch: operationEpoch
+      )
       try Task.checkCancellation()
       try await engine.sendChanges()
     }
     syncTask = task
-    defer { syncTask = nil }
+    defer { if operationEpoch == ownerEpoch { syncTask = nil } }
     try await task.value
     try Task.checkCancellation()
     guard syncEnabled, self.engine === engine else { throw CancellationError() }
@@ -619,11 +855,14 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     guard let engine else { throw CloudStoreError.engineUnavailable }
     let task = Task { try await engine.sendChanges() }
     sendTask = task
-    defer { sendTask = nil }
+    let operationEpoch = ownerEpoch
+    defer { if operationEpoch == ownerEpoch { sendTask = nil } }
     try await task.value
+    guard operationEpoch == ownerEpoch else { throw CancellationError() }
   }
 
   private func save(_ request: CloudKitBridgeRequest) async -> CloudKitBridgeResponse {
+    let operationEpoch = ownerEpoch
     guard
       let workbookId = normalizedWorkbookId(request.workbookId),
       let portableHtml = request.portableHtml,
@@ -722,7 +961,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       emit(reason: "state_changed", workbookId: workbookId)
       do {
         try await sendNow()
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
       } catch {
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
         setLastError(
           error,
           fallbackCode: "cloud_upload_failed",
@@ -784,6 +1025,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     _ request: CloudKitBridgeRequest,
     clearing: Bool
   ) async -> CloudKitBridgeResponse {
+    let operationEpoch = ownerEpoch
     guard let workbookId = normalizedWorkbookId(request.workbookId) else {
       return .failure("invalid_workbook_id", "Choose a valid iCloud workbook.")
     }
@@ -852,7 +1094,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       emit(reason: "state_changed", workbookId: workbookId)
       do {
         try await sendNow()
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
       } catch {
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
         setLastError(
           error,
           fallbackCode: "cloud_conflict_notice_failed",
@@ -893,6 +1137,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 
   private func download(workbookId rawWorkbookId: String?) async -> CloudKitBridgeResponse {
+    let operationEpoch = ownerEpoch
     guard let workbookId = normalizedWorkbookId(rawWorkbookId) else {
       return .failure("invalid_workbook_id", "Choose a valid iCloud workbook.")
     }
@@ -921,7 +1166,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     if diskState.remote[recordName]?.metadata.id != workbookId {
       do {
         _ = try await recoverRemote(workbookId: workbookId, recordName: recordName)
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
       } catch {
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
         return cloudFailure(
           error,
           fallbackCode: "cloud_download_failed",
@@ -1023,6 +1270,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 
   private func delete(workbookId rawWorkbookId: String?) async -> CloudKitBridgeResponse {
+    let operationEpoch = ownerEpoch
     guard let workbookId = normalizedWorkbookId(rawWorkbookId) else {
       return .failure("invalid_workbook_id", "Choose a valid iCloud workbook.")
     }
@@ -1056,7 +1304,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       emit(reason: "state_changed", workbookId: workbookId)
       do {
         try await sendNow()
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
       } catch {
+        guard operationEpoch == ownerEpoch else { return accountChangedFailure() }
         setLastError(
           error,
           fallbackCode: "cloud_delete_failed",
@@ -1114,6 +1364,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
 
   func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
     guard engine === syncEngine else { return }
+    let eventEpoch = ownerEpoch
     switch event {
     case .stateUpdate(let event):
       diskState.syncState = event.stateSerialization
@@ -1130,46 +1381,20 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       @unknown default:
         return
       }
-      let previous = diskState.accountRecordName
-      let accountChanged = previous != current
-      if accountChanged {
-        // Pending work created before the first iCloud sign-in belongs to no
-        // other account, so it is safe to carry into that first account. A
-        // sign-out or switch must clear account-scoped queued work instead.
-        resetForAccountChange(
-          accountRecordName: current,
-          preservePending: previous == nil && current != nil
-        )
-      } else if diskState.subscriptionIdentifier != cavalrySyncStateVersion {
-        diskState.subscriptionIdentifier = cavalrySyncStateVersion
-        try? persist()
-      }
-      // CKSyncEngine already resets its internal state for an account change.
-      // Recreating it here would deliver the same sign-in event to the new
-      // engine and loop forever. Re-seed the zone and any work that is still
-      // valid for this private database. CKSyncEngine de-duplicates changes
-      // that were already pending.
-      if current != nil {
-        if accountChanged || !diskState.zoneReady {
-          syncEngine.state.add(
-            pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))]
-          )
-        }
-        for recordName in diskState.pending.keys {
-          syncEngine.state.add(
-            pendingRecordZoneChanges: [.saveRecord(recordID(recordName))]
-          )
-        }
-        for recordName in (diskState.pendingConflictNotices ?? [:]).keys {
-          syncEngine.state.add(
-            pendingRecordZoneChanges: [.saveRecord(recordID(recordName))]
-          )
-        }
-        for recordName in diskState.pendingDeletes {
-          syncEngine.state.add(
-            pendingRecordZoneChanges: [.deleteRecord(recordID(recordName))]
-          )
-        }
+      if current != verifiedAccountId {
+        accountCheckEpoch += 1
+        accountTask?.cancel()
+        accountTask = nil
+        accountTaskId = nil
+        stopEngineForOwnerChange()
+        // Reverify the system account before selecting or seeding its store.
+        // Same-owner startup events do not recreate CKSyncEngine.
+        Task { await self.prepareEngine() }
+      } else if current != nil {
+        // CKSyncEngine clears its pending changes for every account event,
+        // including the initial sign-in for this already-verified owner.
+        // Re-seed the durable outbox without recreating the engine.
+        seedPendingChanges(into: syncEngine)
       }
       emit(reason: "account_changed")
     case .fetchedDatabaseChanges(let event):
@@ -1234,7 +1459,8 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         changed = applySavedDeletion(recordID) || changed
       }
       for failure in event.failedRecordSaves where failure.record.recordType == cavalryRecordType {
-        changed = handleFailedSave(failure, syncEngine: syncEngine) || changed
+        changed = await handleFailedSave(failure, syncEngine: syncEngine) || changed
+        guard eventEpoch == ownerEpoch, engine === syncEngine else { return }
       }
       for (recordID, error) in event.failedRecordDeletes where recordID.zoneID == zoneID {
         changed = handleFailedDelete(recordID, error: error) || changed
@@ -1251,6 +1477,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         try? persist()
       }
     case .didFetchChanges:
+      completeRecordRecoveryFetch()
       if !fetchCycleHadError, diskState.lastErrorRetryable == true {
         clearLastError(operation: "refresh")
       }
@@ -1272,7 +1499,9 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     _ context: CKSyncEngine.SendChangesContext,
     syncEngine: CKSyncEngine
   ) async -> CKSyncEngine.RecordZoneChangeBatch? {
-    guard syncEnabled, engine === syncEngine else { return nil }
+    let account = await accountState()
+    guard syncEnabled, engine === syncEngine, account.status == "available",
+      account.userId == verifiedAccountId else { return nil }
     let changes = syncEngine.state.pendingRecordZoneChanges.filter {
       context.options.scope.contains($0)
     }
@@ -1283,9 +1512,15 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     }
   }
 
-  private func recordToSave(_ recordID: CKRecord.ID, syncEngine: CKSyncEngine) -> CKRecord? {
-    guard syncEnabled, engine === syncEngine else { return nil }
+  private func recordToSave(_ recordID: CKRecord.ID, syncEngine: CKSyncEngine) async -> CKRecord? {
+    let account = await accountState()
+    guard syncEnabled, engine === syncEngine, account.status == "available",
+      account.userId == verifiedAccountId else { return nil }
     let recordName = recordID.recordName
+    guard diskState.recordRecovery?.rejectedRecordNames.contains(recordName) != true else {
+      syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
+      return nil
+    }
     let pendingWorkbook = diskState.pending[recordName]
     let pendingNotice = diskState.pendingConflictNotices?[recordName]
     let workbookId = pendingWorkbook?.metadata.id ?? diskState.remote[recordName]?.metadata.id
@@ -1430,6 +1665,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 
   private func applyFetchedRecord(_ record: CKRecord) -> Bool {
+    let wasRejected = diskState.recordRecovery?.rejectedRecordNames.contains(record.recordID.recordName) == true
     guard let decoded = decodeRemoteRecord(record) else { return false }
     let recordName = record.recordID.recordName
     let hadPendingConflictNotice = diskState.pendingConflictNotices?[recordName] != nil
@@ -1467,11 +1703,18 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       }
     }
     replaceRemote(recordName: recordName, with: decoded)
+    if wasRejected, diskState.recordRecovery?.rejectedRecordNames.contains(recordName) != true,
+      diskState.pending[recordName] != nil || diskState.pendingConflictNotices?[recordName] != nil {
+      // An incremental fetch may repair a suspended save before its retry.
+      // Restore the queue entry once the complete record validates.
+      engine?.state.add(pendingRecordZoneChanges: [.saveRecord(recordID(recordName))])
+    }
     return true
   }
 
   private func applyFetchedDeletion(_ recordID: CKRecord.ID) -> Bool {
     let recordName = recordID.recordName
+    resolveRejectedRemoteRecord(recordName)
     if let pending = diskState.pending[recordName] {
       latchConflict(
         recordName: recordName,
@@ -1533,6 +1776,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
 
   private func applySavedDeletion(_ recordID: CKRecord.ID) -> Bool {
     let recordName = recordID.recordName
+    resolveRejectedRemoteRecord(recordName)
     let workbookId =
       diskState.pendingDeleteWorkbookIds?[recordName]
       ?? diskState.remote[recordName]?.metadata.id
@@ -1555,10 +1799,57 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     return true
   }
 
+  private func hydrateConflictingRecord(_ targetID: CKRecord.ID, syncEngine: CKSyncEngine) async -> Bool {
+    let operationEpoch = ownerEpoch
+    let recordName = targetID.recordName
+    do {
+      let results = try await container.privateCloudDatabase.records(for: [targetID])
+      guard operationEpoch == ownerEpoch, engine === syncEngine, syncEnabled else { return false }
+      guard let result = results[targetID] else { throw CloudStoreError.invalidPayload }
+      switch result {
+      case .success(let record):
+        guard record.recordID == targetID else { throw CloudStoreError.invalidPayload }
+        guard applyFetchedRecord(record),
+          diskState.recordRecovery?.rejectedRecordNames.contains(recordName) != true
+        else {
+          // The downloaded record is truly invalid. Keep the outbox payload and
+          // resume only after a later bounded read validates the cloud copy.
+          syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(targetID)])
+          return false
+        }
+        return true
+      case .failure(let error):
+        if (error as? CKError)?.code == .unknownItem {
+          let workbookId = diskState.remote[recordName]?.metadata.id ?? diskState.pending[recordName]?.metadata.id
+          _ = applyFetchedDeletion(targetID)
+          syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(targetID)])
+          try persist()
+          if let workbookId { emit(reason: "deleted", workbookId: workbookId) }
+          return false
+        }
+        throw error
+      }
+    } catch {
+      guard operationEpoch == ownerEpoch, engine === syncEngine, syncEnabled else { return false }
+      // Retry the read later instead of retrying an upload with stale change
+      // tags or discarding the durable pending edit as a false conflict.
+      rejectRemoteRecord(recordName)
+      syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(targetID)])
+      setLastError(
+        error,
+        fallbackCode: "cloud_sync_failed",
+        operation: "refresh",
+        workbookId: diskState.pending[recordName]?.metadata.id ?? diskState.remote[recordName]?.metadata.id,
+        itemID: AnyHashable(targetID)
+      )
+      return false
+    }
+  }
+
   private func handleFailedSave(
     _ failure: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave,
     syncEngine: CKSyncEngine
-  ) -> Bool {
+  ) async -> Bool {
     let recordName = failure.record.recordID.recordName
     let workbookId =
       diskState.pending[recordName]?.metadata.id ?? diskState.remote[recordName]?.metadata.id
@@ -1572,8 +1863,12 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       ) ?? failure.error
     switch actionableError.code {
     case .serverRecordChanged:
-      if let serverRecord = actionableError.serverRecord {
-        _ = applyFetchedRecord(serverRecord)
+      // A serverRecordChanged error carries metadata-only CKAssets whose
+      // fileURL is nil (Apple's documented CKAsset contract). Never feed that
+      // partial record to the snapshot decoder or make CAS decisions against
+      // our stale cache: first download the complete authoritative record.
+      guard await hydrateConflictingRecord(failure.record.recordID, syncEngine: syncEngine) else {
+        return true
       }
       var shouldRetryRecord = false
       if var pending = diskState.pending[recordName] {
@@ -1796,6 +2091,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 
   private func decodeRemoteRecord(_ record: CKRecord) -> RemoteWorkbook? {
+    let recordName = record.recordID.recordName
     let recoverableWorkbookId = normalizedWorkbookId(
       record.encryptedValues[.workbookId] as? String
     )
@@ -1805,11 +2101,12 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       let asset = record[.payloadAsset] as? CKAsset,
       let assetURL = asset.fileURL
     else {
+      rejectRemoteRecord(recordName)
       fetchCycleHadError = true
       setLastError(
         message: "An iCloud workbook could not be read safely. Your Mac workbooks are unchanged.",
         code: "cloud_snapshot_invalid",
-        details: "Technical code: remote_record_fields_invalid.",
+        details: "CloudKit returned invalid required fields: " + invalidRemoteRecordFields(record).joined(separator: ", ") + ".",
         retryable: false,
         operation: "refresh",
         workbookId: recoverableWorkbookId
@@ -1823,13 +2120,12 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         data.count <= maximumPayloadBytes,
         sha256(data) == payloadHash
       else { throw CloudStoreError.invalidPayload }
-      let recordName = record.recordID.recordName
       let fileName = "remote-\(recordName)-\(metadata.revision)-\(UUID().uuidString.lowercased()).html"
       try data.write(to: payloadURL(fileName), options: [.atomic])
       // A valid replacement for this exact workbook resolves a prior
       // snapshot/integrity diagnosis. Conflict assets are decoded afterward,
       // so a fresh package failure can immediately set a new scoped error.
-      clearLastError(operation: "refresh", workbookId: metadata.id)
+      resolveRejectedRemoteRecord(recordName)
       let conflictPackage = decodeConflictPackage(
         from: record,
         recordName: recordName,
@@ -1847,6 +2143,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         conflictPackage: conflictPackage
       )
     } catch {
+      rejectRemoteRecord(recordName)
       fetchCycleHadError = true
       setLastError(
         error,
@@ -1863,8 +2160,10 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
     workbookId: String,
     recordName: String
   ) async throws -> RemoteWorkbook? {
+    let operationEpoch = ownerEpoch
     let targetRecordID = recordID(recordName)
     let results = try await container.privateCloudDatabase.records(for: [targetRecordID])
+    guard operationEpoch == ownerEpoch else { throw CancellationError() }
     guard let result = results[targetRecordID] else { return nil }
     switch result {
     case .success(let record):
@@ -1879,6 +2178,33 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       if (error as? CKError)?.code == .unknownItem { return nil }
       throw error
     }
+  }
+
+  private func invalidRemoteRecordFields(_ record: CKRecord) -> [String] {
+    var failures: [String] = []
+    if record.recordType != cavalryRecordType { failures.append("recordType") }
+    let id = normalizedWorkbookId(record.encryptedValues[.workbookId] as? String)
+    let checks: [(CKRecord.FieldKey, Bool)] = [
+      (.workbookId, id != nil),
+      (.name, normalizedName(record.encryptedValues[.name] as? String) != nil),
+      (.currency, normalizedCurrency(record.encryptedValues[.currency] as? String) != nil),
+      (.revision, (record.encryptedValues[.revision] as? NSNumber)?.intValue ?? 0 > 0),
+      (.sourceUpdatedAt, normalizedDate(record.encryptedValues[.sourceUpdatedAt] as? String) != nil),
+      (.payloadHash, record.encryptedValues[.payloadHash] is String)
+    ]
+    for (key, valid) in checks where !valid {
+      // Report schema/type information only, never workbook values or account IDs.
+      failures.append("\(key)[encrypted:\(cloudRecordValueType(record.encryptedValues[key])),standard:\(cloudRecordValueType(record[key]))]")
+    }
+    if let id, hashedRecordName(id) != record.recordID.recordName {
+      failures.append("recordName[identity mismatch]")
+    }
+    if let asset = record[.payloadAsset] as? CKAsset {
+      if asset.fileURL == nil { failures.append("payloadAsset[file unavailable]") }
+    } else {
+      failures.append("payloadAsset[\(cloudRecordValueType(record[.payloadAsset]))]")
+    }
+    return failures
   }
 
   private func metadata(from record: CKRecord) -> CloudWorkbookMetadata? {
@@ -2001,6 +2327,7 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
         basePayloadHash: baseHash
       )
     } catch {
+      rejectRemoteRecord(recordName)
       fetchCycleHadError = true
       setLastError(
         message: "The shared conflict details failed their integrity check.",
@@ -2044,32 +2371,6 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
       "This workbook changed on another device. Review the iCloud copy before replacing either version.",
       conflict: true
     )
-  }
-
-  private func resetForAccountChange(
-    accountRecordName: String?,
-    preservePending: Bool = false
-  ) {
-    let retainedPending = preservePending ? diskState.pending : [:]
-    let retainedPendingDeletes = preservePending ? diskState.pendingDeletes : []
-    let retainedPendingDeleteWorkbookIds =
-      preservePending ? diskState.pendingDeleteWorkbookIds : nil
-    clearRemoteCache()
-    if !preservePending {
-      for recordName in diskState.pending.keys {
-        removePendingPayload(recordName: recordName)
-      }
-    }
-    for recordName in (diskState.pendingConflictNotices ?? [:]).keys {
-      removePendingConflictPackage(recordName: recordName)
-    }
-    diskState = CloudKitDiskState()
-    diskState.subscriptionIdentifier = cavalrySyncStateVersion
-    diskState.accountRecordName = accountRecordName
-    diskState.pending = retainedPending
-    diskState.pendingDeletes = retainedPendingDeletes
-    diskState.pendingDeleteWorkbookIds = retainedPendingDeleteWorkbookIds
-    try? persist()
   }
 
   private func clearRemoteCache() {
@@ -2294,6 +2595,89 @@ actor CavalryCloudKitStore: CKSyncEngineDelegate {
   }
 }
 
+// Owner storage is independent from CloudKit so migration, isolation, and
+// failure boundaries can be tested without accessing a user's account.
+struct CavalryCloudKitOwnerFiles {
+  enum StorageError: Error { case invalidOwner, invalidManifest, invalidPayload, existingDestination }
+
+  static func directory(root: URL, ownerId: String) -> URL {
+    root.appendingPathComponent("accounts", isDirectory: true)
+      .appendingPathComponent(sha256(Data(ownerId.utf8)), isDirectory: true)
+  }
+
+  static func validateOwner(_ data: Data, ownerId: String) throws {
+    guard !ownerId.isEmpty,
+      let value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      value["accountRecordName"] as? String == ownerId
+    else { throw StorageError.invalidOwner }
+  }
+
+  static func read(
+    directory: URL,
+    ownerId: String,
+    validate: (Data) throws -> Void
+  ) throws -> Data? {
+    let manifest = directory.appendingPathComponent("sync-state.json")
+    let previous = manifest.appendingPathExtension("previous")
+    guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
+    var primaryFailure: Error?
+    for candidate in [manifest, previous] {
+      guard FileManager.default.fileExists(atPath: candidate.path) else { continue }
+      do {
+        let data = try Data(contentsOf: candidate)
+        try validateOwner(data, ownerId: ownerId)
+        try validate(data)
+        if candidate == previous, FileManager.default.fileExists(atPath: manifest.path) {
+          // Keep the unreadable original before the next verified commit.
+          try FileManager.default.copyItem(
+            at: manifest, to: manifest.appendingPathExtension("unreadable-\(UUID().uuidString)")
+          )
+        }
+        return data
+      } catch { primaryFailure = primaryFailure ?? error }
+    }
+    // An existing incomplete directory must not become a blank account.
+    throw primaryFailure ?? StorageError.invalidManifest
+  }
+
+  static func create(
+    directory: URL,
+    ownerId: String,
+    data: Data,
+    payloadFiles: Set<String>,
+    sourcePayloads: URL,
+    writeData: (Data, URL) throws -> Void = { data, url in
+      try data.write(to: url, options: [.atomic])
+    }
+  ) throws {
+    try validateOwner(data, ownerId: ownerId)
+    let parent = directory.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+    guard !FileManager.default.fileExists(atPath: directory.path) else {
+      throw StorageError.existingDestination
+    }
+    let staging = parent.appendingPathComponent(".migrating-\(UUID().uuidString)", isDirectory: true)
+    let targetPayloads = staging.appendingPathComponent("payloads", isDirectory: true)
+    try FileManager.default.createDirectory(at: targetPayloads, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    for name in payloadFiles {
+      guard name == URL(fileURLWithPath: name).lastPathComponent,
+        name != ".", name != "..", !name.isEmpty
+      else { throw StorageError.invalidPayload }
+      let original = try Data(contentsOf: sourcePayloads.appendingPathComponent(name))
+      let target = targetPayloads.appendingPathComponent(name)
+      try writeData(original, target)
+      guard try Data(contentsOf: target) == original else { throw StorageError.invalidPayload }
+    }
+    let manifest = staging.appendingPathComponent("sync-state.json")
+    try writeData(data, manifest)
+    guard try Data(contentsOf: manifest) == data else { throw StorageError.invalidManifest }
+    // The directory becomes discoverable only after every copied payload and
+    // its manifest have been written and read back. Legacy files stay intact.
+    try FileManager.default.moveItem(at: staging, to: directory)
+  }
+}
+
 // File commit is separate from CloudKit/account state so its crash boundaries
 // can be exercised on temporary directories without contacting iCloud.
 struct CavalryCloudKitStateFile {
@@ -2432,11 +2816,33 @@ private func normalizedDate(_ value: String?) -> String? {
   let fractionalFormatter = ISO8601DateFormatter()
   fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
   let standardFormatter = ISO8601DateFormatter()
-  guard
-    fractionalFormatter.date(from: normalized) != nil
-      || standardFormatter.date(from: normalized) != nil
-  else { return nil }
-  return normalized
+  if fractionalFormatter.date(from: normalized) != nil
+    || standardFormatter.date(from: normalized) != nil {
+    return normalized
+  }
+  // Earlier Web Services writers accepted Date.parse input unchanged. Its
+  // ISO date-only form has defined UTC semantics, and an explicit-zone date
+  // with a space separator is equally unambiguous. Read those existing
+  // records without weakening identity or payload validation. Datetimes with
+  // no zone, locale-dependent dates, and arbitrary strings remain rejected.
+  if normalized.range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", options: .regularExpression) != nil {
+    let candidate = normalized + "T00:00:00Z"
+    guard let date = standardFormatter.date(from: candidate),
+      standardFormatter.string(from: date).hasPrefix(normalized + "T")
+    else { return nil }
+    return candidate
+  }
+  if normalized.range(
+    of: "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:?[0-9]{2})$",
+    options: .regularExpression
+  ) != nil {
+    let candidate = normalized.replacingOccurrences(of: " ", with: "T")
+    if fractionalFormatter.date(from: candidate) != nil
+      || standardFormatter.date(from: candidate) != nil {
+      return candidate
+    }
+  }
+  return nil
 }
 
 private func normalizedConflictText(
@@ -2700,4 +3106,40 @@ private func publicMessage(_ error: Error) -> String {
   default:
     return "iCloud sync could not finish. Your local workbook is unchanged."
   }
+}
+
+// Codable state lives inside the verified owner's manifest. An absent value is
+// the one-time migration boundary for releases that discarded rejected IDs.
+struct CavalryCloudKitRecordRecovery: Codable {
+  var rejectedRecordNames: Set<String> = []
+  var needsFullRefetch = false
+  var nextRetryAt: Date?
+
+  mutating func reserveRetry(at now: Date) -> [String] {
+    guard !rejectedRecordNames.isEmpty, nextRetryAt == nil || nextRetryAt! <= now else { return [] }
+    nextRetryAt = now.addingTimeInterval(60)
+    return rejectedRecordNames.sorted()
+  }
+}
+
+private func cloudRecordValueType(_ value: Any?) -> String {
+  guard let value else { return "missing" }
+  switch value {
+  case is String: return "String"
+  case is NSNumber: return "Number"
+  case is Data: return "Bytes"
+  case is CKAsset: return "Asset"
+  case is Date: return "Date"
+  default: return "unsupported"
+  }
+}
+
+private func isRemoteSnapshotIssue(_ code: String?, _ message: String?, _ operation: String?) -> Bool {
+  guard code == "cloud_snapshot_invalid", let message else { return false }
+  // Older manifests have no record ID. Their fixed user-safe messages identify
+  // remote decoding failures, including failures recorded during an upload.
+  // Missing local queued payloads must never be cleared by a successful fetch.
+  return message.hasPrefix("An iCloud workbook")
+    || message.hasPrefix("The shared conflict details")
+    || (operation == "refresh" && message == "The iCloud workbook failed its integrity check.")
 }

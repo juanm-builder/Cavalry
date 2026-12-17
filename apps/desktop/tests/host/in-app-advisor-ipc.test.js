@@ -487,6 +487,18 @@ describe('advisor voice transcription IPC helpers', () => {
     expect(await form.get('file').text()).toBe('voice bytes');
   });
 
+  it.each([
+    ['audio/mpeg', 'mp3'],
+    ['audio/mp4', 'm4a'],
+    ['audio/wav', 'wav']
+  ])('names %s uploads with their actual format', (mimeType, extension) => {
+    const form = buildAdvisorTranscriptionFormData({
+      audioBase64: Buffer.from('clip').toString('base64'),
+      mimeType
+    });
+    expect(form.get('file').name).toBe(`advisor-voice.${extension}`);
+  });
+
   it('exposes the same multipart fields through the form helper', async () => {
     const form = buildAdvisorTranscriptionFormData({
       audioBase64: Buffer.from('clip').toString('base64'),

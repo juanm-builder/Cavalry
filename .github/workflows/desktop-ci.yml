@@ -54,6 +54,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node for native regression tests
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+
+      - name: Test native sync recovery, account storage, and callbacks
+        run: npm run test:cloudkit:native --workspace @cavalry/desktop
+
       - name: Install current stable Rust
         shell: bash
         run: |

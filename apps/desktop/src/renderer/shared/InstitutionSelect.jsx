@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useState } from 'react';
 
 import {
   findInstitutionById,
@@ -78,7 +78,13 @@ export function InstitutionSelect({
     });
   }, [accountSubtype, query]);
   const selected = findInstitutionById(institutionId);
+  const expanded = open && results.length > 0;
   const activeResult = results[highlightIndex] || null;
+  const activeId = expanded && activeResult ? `${listboxId}-${activeResult.id}` : undefined;
+
+  useLayoutEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
 
   function commitText(text) {
     const resolved = resolveInstitution(text);
@@ -91,17 +97,20 @@ export function InstitutionSelect({
   }
 
   function onKeyDown(event) {
-    if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+    if (event.nativeEvent.isComposing) return;
+    if (!open && results.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      setHighlightIndex(event.key === 'ArrowUp' ? results.length - 1 : 0);
       setOpen(true);
       return;
     }
     if (!open) {
       return;
     }
-    if (event.key === 'ArrowDown') {
+    if (expanded && event.key === 'ArrowDown') {
       event.preventDefault();
       setHighlightIndex((index) => Math.min(index + 1, results.length - 1));
-    } else if (event.key === 'ArrowUp') {
+    } else if (expanded && event.key === 'ArrowUp') {
       event.preventDefault();
       setHighlightIndex((index) => Math.max(index - 1, 0));
     } else if (event.key === 'Enter') {
@@ -125,11 +134,9 @@ export function InstitutionSelect({
         <input
           aria-describedby={ariaDescribedBy}
           aria-autocomplete="list"
-          aria-activedescendant={
-            open && activeResult ? `${listboxId}-${activeResult.id}` : undefined
-          }
-          aria-controls={listboxId}
-          aria-expanded={open}
+          aria-activedescendant={activeId}
+          aria-controls={expanded ? listboxId : undefined}
+          aria-expanded={expanded}
           aria-haspopup="listbox"
           autoComplete="off"
           id={id}
@@ -148,8 +155,13 @@ export function InstitutionSelect({
         />
         <CavalryIcon className="institution-select-search-icon" name="search" />
       </div>
-      {open && results.length ? (
-        <ul className="institution-select-popover" id={listboxId} role="listbox">
+      {expanded ? (
+        <ul
+          aria-label="Matching institutions"
+          className="institution-select-popover"
+          id={listboxId}
+          role="listbox"
+        >
           {results.map((item, index) => {
             const formerName = matchedFormerName(item, query);
             return (
@@ -164,7 +176,7 @@ export function InstitutionSelect({
                   event.preventDefault();
                   choose(item);
                 }}
-                onMouseEnter={() => setHighlightIndex(index)}
+                onMouseMove={() => setHighlightIndex(index)}
                 role="option"
               >
                 <InstitutionMark institutionId={item.id} />

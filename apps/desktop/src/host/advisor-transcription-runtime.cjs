@@ -38,7 +38,18 @@ function buildAdvisorTranscriptionFormData(payload, model) {
   const buffer = getAudioBufferFromPayload(payload || {});
   const mimeType = String((payload && payload.mimeType) || 'audio/webm').trim() || 'audio/webm';
   const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mimeType }), 'advisor-voice.webm');
+  const extension =
+    new Map([
+      ['audio/mpeg', 'mp3'],
+      ['audio/mp3', 'mp3'],
+      ['audio/mp4', 'm4a'],
+      ['audio/x-m4a', 'm4a'],
+      ['audio/wav', 'wav'],
+      ['audio/x-wav', 'wav'],
+      ['audio/ogg', 'ogg'],
+      ['audio/flac', 'flac']
+    ]).get(mimeType.split(';')[0].toLowerCase()) || 'webm';
+  form.append('file', new Blob([buffer], { type: mimeType }), `advisor-voice.${extension}`);
   form.append('model', model || ADVISOR_TRANSCRIPTION_MODEL);
   form.append('response_format', 'text');
   const prompt = String((payload && payload.prompt) || ADVISOR_TRANSCRIPTION_PROMPT).trim();
@@ -66,6 +77,9 @@ function createAdvisorTranscriptionRuntime({
         : requestLifecycle.fetchWithTimeout;
     try {
       const normalized = normalizeSettings(settings || {});
+      if (payload?.attachment && normalized.provider !== 'openai') {
+        throw new Error('The model connection changed. Review your attachments before sending.');
+      }
       if (!normalized.apiKey) {
         throw new Error('Add an OpenAI API key before using Companion voice input.');
       }

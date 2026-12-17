@@ -73,8 +73,8 @@ function numericAmount(row) {
 }
 
 function remainingAmount(row) {
-  if (row && row.baseAmountVerified === false) return 0;
-  if (row && row.remainingAmount !== null && row.remainingAmount !== undefined) {
+  if (row?.baseAmountVerified === false) return 0;
+  if (row?.status === 'Partial' && row.remainingAmount != null) {
     const remaining = Number(row.remainingAmount);
     if (Number.isFinite(remaining)) return remaining;
   }
@@ -157,7 +157,7 @@ function buildSummary(rows, today) {
     partialCount: partialRows.length,
     dueWeekCount: dueWeekRows.length,
     totalPaid: sumRows(paidRows),
-    totalDueWeek: sumRows(dueWeekRows),
+    totalDueWeek: sumRemainingRows(dueWeekRows),
     totalOverdue: sumRows(overdueRows),
     totalUnrecorded: sumRows(unrecordedRows),
     totalReview: sumRows(reviewRows),

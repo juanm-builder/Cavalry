@@ -1,13 +1,10 @@
+import { getStoredCategorySplitIssue } from './category-splits.js';
 import { normalizeDateKey, roundMoney } from '../money.js';
 import { getLedgerHistoricalBalances } from './balances.js';
 import { getAccountCurrencyIntegrity } from './account-currency-integrity.js';
 import { isTransactionBalanced } from './validation.js';
-import { getTransactionContributions } from './transaction-contributions.js';
-import {
-  getLedgerTransactionFlowKind,
-  normalizeLedgerTransactionTemplate,
-  summarizeLedgerActivity
-} from './transactions.js';
+import { createTransactionContributionReader } from './transaction-contributions.js';
+import { normalizeLedgerTransactionTemplate, summarizeLedgerActivity } from './transactions.js';
 
 function issue(code, message, detail = '') {
   return {
@@ -31,6 +28,8 @@ export function validateLedgerInvariants(workbook) {
   const accountById = new Map();
   const categoryById = new Map();
   const transactionIds = new Set();
+  const transactionsByAccount = new Map();
+  const readContribution = createTransactionContributionReader(source);
 
   accounts.forEach((account) => {
     const id = String((account && account.id) || '');
@@ -110,20 +109,17 @@ export function validateLedgerInvariants(workbook) {
       );
     }
 
-    if (!normalizeDateKey(transaction && transaction.date)) {
+    const date = normalizeDateKey(transaction && transaction.date);
+    if (!date) {
       errors.push(
         issue(
           'transaction_invalid_date',
-          'Transaction date must be ISO-like YYYY-MM-DD.',
+          'Transaction date must be a valid calendar date in YYYY-MM-DD format.',
           String(id || index)
         )
       );
     }
-    if (
-      transaction &&
-      transaction.monthKey &&
-      normalizeDateKey(transaction.date).slice(0, 7) !== String(transaction.monthKey)
-    ) {
+    if (transaction && transaction.monthKey && date.slice(0, 7) !== String(transaction.monthKey)) {
       warnings.push(
         issue(
           'transaction_month_mismatch',
@@ -169,6 +165,8 @@ export function validateLedgerInvariants(workbook) {
         )
       );
     }
+    const splitIssue = getStoredCategorySplitIssue(workbook, transaction);
+    if (splitIssue) errors.push(issue(splitIssue.code, splitIssue.message, String(id || index)));
     const categoryId = String((transaction && transaction.categoryId) || '');
     if (categoryId) {
       const category = categoryById.get(categoryId);
@@ -208,7 +206,7 @@ export function validateLedgerInvariants(workbook) {
         )
       );
     }
-    const contribution = getTransactionContributions(source, transaction);
+    const contribution = readContribution(transaction);
     contribution.warnings.forEach((warning) => {
       warnings.push(
         issue(
@@ -219,10 +217,7 @@ export function validateLedgerInvariants(workbook) {
       );
     });
 
-    if (
-      template === 'transfer' &&
-      getLedgerTransactionFlowKind(source, transaction) !== 'transfer'
-    ) {
+    if (template === 'transfer' && contribution.flowKind !== 'transfer') {
       errors.push(
         issue(
           'transfer_inflates_activity',
@@ -235,6 +230,11 @@ export function validateLedgerInvariants(workbook) {
     lines.forEach((line, lineIndex) => {
       const accountId = String((line && line.accountId) || '');
       const account = accountById.get(accountId);
+      // Currency checks only need transactions that touch this account.
+      const key = accountId.trim();
+      if (!transactionsByAccount.has(key)) transactionsByAccount.set(key, []);
+      const history = transactionsByAccount.get(key);
+      if (history.at(-1) !== transaction) history.push(transaction);
       if (!account) {
         errors.push(
           issue(
@@ -287,7 +287,12 @@ export function validateLedgerInvariants(workbook) {
     if (!(account && ['asset', 'liability'].includes(account.group))) {
       return;
     }
-    const integrity = getAccountCurrencyIntegrity(source, account.id);
+    const history = transactionsByAccount.get(String(account.id || '').trim());
+    if (!history) return;
+    const integrity = getAccountCurrencyIntegrity(
+      { accounts, currency: source.currency, transactions: history },
+      account.id
+    );
     if (integrity.mismatched || integrity.mixed) {
       warnings.push(
         issue(
@@ -300,7 +305,10 @@ export function validateLedgerInvariants(workbook) {
   });
 
   const activity = summarizeLedgerActivity(source);
-  const balances = getLedgerHistoricalBalances(source);
+  const balances = getLedgerHistoricalBalances({
+    accounts: accounts.filter(Boolean),
+    transactions
+  });
   const draftGroups = [
     ...(Array.isArray(source.aiDrafts) ? source.aiDrafts : []),
     ...(Array.isArray(source.externalDraftGroups) ? source.externalDraftGroups : []),

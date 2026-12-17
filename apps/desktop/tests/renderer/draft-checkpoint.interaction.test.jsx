@@ -165,6 +165,7 @@ describe('draft and checkpoint interactions', () => {
     expect(screen.getByText(/prepared these Cavalry drafts/)).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Review & Apply' }));
     const dialog = screen.getByRole('dialog', { name: 'Apply Draft' });
+    expect(within(dialog).getByRole('listitem').textContent).toContain('Coffee beans');
     expect(onResult).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Apply Selected' }));
 
@@ -227,6 +228,30 @@ describe('draft and checkpoint interactions', () => {
     expect(result.events[0]).toMatchObject({ type: 'draft.updated' });
     expect(result.workbook.externalDraftGroups[0].drafts[0].proposed_values.amount).toBe(1000.5);
     expect(workbook.externalDraftGroups[0].drafts[0].proposed_values.amount).toBe(250);
+  });
+
+  it('keeps Return on a picker or Cancel from submitting the draft field', async () => {
+    const user = userEvent.setup();
+    const workbook = makeWorkbook();
+    const createId = makeCreateId();
+    addDraft(workbook, createId);
+    const onResult = vi.fn();
+    render(<DraftHarness initialWorkbook={workbook} onResult={onResult} services={{ createId }} />);
+
+    const category = screen.getByRole('button', { name: /Category: Food/ });
+    category.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Edit Category' }));
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('listbox')).not.toBeNull();
+    expect(onResult).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Review & Apply' }).disabled).toBe(true);
+    screen.getByRole('button', { name: 'Cancel editing Category' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onResult).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(category);
+    expect(screen.getByRole('button', { name: 'Review & Apply' }).disabled).toBe(false);
   });
 
   it('creates and selects a category while editing a proposed transaction', async () => {
@@ -336,6 +361,9 @@ describe('draft and checkpoint interactions', () => {
     expect(await screen.findByRole('button', { name: 'Approved' })).not.toBeNull();
     expect(onResult.mock.calls[0][0].workbook).not.toBe(workbook);
 
+    await user.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('button', { name: 'Preview Rollback' }).disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Preview Rollback' }));
     const dialog = screen.getByRole('dialog', { name: 'Rollback Preview' });
     expect(within(dialog).getByText('1 safe')).not.toBeNull();

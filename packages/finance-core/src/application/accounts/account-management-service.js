@@ -1,10 +1,13 @@
-import { getAccountBalanceSnapshotAsOf } from '../../domain/ledger/balances.js';
+import {
+  getAccountBalanceSnapshotAsOf,
+  getConfiguredFxRate
+} from '../../domain/ledger/balances.js';
 import { buildAccountCurrencyRepairPreview } from './account-currency-repair-service.js';
 import {
   findInstitutionById,
   resolveInstitution
 } from '../../domain/institutions/institution-catalog.js';
-import { roundMoney } from '../../domain/money.js';
+import { normalizeDateKey, roundMoney } from '../../domain/money.js';
 import { createLedgerLine, normalizeLedgerTransaction } from '../../domain/ledger/transactions.js';
 
 export class AccountManagementError extends Error {
@@ -113,20 +116,7 @@ function sanitizedDetailDay(value) {
 }
 
 function sanitizedDetailDate(value) {
-  const text = sanitizedDetailText(value);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
-  if (!match) {
-    return '';
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-    ? text
-    : '';
+  return normalizeDateKey(sanitizedDetailText(value));
 }
 
 function sanitizedAccountIcon(value) {
@@ -238,6 +228,7 @@ export function normalizeAccount(account = {}, index = 0, baseCurrency = 'PHP', 
     ),
     note: String(account.note || ''),
     details: sanitizeAccountDetails(account.details),
+    ...(account.statementChecks !== undefined ? { statementChecks: account.statementChecks } : {}),
     openedDate: asString(account.openedDate) || today(),
     placementDate: asString(account.placementDate),
     maturityDate: asString(account.maturityDate),
@@ -379,8 +370,10 @@ export function getAccountUsage(workbook, accountId) {
   const openingOnly =
     relatedTransactions.length > 0 &&
     relatedTransactions.every((transaction) => transaction.template === 'opening_balance');
-  const totalReferences =
-    relatedTransactions.length + recurringItemCount + budgetLineItemCount + sheetEntryCount;
+  const statementCheckCount = findAccountById(workbook, id)?.statementChecks?.length || 0;
+  const nonPostingReferences =
+    recurringItemCount + budgetLineItemCount + sheetEntryCount + statementCheckCount;
+  const totalReferences = relatedTransactions.length + nonPostingReferences;
   return {
     accountId: id,
     relatedTransactions,
@@ -389,12 +382,11 @@ export function getAccountUsage(workbook, accountId) {
     budgetLineItemCount,
     sheetEntryCount,
     totalReferences,
-    hasHistory: relatedTransactions.length > 0,
+    hasHistory: relatedTransactions.length > 0 || statementCheckCount > 0,
     openingOnly,
     hasReferences: totalReferences > 0,
     hasNonOpeningReferences:
-      recurringItemCount + budgetLineItemCount + sheetEntryCount > 0 ||
-      (relatedTransactions.length > 0 && !openingOnly)
+      nonPostingReferences > 0 || (relatedTransactions.length > 0 && !openingOnly)
   };
 }
 
@@ -531,6 +523,12 @@ export function createAccount(workbook, input = {}, services = {}) {
   if (!clean.openedDate) {
     throw new AccountManagementError('account_date_required', 'Account date is required.');
   }
+  if (!normalizeDateKey(clean.openedDate)) {
+    throw new AccountManagementError(
+      'account_date_invalid',
+      'Enter a valid account date in YYYY-MM-DD format.'
+    );
+  }
   if (
     currency === 'USD' &&
     getWorkbookCurrency(workbook) === 'PHP' &&
@@ -542,6 +540,16 @@ export function createAccount(workbook, input = {}, services = {}) {
     );
   }
 
+  if (
+    parseNumericInput(clean.openingBalance) > 0 &&
+    !getConfiguredFxRate(workbook, currency, getWorkbookCurrency(workbook)) &&
+    !services.createLine
+  ) {
+    throw new AccountManagementError(
+      'opening_balance_rate_required',
+      'Set the exchange rate before posting this opening balance.'
+    );
+  }
   const account = normalizeViaService(
     workbook,
     {

@@ -1,6 +1,12 @@
+import { CategoryPreview, CategoryCreationPreview } from './CategoryPreviews.jsx';
+import { renderInBody } from '../../shared/render-in-body.js';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { ActionMenu } from '../../shared/ActionMenu.jsx';
+import { SearchField } from '../../shared/SearchField.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
 import {
@@ -15,7 +21,7 @@ import {
   RULE_OPERATOR_OPTIONS
 } from './category-options.js';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
-import { asArray, normalizeCurrency } from './category-route-utils.js';
+import { asArray, normalizeCurrency, formatMoney, formatPercent } from './category-route-utils.js';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import { useCollectionViewPreference } from '../../shared/use-collection-view-preference.js';
 
@@ -34,38 +40,27 @@ function withClick(binding, callback) {
   };
 }
 
-function formatMoney(value, currency = 'PHP') {
-  try {
-    return new Intl.NumberFormat('en-PH', {
-      style: 'currency',
-      currency: normalizeCurrency(currency),
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(Number(value) || 0);
-  } catch (_error) {
-    return `${(Number(value) || 0).toFixed(2)} ${normalizeCurrency(currency)}`;
-  }
-}
-
-function formatPercent(value) {
-  const number = Number(value) || 0;
-  return `${Number.isInteger(number) ? number : number.toFixed(1)}%`;
-}
-
-function ActionMenu({ children }) {
+function CategoryActionMenu({ children, name }) {
   return (
-    <details className="category-action-menu">
-      <summary aria-label="Category actions" title="Category actions">
+    <ActionMenu className="category-action-menu">
+      <PrivateValue
+        as="summary"
+        aria-label={`Category actions for ${name}`}
+        title="Category actions"
+      >
         <Icon name="more_vert" />
-      </summary>
-      <div className="category-action-popover">{children}</div>
-    </details>
+      </PrivateValue>
+      <PrivateValue as="div" className="category-action-popover">
+        {children}
+      </PrivateValue>
+    </ActionMenu>
   );
 }
 
 function MenuButton({ icon, title, binding, onClick, danger = false }) {
   return (
-    <button
+    <PrivateValue
+      as="button"
       aria-label={title}
       className={danger ? 'danger' : ''}
       title={title}
@@ -73,8 +68,8 @@ function MenuButton({ icon, title, binding, onClick, danger = false }) {
       {...withClick(binding, onClick)}
     >
       <Icon name={icon} />
-      <span>{title}</span>
-    </button>
+      <PrivateValue as="span">{title}</PrivateValue>
+    </PrivateValue>
   );
 }
 
@@ -91,7 +86,8 @@ function CategoryCard({ row, currency, actions, onOpenModal, isTarget = false, t
   const activitySign = row.amountTone === 'good' ? '+' : row.amountTone === 'bad' ? '−' : '';
 
   return (
-    <article
+    <PrivateValue
+      as="article"
       aria-label={`${row.name} category`}
       className={`category-card${row.isArchived ? ' is-archived' : ''}${isTarget ? ' is-reference-target' : ''}`}
       data-category-id={row.id}
@@ -108,11 +104,11 @@ function CategoryCard({ row, currency, actions, onOpenModal, isTarget = false, t
       <div className="category-card-body">
         <div className="category-card-title-row">
           <div>
-            <strong>{row.name}</strong>
+            <PrivateValue as="strong">{row.name}</PrivateValue>
             {row.isArchived ? <span className="category-archived-badge">Hidden</span> : null}
           </div>
           {canRename || canToggle || canDelete || canLink ? (
-            <ActionMenu>
+            <CategoryActionMenu name={row.name}>
               {canRename ? (
                 <MenuButton
                   binding={actions.action('open-category-editor', payload)}
@@ -149,29 +145,29 @@ function CategoryCard({ row, currency, actions, onOpenModal, isTarget = false, t
                   title="Delete category"
                 />
               ) : null}
-            </ActionMenu>
+            </CategoryActionMenu>
           ) : (
             <span className="category-system-badge">System</span>
           )}
         </div>
-        <b className={`category-card-amount ${row.amountTone || 'neutral'}`}>
+        <PrivateValue as="b" className={`category-card-amount ${row.amountTone || 'neutral'}`}>
           {activitySign}
           {formatMoney(Math.abs(Number(row.spent) || 0), currency)}
-        </b>
-        <div className="category-progress" aria-label={`${formatPercent(row.percent)} of activity`}>
+        </PrivateValue>
+        <div className="category-progress" aria-hidden="true">
           <span />
         </div>
-        <span className="category-card-share">
+        <PrivateValue as="span" className="category-card-share">
           {row.activityLabel || 'Activity'} · {formatPercent(row.percent)} of activity
-        </span>
+        </PrivateValue>
         <div className="category-card-foot">
-          <span>
+          <PrivateValue as="span">
             {row.transactionCount || 0} transaction{row.transactionCount === 1 ? '' : 's'}
-          </span>
-          <span>{row.typeLabel}</span>
+          </PrivateValue>
+          <PrivateValue as="span">{row.typeLabel}</PrivateValue>
         </div>
       </div>
-    </article>
+    </PrivateValue>
   );
 }
 
@@ -190,8 +186,10 @@ function MoreCategoriesCard({ rows, expanded, onToggle }) {
         </span>
       </div>
       <div className="category-more-copy">
-        <strong>{expanded ? 'Show fewer' : `+ ${rows.length} more`}</strong>
-        <span>{expanded ? 'Collapse categories' : 'View all categories'}</span>
+        <PrivateValue as="strong">{expanded ? 'Show fewer' : `+ ${rows.length} more`}</PrivateValue>
+        <PrivateValue as="span">
+          {expanded ? 'Collapse categories' : 'View all categories'}
+        </PrivateValue>
       </div>
       {!expanded ? (
         <div className="category-more-preview" aria-hidden="true">
@@ -200,7 +198,7 @@ function MoreCategoriesCard({ rows, expanded, onToggle }) {
               <Icon name={row.icon || 'category'} />
             </span>
           ))}
-          {rows.length > 4 ? <small>+{rows.length - 4}</small> : null}
+          {rows.length > 4 ? <PrivateValue as="small">+{rows.length - 4}</PrivateValue> : null}
         </div>
       ) : null}
     </button>
@@ -235,6 +233,7 @@ function CategoryGallery({
   onOpenModal,
   expanded,
   onToggleExpanded,
+  searching,
   targetCategoryId = '',
   targetRef
 }) {
@@ -244,16 +243,19 @@ function CategoryGallery({
         <span>
           <Icon name="category" />
         </span>
-        <strong>No visible categories</strong>
-        <p>Create a category or adjust your filters to see it here.</p>
+        <strong>{searching ? 'No matching categories' : 'No visible categories'}</strong>
+        <p>
+          {searching
+            ? 'Try another name or clear your search.'
+            : 'Create a category or adjust your filters to see it here.'}
+        </p>
         <CreateCategoryCard actions={actions} onOpenModal={onOpenModal} />
       </div>
     );
   }
-  const shouldDisplaceFirst = !expanded && rows.length > 7;
-  const visibleRows = expanded ? rows : shouldDisplaceFirst ? rows.slice(1, 7) : rows.slice(0, 7);
-  const overflowRows =
-    rows.length > 7 ? (shouldDisplaceFirst ? [rows[0], ...rows.slice(7)] : rows.slice(7)) : [];
+  // Reserve the last tile for "View all" only when the two rows would overflow.
+  const overflowRows = !searching && rows.length > 7 ? rows.slice(6) : [];
+  const visibleRows = !expanded && overflowRows.length ? rows.slice(0, 6) : rows;
   return (
     <div className="category-gallery">
       <CreateCategoryCard actions={actions} onOpenModal={onOpenModal} />
@@ -275,23 +277,34 @@ function CategoryGallery({
   );
 }
 
-function ModalFrame({ title, eyebrow = '', error, children, onCancel, className = '' }) {
+function ModalFrame({ title, eyebrow = '', error, children, onCancel, onBack, className = '' }) {
   const dismiss = useModalDismiss(onCancel);
-  return (
+  return renderInBody(
     <div className="modal-backdrop" onMouseDown={dismiss}>
-      <section
+      <PrivateValue
+        as="section"
         aria-labelledby="category-modal-title"
         aria-modal="true"
+        ref={manageDialogFocus}
         className={`modal-card category-modal ${className}`}
         role="dialog"
       >
         <header className="category-modal-header">
-          {className.includes('category-create-details') ? (
-            <Icon className="category-modal-back-mark" name="arrow_back" />
+          {onBack ? (
+            <button
+              aria-label="Go back"
+              className="category-modal-back-mark"
+              type="button"
+              onClick={onBack}
+            >
+              <Icon name="arrow_back" />
+            </button>
           ) : null}
           <div>
-            {eyebrow ? <span>{eyebrow}</span> : null}
-            <h2 id="category-modal-title">{title}</h2>
+            <PrivateValue as="h2" id="category-modal-title">
+              {title}
+            </PrivateValue>
+            {eyebrow ? <PrivateValue as="span">{eyebrow}</PrivateValue> : null}
           </div>
           <button
             aria-label="Close"
@@ -303,56 +316,13 @@ function ModalFrame({ title, eyebrow = '', error, children, onCancel, className 
           </button>
         </header>
         {error ? (
-          <div className="category-modal-error" role="alert">
+          <PrivateValue as="div" className="category-modal-error" role="alert">
             {error}
-          </div>
+          </PrivateValue>
         ) : null}
         {children}
-      </section>
+      </PrivateValue>
     </div>
-  );
-}
-
-function CategoryPreview({ name, icon, color, onChange }) {
-  return (
-    <div className="category-create-preview" style={{ '--category-color': color }}>
-      <span className="category-preview-icon">
-        <Icon name={icon} />
-      </span>
-      <strong>{name || 'New Category'}</strong>
-      {onChange ? (
-        <button onClick={onChange} type="button">
-          Change
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function CategoryCreationPreview({ name, icon, color, currency, type }) {
-  return (
-    <section className="category-live-preview" style={{ '--category-color': color }}>
-      <div className="category-live-preview-heading">
-        <span>Preview</span>
-        <small>Updates as you customize</small>
-      </div>
-      <div className="category-live-preview-card">
-        <span className="category-live-preview-icon">
-          <Icon name={icon} />
-        </span>
-        <div>
-          <strong>{name.trim() || 'Your category'}</strong>
-          <b>{formatMoney(0, currency)}</b>
-        </div>
-        <span className="category-live-preview-type">
-          {type.charAt(0).toUpperCase() + type.slice(1)}
-        </span>
-        <div className="category-live-preview-progress">
-          <span />
-        </div>
-        <small>0 transactions</small>
-      </div>
-    </section>
   );
 }
 
@@ -374,7 +344,7 @@ function CategoryFormModal({
   const [plannerBucketId, setPlannerBucketId] = useState(
     category?.plannerBucketId || plannerBuckets[0]?.id || ''
   );
-  const [postingAccountName, setPostingAccountName] = useState(category?.linkedAccountName || '');
+  const [postingAccountName, setPostingAccountName] = useState(category?.linkedAccountName || null);
   const [rules, setRules] = useState([
     ...(asArray(category?.autoCategorizeRules).length
       ? asArray(category.autoCategorizeRules).map((rule, index) => ({
@@ -389,7 +359,6 @@ function CategoryFormModal({
   function continueToDetails(event) {
     event.preventDefault();
     if (!name.trim()) return;
-    if (!postingAccountName) setPostingAccountName(name.trim());
     setStep(2);
   }
 
@@ -404,7 +373,7 @@ function CategoryFormModal({
       type,
       currency,
       plannerBucketId,
-      postingAccountName: postingAccountName.trim() || name.trim(),
+      postingAccountName: postingAccountName?.trim() || name.trim(),
       autoCategorizeRules: rules
     });
   }
@@ -416,9 +385,10 @@ function CategoryFormModal({
   if (step === 1) {
     return (
       <ModalFrame
+        key={step}
         className="category-create-modal category-create-start"
         error={error}
-        eyebrow={isEdit ? 'Update the details any time.' : 'Let’s make it yours.'}
+        eyebrow="Step 1 of 2 · Name, icon and color"
         onCancel={onCancel}
         title={isEdit ? 'Edit category' : 'Create a new category'}
       >
@@ -428,7 +398,7 @@ function CategoryFormModal({
           </label>
           <div className="category-name-input">
             <input
-              autoFocus
+              data-initial-focus
               id="category-name"
               maxLength={30}
               onChange={(event) => setName(event.target.value)}
@@ -436,7 +406,7 @@ function CategoryFormModal({
               required
               value={name}
             />
-            <small>{name.length}/30</small>
+            <PrivateValue as="small">{name.length}/30</PrivateValue>
           </div>
 
           <CategoryCreationPreview
@@ -489,7 +459,7 @@ function CategoryFormModal({
             </div>
           </fieldset>
 
-          <button className="category-primary-action" type="submit">
+          <button className="category-primary-action" disabled={!name.trim()} type="submit">
             Next <Icon name="arrow_forward" />
           </button>
         </form>
@@ -499,8 +469,11 @@ function CategoryFormModal({
 
   return (
     <ModalFrame
+      key={step}
       className="category-create-modal category-create-details"
+      eyebrow="Step 2 of 2 · Details and rules"
       error={error}
+      onBack={() => setStep(1)}
       onCancel={onCancel}
       title={isEdit ? 'Edit Category' : 'New Category'}
     >
@@ -537,7 +510,7 @@ function CategoryFormModal({
               placeholder="e.g., Coffee shops, drinks, and related treats"
               value={description}
             />
-            <small>{description.length}/80</small>
+            <PrivateValue as="small">{description.length}/80</PrivateValue>
           </div>
 
           <div className="category-rules-heading">
@@ -547,8 +520,13 @@ function CategoryFormModal({
             <Icon name="info" />
           </div>
           <div className="category-rule-list">
-            {rules.map((rule) => (
-              <div className="category-rule-row" key={rule.id}>
+            {rules.map((rule, index) => (
+              <div
+                className="category-rule-row"
+                key={rule.id}
+                role="group"
+                aria-label={`Rule ${index + 1}`}
+              >
                 <CavalrySelect
                   aria-label="Rule condition"
                   onChange={(event) => updateRule(rule.id, { operator: event.target.value })}
@@ -564,6 +542,7 @@ function CategoryFormModal({
                 />
                 <button
                   aria-label="Remove rule"
+                  title="Remove rule"
                   disabled={rules.length === 1}
                   onClick={() =>
                     setRules((current) => current.filter((item) => item.id !== rule.id))
@@ -591,7 +570,7 @@ function CategoryFormModal({
           <fieldset className={`category-type-fieldset${isEdit ? ' is-readonly' : ''}`}>
             <legend>Show in reports as</legend>
             {isEdit ? (
-              <div className="category-type-readonly">
+              <PrivateValue as="div" className="category-type-readonly">
                 <Icon
                   name={
                     {
@@ -603,7 +582,7 @@ function CategoryFormModal({
                   }
                 />
                 {type.charAt(0).toUpperCase() + type.slice(1)}
-              </div>
+              </PrivateValue>
             ) : (
               <div>
                 <label className={type === 'expense' ? 'selected expense' : 'expense'}>
@@ -643,7 +622,7 @@ function CategoryFormModal({
                 id="category-linked-account"
                 onChange={(event) => setPostingAccountName(event.target.value)}
                 placeholder={name}
-                value={postingAccountName}
+                value={postingAccountName ?? name.trim()}
               />
             </details>
           ) : null}
@@ -652,9 +631,9 @@ function CategoryFormModal({
           <button className="category-secondary-action" onClick={onCancel} type="button">
             Cancel
           </button>
-          <button className="category-primary-action" type="submit">
+          <PrivateValue as="button" className="category-primary-action" type="submit">
             <Icon name="check" /> {isEdit ? 'Save Changes' : 'Create Category'}
-          </button>
+          </PrivateValue>
         </footer>
       </form>
     </ModalFrame>
@@ -675,17 +654,17 @@ function CategorySuccessModal({ category, plannerBucketName, onCancel, onAddAnot
         </span>
       </div>
       <h3>All set!</h3>
-      <p>“{category.name}” is ready to go.</p>
+      <PrivateValue as="p">“{category.name}” is ready to go.</PrivateValue>
       <div className="category-success-summary" style={{ '--category-color': category.color }}>
         <span>
           <Icon name={category.icon} />
         </span>
         <div>
-          <strong>{category.name}</strong>
-          <small>
+          <PrivateValue as="strong">{category.name}</PrivateValue>
+          <PrivateValue as="small">
             {plannerBucketName || 'Unassigned'} ·{' '}
             {category.type === 'income' ? 'Income' : 'Expense'}
-          </small>
+          </PrivateValue>
         </div>
       </div>
       <div className="category-success-tip">
@@ -730,6 +709,7 @@ function LinkedAccountModal({ category, error, onCancel, onSubmit }) {
           Linked Account Name
         </label>
         <input
+          data-initial-focus
           id="category-linked-account"
           onChange={(event) => setPostingAccountName(event.target.value)}
           required
@@ -776,16 +756,21 @@ function CategoryConfirmationModal({ mode, category, error, onCancel, onConfirm 
       title={content.title}
     >
       <div className="category-confirm-copy">
-        <strong>{category?.name}</strong>
-        <p>{content.copy}</p>
+        <PrivateValue as="strong">{category?.name}</PrivateValue>
+        <PrivateValue as="p">{content.copy}</PrivateValue>
       </div>
       <div className="category-create-footer">
         <button className="category-secondary-action" onClick={onCancel} type="button">
           Cancel
         </button>
-        <button className="category-primary-action" onClick={onConfirm} type="button">
+        <PrivateValue
+          as="button"
+          className={mode === 'delete' ? 'btn btn-danger' : 'category-primary-action'}
+          onClick={onConfirm}
+          type="button"
+        >
           {content.button}
-        </button>
+        </PrivateValue>
       </div>
     </ModalFrame>
   );
@@ -966,6 +951,7 @@ function CategoryRouteController({
           <div className="categories-view-toggle" aria-label="Category view" role="group">
             <button
               aria-label="Grid view"
+              title="Grid view"
               aria-pressed={view === 'grid'}
               className={view === 'grid' ? 'active' : ''}
               onClick={() => setView('grid')}
@@ -975,6 +961,7 @@ function CategoryRouteController({
             </button>
             <button
               aria-label="List view"
+              title="List view"
               aria-pressed={view === 'list'}
               className={view === 'list' ? 'active' : ''}
               onClick={() => setView('list')}
@@ -987,19 +974,18 @@ function CategoryRouteController({
       </header>
 
       <div className="categories-utility-bar">
-        <label className="categories-search">
-          <Icon name="search" />
-          <input
-            aria-label="Search categories"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search categories"
-            type="search"
-            value={search}
-          />
-        </label>
-        <strong className="categories-count">
+        <SearchField
+          className="categories-search"
+          label="Search categories"
+          clearLabel="Clear category search"
+          onChange={(event) => setSearch(event.target.value)}
+          onClear={() => setSearch('')}
+          placeholder="Search categories…"
+          value={search}
+        />
+        <PrivateValue as="strong" className="categories-count" role="status">
           {rows.length} categor{rows.length === 1 ? 'y' : 'ies'}
-        </strong>
+        </PrivateValue>
         <label className="categories-hidden-toggle">
           <input
             checked={showHidden}
@@ -1021,6 +1007,7 @@ function CategoryRouteController({
         onOpenModal={openModal}
         onToggleExpanded={() => setExpanded((current) => !current)}
         rows={rows}
+        searching={Boolean(search.trim())}
         targetCategoryId={referenceTargetId}
         targetRef={targetRef}
       />

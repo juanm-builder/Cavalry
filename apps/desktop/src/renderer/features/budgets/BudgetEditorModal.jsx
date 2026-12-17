@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { renderInBody } from '../../shared/render-in-body.js';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import React, { useEffect, useState } from 'react';
 
 import { useActionBindings } from '../../shared/action-binding.jsx';
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
@@ -28,15 +30,10 @@ const PLAN_COPY = Object.freeze({
   }
 });
 
-function renderInBody(content) {
-  return typeof document === 'undefined' ? content : createPortal(content, document.body);
-}
-
 function BudgetEditorForm({ editor, categories }) {
   const actions = useActionBindings();
   const closeEditor = actions.action('close-budget-editor');
   const closeEditorOnClick = closeEditor.onClick;
-  const dialogRef = useRef(null);
 
   useEffect(() => {
     const closeOnEscape = (event) => {
@@ -46,12 +43,12 @@ function BudgetEditorForm({ editor, categories }) {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [closeEditorOnClick]);
 
-  useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-  }, []);
-
   const initialCategoryId = String(
-    (editor && editor.categoryId) || (categories[0] && categories[0].id) || ''
+    (editor && editor.categoryId) ||
+      (editor.categoryType
+        ? categories.find((category) => category.type === editor.categoryType)?.id
+        : categories[0]?.id) ||
+      ''
   );
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const selectedCategory = categories.find((category) => category.id === categoryId) || null;
@@ -79,7 +76,9 @@ function BudgetEditorForm({ editor, categories }) {
   })();
   const numericPlanned = Number(planned);
   const canArchive = Number(selectedCategory && selectedCategory.planned) > 0;
-  const categoryType = String((selectedCategory && selectedCategory.type) || 'expense');
+  const categoryType = String(
+    (selectedCategory && selectedCategory.type) || editor.categoryType || 'expense'
+  );
   const copy = PLAN_COPY[categoryType] || PLAN_COPY.expense;
 
   return renderInBody(
@@ -93,18 +92,20 @@ function BudgetEditorForm({ editor, categories }) {
         aria-label="Budget editor"
         aria-modal="true"
         className="modal panel budget-editor-drawer"
-        ref={dialogRef}
+        ref={manageDialogFocus}
         role="dialog"
         tabIndex={-1}
       >
         <div className="panel-header budget-editor-header">
           <div>
-            <div className="badge">
+            <PrivateValue as="div" className="badge">
               <CavalryIcon name="calendar_month" />
               {budgetMonth}
-            </div>
-            <h3>{canArchive ? 'Edit Monthly Plan' : 'Add to Monthly Plan'}</h3>
-            <p>{copy.description}</p>
+            </PrivateValue>
+            <PrivateValue as="h3">
+              {canArchive ? 'Edit Monthly Plan' : 'Add to Monthly Plan'}
+            </PrivateValue>
+            <PrivateValue as="p">{copy.description}</PrivateValue>
           </div>
           <button
             className="btn btn-icon"
@@ -122,7 +123,7 @@ function BudgetEditorForm({ editor, categories }) {
               <span>Category</span>
               <CategorizedSelect
                 aria-label="Budget category"
-                createCategoryType="expense"
+                createCategoryType={categoryType}
                 createCategoryTypes={BUDGET_CATEGORY_TYPES}
                 onCreateCategory={(payload) => actions.dispatch(CATEGORY_ACTIONS.CREATE, payload)}
                 options={categories}
@@ -138,17 +139,25 @@ function BudgetEditorForm({ editor, categories }) {
                   }
                 }}
               />
+              {!categoryId ? <small>Choose or create a category to add a plan.</small> : null}
             </label>
 
             <label className="field budget-editor-amount-field">
-              <span>{copy.amountLabel}</span>
+              <PrivateValue as="span">{copy.amountLabel}</PrivateValue>
               <FinancialValueInput
                 allowNegative={false}
                 aria-label="Planned amount"
+                data-initial-focus={categoryId ? true : undefined}
+                aria-describedby={
+                  categoryId && !(numericPlanned > 0) ? 'budget-amount-help' : undefined
+                }
                 min="0.01"
                 onChange={(event) => setPlanned(event.target.value)}
                 value={planned}
               />
+              {categoryId && !(numericPlanned > 0) ? (
+                <small id="budget-amount-help">Enter an amount greater than zero.</small>
+              ) : null}
             </label>
 
             <label className="field budget-editor-notes-field">
@@ -158,7 +167,7 @@ function BudgetEditorForm({ editor, categories }) {
               <textarea
                 aria-label="Budget notes"
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="For example: keep dining lower while saving for Taiwan"
+                placeholder="What is this amount for?"
                 rows="3"
                 value={note}
               />

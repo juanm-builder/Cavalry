@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { createPortal } from 'react-dom';
@@ -9,17 +9,37 @@ function Icon({ name, className = '' }) {
 
 export function SetupChecklistPanel({ checklist, onClose, onDismiss, onItemAction }) {
   const { items, completedCount, totalCount, allComplete } = checklist;
+  const guide = useRef(null);
+
+  useLayoutEffect(() => {
+    const panel = guide.current;
+    const previous = document.activeElement;
+    panel.focus({ preventScroll: true });
+    return () => {
+      if (previous?.isConnected && panel.contains(document.activeElement)) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose?.();
+      if (event.defaultPrevented || event.key !== 'Escape') return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      onClose?.();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
   return createPortal(
-    <section aria-label="Setup guide" className="setup-checklist-panel" role="dialog">
+    <section
+      aria-label="Setup guide"
+      className="setup-checklist-panel"
+      ref={guide}
+      role="dialog"
+      tabIndex={-1}
+    >
       <header className="setup-checklist-header">
         <div>
           <strong>{allComplete ? 'You’re all set' : 'Let’s get you set up'}</strong>
@@ -36,8 +56,15 @@ export function SetupChecklistPanel({ checklist, onClose, onDismiss, onItemActio
           <Icon name="close" />
         </button>
       </header>
-      <div className="setup-checklist-progress" role="presentation">
-        <i style={{ width: `${Math.round((completedCount / totalCount) * 100)}%` }} />
+      <div
+        aria-label="Setup progress"
+        aria-valuemax={totalCount || 1}
+        aria-valuenow={completedCount}
+        aria-valuetext={`${completedCount} of ${totalCount} completed`}
+        className="setup-checklist-progress"
+        role="progressbar"
+      >
+        <i style={{ width: `${Math.round((completedCount / (totalCount || 1)) * 100)}%` }} />
       </div>
       <ul className="setup-checklist-items">
         {items.map((item) => (
@@ -54,7 +81,10 @@ export function SetupChecklistPanel({ checklist, onClose, onDismiss, onItemActio
                 {item.complete ? <Icon name="check" /> : null}
               </span>
               <span className="setup-checklist-copy">
-                <strong>{item.label}</strong>
+                <strong>
+                  {item.label}
+                  {item.complete ? <span className="sr-only"> (completed)</span> : null}
+                </strong>
                 <small>{item.description}</small>
               </span>
               <Icon name="chevron_right" />
@@ -65,7 +95,7 @@ export function SetupChecklistPanel({ checklist, onClose, onDismiss, onItemActio
       <footer className="setup-checklist-footer">
         {allComplete ? (
           <>
-            <span>Nice work — Cavalry is ready to ride. 🎉</span>
+            <span>Setup complete. You can close this guide.</span>
             <button className="btn btn-quiet" onClick={onDismiss} type="button">
               Hide setup guide
             </button>
@@ -91,6 +121,7 @@ export function SetupProgressButton({ completedCount, totalCount, onClick }) {
   const fraction = totalCount > 0 ? completedCount / totalCount : 0;
   return (
     <button
+      aria-haspopup="dialog"
       aria-label={`Open setup guide, ${completedCount} of ${totalCount} steps completed`}
       className="btn btn-soft setup-progress-trigger"
       onClick={onClick}

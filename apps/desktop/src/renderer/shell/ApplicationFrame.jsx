@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAppearance } from '../app/AppearanceProvider.jsx';
 import { CommandPalette } from './CommandPalette.jsx';
@@ -8,6 +8,7 @@ import { WorkbookTopBar } from './WorkbookTopBar.jsx';
 export function ApplicationFrame({
   workbook,
   activeRouteId,
+  assistantOpen = false,
   save = {},
   pendingDraftCount = 0,
   userInitials,
@@ -28,10 +29,24 @@ export function ApplicationFrame({
   const navigationCompact = preferences.navigation === 'compact';
   const mainClasses = ['app-main', mainClassName].filter(Boolean).join(' ');
 
+  const mainRef = useRef(null);
+
+  useLayoutEffect(() => {
+    // Keep a previous page's scroll offset from hiding the new page heading.
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    mainRef.current.scrollTop = 0;
+  }, [activeRouteId]);
+
   useEffect(() => {
     const handleKeyDown = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        if (
+          event.repeat ||
+          event.isComposing ||
+          document.querySelector('[aria-modal="true"]:not(.command-palette)')
+        )
+          return;
         setCommandPaletteOpen((current) => !current);
       }
     };
@@ -41,6 +56,9 @@ export function ApplicationFrame({
 
   return (
     <div className={`app-shell${navigationCompact ? ' navigation-compact' : ''}`}>
+      <button className="skip-to-workbook" type="button" onClick={() => mainRef.current.focus()}>
+        Skip to workbook
+      </button>
       <SidebarNavigation
         activeRouteId={activeRouteId}
         compact={navigationCompact}
@@ -55,6 +73,7 @@ export function ApplicationFrame({
       />
       <div className="content-shell">
         <WorkbookTopBar
+          assistantOpen={assistantOpen}
           navigationCompact={navigationCompact}
           onAskAssistant={onAskAssistant}
           onAskAdvisor={onAskAdvisor}
@@ -65,7 +84,7 @@ export function ApplicationFrame({
           setupProgress={setupProgress}
           workbook={workbook}
         />
-        <main aria-label="Workbook content" className={mainClasses}>
+        <main aria-label="Workbook content" className={mainClasses} ref={mainRef} tabIndex={-1}>
           {children}
         </main>
       </div>
@@ -74,7 +93,11 @@ export function ApplicationFrame({
           activeRouteId={activeRouteId}
           onAddAccount={onAddAccount}
           onAddTransaction={onAddTransaction}
-          onAskAssistant={onAskAssistant}
+          onAskAssistant={
+            assistantOpen
+              ? () => document.querySelector('.cavalry-assistant-composer textarea')?.focus()
+              : onAskAssistant
+          }
           onAskAdvisor={onAskAdvisor}
           onClose={() => setCommandPaletteOpen(false)}
           onNavigate={onNavigate}

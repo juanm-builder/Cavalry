@@ -1,5 +1,7 @@
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 
+import { formatCompanionImageBytes } from './companion-image-attachments.js';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { formatUiDateTime } from '../../shared/date-format.js';
@@ -22,6 +24,33 @@ function asText(value) {
   return String(value == null ? '' : value).trim();
 }
 
+export function AttachmentDetails({ attachment, description }) {
+  const icon =
+    attachment.kind === 'audio'
+      ? 'music_note'
+      : attachment.kind === 'video'
+        ? 'movie'
+        : 'description';
+  return (
+    <div className="cavalry-assistant-file">
+      <Icon name={icon} />
+      <div>
+        <PrivateValue as="strong" title={attachment.name}>
+          {attachment.name || 'Attachment'}
+        </PrivateValue>
+        <PrivateValue as="small">
+          {[
+            attachment.sizeBytes != null ? formatCompanionImageBytes(attachment.sizeBytes) : '',
+            description
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </PrivateValue>
+      </div>
+    </div>
+  );
+}
+
 export function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
 }
@@ -31,40 +60,70 @@ export function AssistantHeaderMenu({
   historyOpen,
   onExportChat,
   onOpenSettings,
-  onToggleHistory,
-  pending
+  onToggleHistory
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  const menuId = useId();
+
+  function handleMenuKey(event) {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!open) {
+      setOpen(true);
+      return;
+    }
+    const items = Array.from(menuRef.current.querySelectorAll('[role="menuitem"]:enabled'));
+    const index = items.indexOf(event.target);
+    const last = items.length - 1;
+    const next = {
+      ArrowDown: index === last ? 0 : index + 1,
+      ArrowUp: index <= 0 ? last : index - 1,
+      Home: 0,
+      End: last
+    };
+    items[next[event.key]]?.focus();
+  }
 
   useEffect(() => {
     if (!open) return undefined;
     const handlePointerDown = (event) => {
       if (!menuRef.current?.contains(event.target)) setOpen(false);
     };
-    // Capture phase so Escape dismisses the menu before the panel-level handler
-    // sees it and closes the whole assistant.
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
+    menuRef.current.querySelector('[role="menuitem"]:enabled')?.focus();
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('focusin', handlePointerDown);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('focusin', handlePointerDown);
     };
   }, [open]);
 
   return (
-    <div className="cavalry-assistant-header-menu" ref={menuRef}>
+    <div
+      className="cavalry-assistant-header-menu"
+      ref={menuRef}
+      onKeyDown={handleMenuKey}
+      onMouseDown={(event) => {
+        // WebKit can move focus to the workbook and dismiss the menu before click.
+        if (event.button === 0) event.preventDefault();
+      }}
+    >
       <button
+        ref={triggerRef}
+        aria-controls={open ? menuId : undefined}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More options"
-        className={`btn btn-icon${open || historyOpen ? ' active' : ''}`}
+        className={`btn btn-icon${open ? ' active' : ''}`}
         onClick={() => setOpen((current) => !current)}
         title="More options"
         type="button"
@@ -72,26 +131,31 @@ export function AssistantHeaderMenu({
         <Icon name="more_vert" />
       </button>
       {open ? (
-        <div className="cavalry-assistant-header-menu-list" role="menu">
+        <div
+          className="cavalry-assistant-header-menu-list"
+          role="menu"
+          id={menuId}
+          aria-label="More options"
+        >
           <button
-            aria-pressed={historyOpen}
-            className={`cavalry-assistant-header-menu-item${historyOpen ? ' active' : ''}`}
-            disabled={pending}
+            className="cavalry-assistant-header-menu-item"
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onToggleHistory();
             }}
             role="menuitem"
             type="button"
           >
-            <Icon name="history" />
-            Chat history
+            <Icon name={historyOpen ? 'arrow_back' : 'history'} />
+            {historyOpen ? 'Back to chat' : 'Chat history'}
           </button>
           <button
             className="cavalry-assistant-header-menu-item"
             disabled={!canExport}
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onExportChat?.();
             }}
             role="menuitem"
@@ -104,6 +168,7 @@ export function AssistantHeaderMenu({
             className="cavalry-assistant-header-menu-item"
             onClick={() => {
               setOpen(false);
+              triggerRef.current.focus();
               onOpenSettings?.();
             }}
             role="menuitem"
@@ -156,7 +221,8 @@ export function serializeConversationMarkdown(conversation) {
     lines.push('', `## ${speaker}${timestamp}`, '', messageText);
     const attachmentCount = asArray(message?.attachments).length;
     if (attachmentCount) {
-      lines.push('', `_Attached ${attachmentCount} ${attachmentCount === 1 ? 'image' : 'images'}_`);
+      const label = message.attachments.every((item) => item.kind === 'image') ? 'image' : 'file';
+      lines.push('', `_Attached ${attachmentCount} ${label}${attachmentCount === 1 ? '' : 's'}_`);
     }
     if (footnotes.length) lines.push('', ...footnotes);
   });
@@ -267,7 +333,7 @@ function groupedClaimReferences(references) {
   });
 }
 
-function ActionReceipt({ receipt }) {
+function ActionReceipt({ receipt, confirmationActive = false }) {
   const source = asObject(receipt);
   const lifecycle = asText(source.lifecycle);
   const committed = asText(source.commitStatus) === 'committed';
@@ -277,17 +343,20 @@ function ActionReceipt({ receipt }) {
   const noOpWrite = isCavalryAssistantSuccessfulNoOpWriteReceipt(source);
   const summary = cavalryAssistantActionReceiptMessage(source);
   const itemLabels = asArray(source.items)
-    .map((item) => asText(asObject(item).label || asObject(item).id))
+    .map((item) => asText(asObject(item).label))
     .filter(Boolean)
     .slice(0, 4);
   const cardDetail =
     itemLabels.join(' · ') ||
-    asText(asObject(source.entity).label || asObject(source.entity).id) ||
-    (noOpWrite
-      ? 'Already current'
-      : asObject(source.persistence).durable === true
-        ? 'Durable workbook change'
-        : 'Structured action result');
+    (source.entity?.label !== source.entity?.id ? asText(source.entity?.label) : '') ||
+    (lifecycle === 'failed' ? summary : '');
+  const title = asText(source.title || source.actionVerb);
+  const cardTitle =
+    title && title.length <= 52
+      ? title
+      : asText(source.toolName)
+          .replace(/_/g, ' ')
+          .replace(/^./, (letter) => letter.toUpperCase()) || 'Change';
   const stateLabel =
     lifecycle === 'rolled_back'
       ? 'Rolled back'
@@ -296,16 +365,22 @@ function ActionReceipt({ receipt }) {
         : noOpWrite
           ? 'No change needed'
           : verifiedDurable
-            ? 'Saved · verified'
+            ? 'Saved'
             : committed && verification === 'verified'
-              ? 'Committed · durability unverified'
+              ? 'Save unconfirmed'
               : committed && verification === 'failed'
-                ? 'Saved · verification failed'
+                ? 'Saved · check needed'
                 : committed
-                  ? 'Saved · verification pending'
+                  ? 'Saved · check needed'
                   : lifecycle === 'failed'
                     ? 'Failed'
-                    : lifecycle.replace(/_/g, ' ');
+                    : lifecycle === 'awaiting_confirmation'
+                      ? confirmationActive
+                        ? 'Review'
+                        : 'Proposed'
+                      : lifecycle === 'completed'
+                        ? 'Checked'
+                        : lifecycle.replace(/_/g, ' ');
   const iconName =
     verifiedDurable || noOpWrite
       ? 'check_circle'
@@ -320,11 +395,54 @@ function ActionReceipt({ receipt }) {
     >
       <Icon name={iconName} />
       <span>
-        <strong>{asText(source.title || source.actionVerb) || 'Action result'}</strong>
-        <small>{cardDetail}</small>
+        <PrivateValue as="strong">{cardTitle}</PrivateValue>
+        {cardDetail ? <PrivateValue as="small">{cardDetail}</PrivateValue> : null}
       </span>
-      <span className="cavalry-assistant-action-receipt-state">{stateLabel}</span>
+      <PrivateValue as="span" className="cavalry-assistant-action-receipt-state">
+        {stateLabel}
+      </PrivateValue>
     </section>
+  );
+}
+
+function WorkbookLookups({ receipts }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const groups = new Map();
+  if (expanded) {
+    for (const receipt of receipts) {
+      const title =
+        asText(receipt.title || receipt.toolName).replace(/_/g, ' ') || 'Workbook lookup';
+      const error =
+        receipt.lifecycle === 'failed'
+          ? cavalryAssistantActionReceiptMessage(receipt) || 'Lookup failed'
+          : '';
+      const label = error ? `${title} — ${error}` : title;
+      groups.set(label, (groups.get(label) || 0) + 1);
+    }
+  }
+  return (
+    <div className="cavalry-assistant-lookups">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <Icon name="expand_more" />
+        Workbook {receipts.length === 1 ? 'lookup' : 'lookups'} ({receipts.length})
+      </button>
+      {expanded ? (
+        <ul id={listId}>
+          {[...groups].map(([label, count]) => (
+            <li key={label}>
+              <PrivateValue>{label}</PrivateValue>
+              {count > 1 ? ` ×${count}` : ''}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -451,7 +569,7 @@ function uniqueRecordReferences(references) {
   return [...records.entries()].map(([key, reference]) => ({ key, reference }));
 }
 
-function childRecordReferences(reference) {
+function childRecordReferences(reference, limit) {
   const bySourceRef = new Map(
     asArray(reference?.detail?.records)
       .map((record) => {
@@ -471,19 +589,65 @@ function childRecordReferences(reference) {
       })
       .filter(Boolean)
   );
-  return asArray(reference?.source_refs).map((sourceRef) => {
-    const normalized = asText(sourceRef);
-    return (
-      bySourceRef.get(normalized) || {
-        id: normalized,
-        token: normalized,
-        label: asText(reference?.label) || normalized,
-        kind: asText(reference?.kind),
-        source_refs: [normalized],
-        detail: {}
-      }
-    );
-  });
+  return asArray(reference?.source_refs)
+    .slice(0, limit)
+    .map((sourceRef) => {
+      const normalized = asText(sourceRef);
+      return (
+        bySourceRef.get(normalized) || {
+          id: normalized,
+          token: normalized,
+          label: asText(reference?.label) || normalized,
+          kind: asText(reference?.kind),
+          source_refs: [normalized],
+          detail: {}
+        }
+      );
+    });
+}
+
+const SOURCE_PAGE_SIZE = 25;
+
+function ReferenceSources({ reference, label, onOpenReference }) {
+  const [limit, setLimit] = useState(SOURCE_PAGE_SIZE);
+  const records = childRecordReferences(reference, limit);
+  const remaining = reference.source_refs.length - records.length;
+  return (
+    <PrivateValue
+      as="ul"
+      aria-label={`Sources for ${label}`}
+      className="cavalry-assistant-reference-records"
+    >
+      {records.map((record) => (
+        <li key={record.source_refs[0]}>
+          <button
+            className="cavalry-assistant-reference-record"
+            onClick={() => onOpenReference(record)}
+            type="button"
+          >
+            <Icon name={referenceKindPresentation(record.kind).icon} />
+            <span>
+              <PrivateValue as="strong">{record.label}</PrivateValue>
+              <PrivateValue as="small">
+                {referenceDetailCopy(record) || compactReferenceId(record)}
+              </PrivateValue>
+            </span>
+          </button>
+        </li>
+      ))}
+      {remaining > 0 ? (
+        <li>
+          <button
+            className="cavalry-assistant-reference-record"
+            onClick={() => setLimit(limit + SOURCE_PAGE_SIZE)}
+            type="button"
+          >
+            Show {Math.min(SOURCE_PAGE_SIZE, remaining)} more
+          </button>
+        </li>
+      ) : null}
+    </PrivateValue>
+  );
 }
 
 function ReferencedRecords({
@@ -505,7 +669,8 @@ function ReferencedRecords({
 
   return (
     <section aria-label="Referenced records" className="cavalry-assistant-references">
-      <button
+      <PrivateValue
+        as="button"
         aria-controls={expanded ? listId : undefined}
         aria-expanded={expanded}
         aria-label={`See references (${records.length})`}
@@ -514,12 +679,12 @@ function ReferencedRecords({
         type="button"
       >
         <Icon name="link" />
-        <span>{expanded ? 'Hide references' : 'See references'}</span>
-        <span aria-hidden="true" className="cavalry-assistant-references-count">
+        <PrivateValue as="span">{expanded ? 'Hide references' : 'See references'}</PrivateValue>
+        <PrivateValue as="span" aria-hidden="true" className="cavalry-assistant-references-count">
           {records.length}
-        </span>
+        </PrivateValue>
         <Icon name="expand_more" />
-      </button>
+      </PrivateValue>
       {!expanded ? null : (
         <ul className="cavalry-assistant-reference-list" id={listId}>
           {records.map(({ key, reference }) => {
@@ -529,13 +694,13 @@ function ReferencedRecords({
             const idHint = duplicateLabel ? compactReferenceId(reference) : '';
             const detail = referenceDetailCopy(reference);
             const accessibleDetail = [detail, idHint].filter(Boolean).join(', ');
-            const childRecords = childRecordReferences(reference);
-            const grouped = childRecords.length > 1;
+            const grouped = asArray(reference.source_refs).length > 1;
             const groupId = key;
             const groupExpanded = grouped && expandedGroupId === groupId;
             return (
               <li key={key}>
-                <button
+                <PrivateValue
+                  as="button"
                   aria-label={`Open ${presentation.label}: ${label}${
                     accessibleDetail ? `, ${accessibleDetail}` : ''
                   }`}
@@ -547,39 +712,19 @@ function ReferencedRecords({
                 >
                   <Icon name={presentation.icon} />
                   <span>
-                    <strong>{label}</strong>
-                    <small>
+                    <PrivateValue as="strong">{label}</PrivateValue>
+                    <PrivateValue as="small">
                       {[presentation.label, detail, idHint].filter(Boolean).join(' · ')}
-                    </small>
+                    </PrivateValue>
                   </span>
                   {grouped ? <Icon name={groupExpanded ? 'expand_less' : 'expand_more'} /> : null}
-                </button>
+                </PrivateValue>
                 {groupExpanded ? (
-                  <ul
-                    aria-label={`Sources for ${label}`}
-                    className="cavalry-assistant-reference-records"
-                  >
-                    {childRecords.map((record, recordIndex) => {
-                      const childPresentation = referenceKindPresentation(record.kind);
-                      return (
-                        <li key={`${groupId}-${record.source_refs[0]}-${recordIndex}`}>
-                          <button
-                            className="cavalry-assistant-reference-record"
-                            onClick={() => onOpenReference(record)}
-                            type="button"
-                          >
-                            <Icon name={childPresentation.icon} />
-                            <span>
-                              <strong>{record.label}</strong>
-                              <small>
-                                {referenceDetailCopy(record) || childPresentation.label}
-                              </small>
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <ReferenceSources
+                    reference={reference}
+                    label={label}
+                    onOpenReference={onOpenReference}
+                  />
                 ) : null}
               </li>
             );
@@ -592,12 +737,16 @@ function ReferencedRecords({
 
 export function Message({
   message,
+  confirmationActive = false,
   activeClarificationId,
   onAnswerClarification,
   onComposeAnswer,
   onOpenReference
 }) {
   const assistant = message.role === 'assistant';
+  const summaries = asArray(message.attachments).filter(
+    (item) => item && (item.kind !== 'image' || !item.dataUrl)
+  );
   const images = asArray(message.attachments).filter(
     (attachment) => attachment?.kind === 'image' && attachment?.dataUrl
   );
@@ -606,6 +755,29 @@ export function Message({
   const receipts = asArray(message.receipts).filter(
     (receipt) => receipt && typeof receipt === 'object'
   );
+  const needsAttention = (receipt) =>
+    ['failed', 'rolled_back'].includes(receipt.lifecycle) ||
+    (receipt.commitStatus === 'committed' &&
+      (receipt.verificationStatus !== 'verified' || receipt.persistence?.durable !== true));
+  const readReceipts = receipts.filter((receipt) => receipt.access === 'read');
+  const actionReceipts = receipts.filter((receipt) => receipt.access !== 'read');
+  const visibleReceipts = actionReceipts.filter(needsAttention);
+  const detailReceipts = actionReceipts.filter((receipt) => !needsAttention(receipt));
+  const hasProposal =
+    receipts.some((receipt) => receipt.lifecycle === 'awaiting_confirmation') ||
+    (assistant && asText(message.text).includes('Review the change below before confirming.'));
+  const messageText =
+    hasProposal && !confirmationActive
+      ? asText(message.text)
+          .replace(
+            'Review the change below before confirming.',
+            'This proposal is no longer active.'
+          )
+          .replace(
+            /This action needs your confirmation\.[\s\S]*?before confirming\./g,
+            'This earlier proposal is no longer active.'
+          )
+      : message.text;
   const [referencesExpanded, setReferencesExpanded] = useState(false);
   const [expandedReferenceId, setExpandedReferenceId] = useState('');
   const clarificationActive =
@@ -621,9 +793,17 @@ export function Message({
       )}
       <div className="cavalry-assistant-message-content">
         <div className="cavalry-assistant-message-meta">
-          <strong>{assistant ? 'Cavalry' : 'You'}</strong>
+          <PrivateValue as="strong">{assistant ? 'Cavalry' : 'You'}</PrivateValue>
           {message.createdAt ? (
-            <time dateTime={message.createdAt}>{formatUiDateTime(message.createdAt)}</time>
+            <PrivateValue
+              as="time"
+              dateTime={message.createdAt}
+              title={formatUiDateTime(message.createdAt)}
+            >
+              {formatUiDateTime(message.createdAt, {
+                format: { month: undefined, day: undefined, year: undefined }
+              })}
+            </PrivateValue>
           ) : null}
         </div>
         {assistant ? (
@@ -639,21 +819,36 @@ export function Message({
             }}
             referenceMode="claim"
             references={presentationReferences}
-            text={message.text}
+            text={messageText}
           />
         ) : (
-          <p>{message.text}</p>
+          <PrivateValue as="p">{message.text}</PrivateValue>
         )}
-        {assistant && receipts.length ? (
+        {assistant && visibleReceipts.length ? (
           <div className="cavalry-assistant-action-receipts">
-            {receipts.map((receipt, index) => (
+            {visibleReceipts.map((receipt, index) => (
               <ActionReceipt
-                key={asText(receipt.actionId || receipt.toolName) || `receipt-${index}`}
+                key={`${asText(receipt.actionId || receipt.toolName)}-${index}`}
                 receipt={receipt}
               />
             ))}
           </div>
         ) : null}
+        {assistant && detailReceipts.length ? (
+          <details className="cavalry-assistant-activity">
+            <summary>Details</summary>
+            <div className="cavalry-assistant-action-receipts">
+              {detailReceipts.map((receipt, index) => (
+                <ActionReceipt
+                  confirmationActive={confirmationActive}
+                  key={`${asText(receipt.actionId || receipt.toolName)}-${index}`}
+                  receipt={receipt}
+                />
+              ))}
+            </div>
+          </details>
+        ) : null}
+        {assistant && readReceipts.length ? <WorkbookLookups receipts={readReceipts} /> : null}
         {assistant ? (
           <ReferencedRecords
             expanded={referencesExpanded}
@@ -667,15 +862,29 @@ export function Message({
             references={presentationReferences}
           />
         ) : null}
+        {summaries.length ? (
+          <div className="cavalry-assistant-message-files" aria-label="Attached files">
+            {summaries.map((item, index) => (
+              <AttachmentDetails
+                key={item.id || index}
+                attachment={item}
+                description={
+                  item.kind === 'image' ? 'Preview unavailable' : 'Reattach to review again'
+                }
+              />
+            ))}
+          </div>
+        ) : null}
         {images.length ? (
           <div className="cavalry-assistant-message-images" aria-label="Attached images">
             {images.map((attachment, index) => (
               <div className="cavalry-assistant-message-image" key={attachment.id || index}>
-                <img
+                <PrivateValue
+                  as="img"
                   alt={attachment.name || `Attached image ${index + 1}`}
                   src={attachment.dataUrl}
                 />
-                <span>{index + 1}</span>
+                <PrivateValue as="span">{index + 1}</PrivateValue>
               </div>
             ))}
           </div>
@@ -690,15 +899,18 @@ export function Message({
                 role="group"
               >
                 {clarification.options.map((option, index) => (
-                  <button
+                  <PrivateValue
+                    as="button"
                     className="cavalry-assistant-clarification-option"
                     key={option.id || `${option.label}-${index}`}
                     onClick={() => onAnswerClarification(option.label)}
                     type="button"
                   >
                     {option.label}
-                    {option.description ? <small>{option.description}</small> : null}
-                  </button>
+                    {option.description ? (
+                      <PrivateValue as="small">{option.description}</PrivateValue>
+                    ) : null}
+                  </PrivateValue>
                 ))}
               </div>
             ) : null}
@@ -718,27 +930,70 @@ export function Message({
   );
 }
 
-export function ConversationHistory({ activeConversationId, conversations, onSelect }) {
+export function ConversationHistory({
+  activeConversationId,
+  conversations,
+  id,
+  onSelect,
+  pending
+}) {
+  const historyRef = useRef(null);
+
+  useEffect(() => {
+    const history = historyRef.current;
+    const first = history.querySelector('button');
+    (first && !first.disabled ? first : history).focus({ preventScroll: true });
+  }, []);
+
+  function handleHistoryKey(event) {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const rows = Array.from(event.currentTarget.querySelectorAll('button:enabled'));
+    if (!rows.length) return;
+    const index = rows.indexOf(event.target);
+    const last = rows.length - 1;
+    const next = {
+      ArrowUp: Math.max(0, index - 1),
+      ArrowDown: Math.min(last, index + 1),
+      Home: 0,
+      End: last
+    };
+    event.preventDefault();
+    rows[next[event.key]].focus();
+  }
+
   return (
-    <section aria-label="Conversation history" className="cavalry-assistant-history">
+    <section
+      aria-label="Conversation history"
+      className="cavalry-assistant-history"
+      id={id}
+      onKeyDown={handleHistoryKey}
+      ref={historyRef}
+      tabIndex={-1}
+    >
       <header>
         <div>
           <h2>Chat history</h2>
           <p>Saved on this Mac for this workbook.</p>
         </div>
-        <span>{conversations.length}</span>
+        <PrivateValue as="span">{conversations.length}</PrivateValue>
       </header>
+      {pending ? (
+        <p className="cavalry-assistant-history-status" role="status">
+          You can switch chats when Cavalry finishes replying.
+        </p>
+      ) : null}
       {conversations.length ? (
         <div className="cavalry-assistant-history-list">
           {conversations.map((conversation) => {
             const messageCount = asArray(conversation.messages).length;
+            const current = conversation.id === activeConversationId;
             return (
-              <button
-                aria-current={conversation.id === activeConversationId ? 'true' : undefined}
+              <PrivateValue
+                as="button"
+                aria-current={current ? 'true' : undefined}
                 aria-label={`Resume ${conversation.title}`}
-                className={`cavalry-assistant-history-row${
-                  conversation.id === activeConversationId ? ' active' : ''
-                }`}
+                className={`cavalry-assistant-history-row${current ? ' active' : ''}`}
+                disabled={pending && !current}
                 key={conversation.id}
                 onClick={() => onSelect(conversation.id)}
                 type="button"
@@ -747,14 +1002,15 @@ export function ConversationHistory({ activeConversationId, conversations, onSel
                   <Icon name="chat_bubble" />
                 </span>
                 <span className="cavalry-assistant-history-copy">
-                  <strong>{conversation.title}</strong>
-                  <small>
+                  <PrivateValue as="strong">{conversation.title}</PrivateValue>
+                  <PrivateValue as="small">
+                    {current ? 'Current · ' : ''}
                     {formatUiDateTime(conversation.updatedAt) || 'Saved conversation'} ·{' '}
                     {messageCount} {messageCount === 1 ? 'message' : 'messages'}
-                  </small>
+                  </PrivateValue>
                 </span>
                 <Icon name="chevron_right" />
-              </button>
+              </PrivateValue>
             );
           })}
         </div>

@@ -1,3 +1,5 @@
+import { SETTINGS_SECTIONS, SettingsSectionNav, SettingsTabPanel } from './SettingsNavigation.jsx';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
@@ -5,6 +7,7 @@ import { CavalrySelect, UncontrolledCavalrySelect } from '../../shared/CavalrySe
 import { useAppearance } from '../../app/AppearanceProvider.jsx';
 import { CUSTOM_COLOR_FIELDS } from '../../app/appearance-preferences.js';
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
+import { submitAction } from './settings-form-actions.js';
 import { CloudAccountPanel } from './CloudAccountPanel.jsx';
 
 const COUNTERPARTY_KIND_OPTIONS = Object.freeze([
@@ -22,37 +25,16 @@ const ADVISOR_PROVIDER_OPTIONS = Object.freeze([
   { value: 'custom', label: 'Local Model', icon: 'memory' }
 ]);
 
-function formPayload(form) {
-  const payload = {};
-  if (!(form && typeof FormData === 'function')) {
-    return payload;
-  }
-  new FormData(form).forEach((value, key) => {
-    if (!(key in payload) && typeof value === 'string') {
-      payload[key] = value;
-    }
-  });
-  return payload;
-}
-
-function submitAction(event, onAction, type) {
-  event.preventDefault();
-  if (typeof onAction === 'function') {
-    return onAction({ type, payload: formPayload(event.currentTarget) });
-  }
-  return undefined;
-}
-
 function Icon({ name, className = '' }) {
   return <CavalryIcon className={className} name={name} />;
 }
 
 function StatusPill({ children, icon, tone = 'neutral' }) {
   return (
-    <span className={'settings-status-pill ' + tone}>
+    <PrivateValue as="span" className={'settings-status-pill ' + tone}>
       {icon ? <Icon name={icon} /> : null}
       {children}
-    </span>
+    </PrivateValue>
   );
 }
 
@@ -63,13 +45,13 @@ function SettingsFeedback({ feedback = {} }) {
       {feedback.error ? (
         <div className="settings-feedback-message bad" role="alert">
           <Icon name="error" />
-          <span>{feedback.error}</span>
+          <PrivateValue as="span">{feedback.error}</PrivateValue>
         </div>
       ) : null}
       {feedback.notice ? (
         <div className="settings-feedback-message good" role="status">
           <Icon name="check_circle" />
-          <span>{feedback.notice}</span>
+          <PrivateValue as="span">{feedback.notice}</PrivateValue>
         </div>
       ) : null}
     </div>
@@ -79,7 +61,7 @@ function SettingsFeedback({ feedback = {} }) {
 function SettingsCard({ children, className = '', headingId, icon, title, trailing }) {
   const classes = ['settings-card', className].filter(Boolean).join(' ');
   return (
-    <section aria-labelledby={headingId} className={classes}>
+    <PrivateValue as="section" aria-labelledby={headingId} className={classes}>
       <header className="settings-card-header">
         <div className="settings-card-heading">
           {icon ? (
@@ -88,13 +70,19 @@ function SettingsCard({ children, className = '', headingId, icon, title, traili
             </span>
           ) : null}
           <div>
-            <h3 id={headingId}>{title}</h3>
+            <PrivateValue as="h3" id={headingId}>
+              {title}
+            </PrivateValue>
           </div>
         </div>
-        {trailing ? <div className="settings-card-trailing">{trailing}</div> : null}
+        {trailing ? (
+          <PrivateValue as="div" className="settings-card-trailing">
+            {trailing}
+          </PrivateValue>
+        ) : null}
       </header>
       {children}
-    </section>
+    </PrivateValue>
   );
 }
 
@@ -105,106 +93,9 @@ function EmptyState({ detail, icon = 'inbox', title }) {
         <Icon name={icon} />
       </span>
       <div>
-        <strong>{title}</strong>
-        {detail ? <small>{detail}</small> : null}
+        <PrivateValue as="strong">{title}</PrivateValue>
+        {detail ? <PrivateValue as="small">{detail}</PrivateValue> : null}
       </div>
-    </div>
-  );
-}
-
-const SETTINGS_SECTIONS = [
-  {
-    id: 'settings-general',
-    label: 'Workbook',
-    icon: 'tune'
-  },
-  {
-    id: 'settings-appearance',
-    label: 'Appearance',
-    icon: 'palette'
-  },
-  {
-    id: 'settings-advisor',
-    label: 'Assistant',
-    icon: 'auto_awesome'
-  },
-  {
-    id: 'settings-account',
-    label: 'Account',
-    icon: 'account_circle'
-  },
-  {
-    id: 'settings-files',
-    label: 'Files & Data',
-    icon: 'folder_open'
-  }
-];
-
-function SettingsSectionNav({ activeSection, onSelect }) {
-  const moveSelection = (event, currentIndex) => {
-    const keys = ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-
-    let nextIndex = currentIndex;
-    if (event.key === 'Home') nextIndex = 0;
-    if (event.key === 'End') nextIndex = SETTINGS_SECTIONS.length - 1;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % SETTINGS_SECTIONS.length;
-    }
-    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length;
-    }
-
-    onSelect(SETTINGS_SECTIONS[nextIndex].id);
-    const tabs = event.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
-    tabs?.[nextIndex]?.focus();
-  };
-
-  return (
-    <nav aria-label="Settings sections" className="settings-section-nav">
-      <div aria-orientation="vertical" role="tablist">
-        {SETTINGS_SECTIONS.map((section, index) => {
-          const selected = activeSection === section.id;
-          return (
-            <button
-              aria-controls={section.id}
-              aria-label={section.label}
-              aria-selected={selected}
-              className={selected ? 'active' : ''}
-              id={'settings-tab-' + section.id}
-              key={section.id}
-              onClick={() => onSelect(section.id)}
-              onKeyDown={(event) => moveSelection(event, index)}
-              role="tab"
-              tabIndex={selected ? 0 : -1}
-              type="button"
-            >
-              <span className="settings-section-nav-icon">
-                <Icon name={section.icon} />
-              </span>
-              <span className="settings-section-nav-copy">
-                <strong>{section.label}</strong>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
-function SettingsTabPanel({ activeSection, children, id }) {
-  return (
-    <div
-      aria-labelledby={'settings-tab-' + id}
-      className="settings-tab-panel"
-      hidden={activeSection !== id}
-      id={id}
-      role="tabpanel"
-      tabIndex="0"
-    >
-      {children}
     </div>
   );
 }
@@ -233,8 +124,10 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
               defaultValue={workbook.name || ''}
               id="settings-workbook-name"
               key={workbook.name || 'unnamed-workbook'}
+              maxLength={120}
               name="name"
               placeholder="e.g. The Plan"
+              required
               type="text"
             />
           </div>
@@ -247,9 +140,9 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
           <dl className="settings-detail-list">
             {details.map((item) => (
               <div className="settings-detail-item" key={item.label}>
-                <dt>{item.label}</dt>
+                <PrivateValue as="dt">{item.label}</PrivateValue>
                 <dd>
-                  <span>{item.detail}</span>
+                  <PrivateValue as="span">{item.detail}</PrivateValue>
                   {item.amount ? <StatusPill tone="neutral">{item.amount}</StatusPill> : null}
                 </dd>
               </div>
@@ -271,8 +164,10 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
       >
         <div className="settings-setting-row settings-rate-row">
           <div className="settings-setting-copy">
-            <strong>USD to {workbook.currency || 'PHP'}</strong>
-            <small>Enter how much one US dollar is worth in your base currency.</small>
+            <PrivateValue as="strong">USD to {workbook.currency || 'PHP'}</PrivateValue>
+            <small id="settings-rate-description">
+              Enter how much one US dollar is worth in your base currency.
+            </small>
           </div>
           <form
             aria-label="Exchange rate"
@@ -280,21 +175,23 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
             id="usd-rate-form"
             onSubmit={(event) => submitAction(event, onAction, 'update-usd-rate')}
           >
-            <label className="sr-only" htmlFor="settings-usd-rate">
+            <PrivateValue as="label" className="sr-only" htmlFor="settings-usd-rate">
               USD to {workbook.currency || 'PHP'} rate
-            </label>
+            </PrivateValue>
             <div className="settings-input-suffix">
               <input
+                aria-describedby="settings-rate-description"
                 defaultValue={workbook.usdRate || ''}
                 id="settings-usd-rate"
                 inputMode="decimal"
                 min="0"
                 name="usdRate"
                 placeholder="56.20"
+                required
                 step="0.01"
                 type="number"
               />
-              <span>{workbook.currency || 'PHP'}</span>
+              <PrivateValue as="span">{workbook.currency || 'PHP'}</PrivateValue>
             </div>
             <button className="btn" type="submit">
               Update Rate
@@ -310,6 +207,7 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
         trailing={<StatusPill tone="neutral">{String(counterparties.length)}</StatusPill>}
       >
         <form
+          aria-labelledby="settings-counterparties-heading"
           className="settings-counterparty-form"
           id="counterparty-form"
           onSubmit={(event) => submitAction(event, onAction, 'add-counterparty')}
@@ -320,6 +218,7 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
               id="settings-counterparty-name"
               name="name"
               placeholder="e.g. Globe Telecom"
+              required
               type="text"
             />
           </div>
@@ -353,17 +252,27 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
 
         {counterparties.length ? (
           <ul className="settings-counterparty-list">
-            {counterparties.map((counterparty) => (
+            {counterparties.map((counterparty, index) => (
               <li className="settings-counterparty-item" key={counterparty.id}>
                 <span className="settings-counterparty-avatar">
                   <Icon name="person" />
                 </span>
                 <div className="settings-counterparty-copy">
-                  <strong>{counterparty.name}</strong>
-                  <small>{counterparty.note || 'No note'}</small>
+                  <PrivateValue
+                    as="strong"
+                    id={`settings-person-${index}`}
+                    title={counterparty.name}
+                  >
+                    {counterparty.name}
+                  </PrivateValue>
+                  <PrivateValue as="small" title={counterparty.note}>
+                    {counterparty.note || 'No note'}
+                  </PrivateValue>
                 </div>
                 <StatusPill tone="neutral">{counterparty.kindLabel}</StatusPill>
-                <button
+                <PrivateValue
+                  as="button"
+                  aria-describedby={`settings-person-${index}`}
                   aria-label="Archive counterparty"
                   className="btn settings-row-action"
                   title={'Archive ' + counterparty.name}
@@ -374,7 +283,7 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
                 >
                   <Icon name="archive" />
                   Archive
-                </button>
+                </PrivateValue>
               </li>
             ))}
           </ul>
@@ -432,8 +341,8 @@ function AppearancePanel({ feedback }) {
                   ))}
                 </span>
                 <span className="appearance-theme-copy">
-                  <strong>{theme.label}</strong>
-                  <small>{theme.description}</small>
+                  <PrivateValue as="strong">{theme.label}</PrivateValue>
+                  <PrivateValue as="small">{theme.description}</PrivateValue>
                 </span>
                 <span className="appearance-theme-selection">
                   <Icon name={selected ? 'check_circle' : 'circle'} />
@@ -462,7 +371,8 @@ function AppearancePanel({ feedback }) {
                   ['dark', 'Dark'],
                   ['light', 'Light']
                 ].map(([id, label]) => (
-                  <button
+                  <PrivateValue
+                    as="button"
                     aria-pressed={preferences.customPalette.scheme === id}
                     className={preferences.customPalette.scheme === id ? 'active' : ''}
                     key={id}
@@ -470,14 +380,14 @@ function AppearancePanel({ feedback }) {
                     type="button"
                   >
                     {label}
-                  </button>
+                  </PrivateValue>
                 ))}
               </div>
             </div>
             <div className="custom-color-grid">
               {CUSTOM_COLOR_FIELDS.map((field) => (
                 <label className="custom-color-field" key={field.id}>
-                  <span>{field.label}</span>
+                  <PrivateValue as="span">{field.label}</PrivateValue>
                   <span className="custom-color-control">
                     <input
                       aria-label={field.label + ' color'}
@@ -485,7 +395,9 @@ function AppearancePanel({ feedback }) {
                       type="color"
                       value={preferences.customPalette[field.id]}
                     />
-                    <code>{preferences.customPalette[field.id].toUpperCase()}</code>
+                    <PrivateValue as="code">
+                      {preferences.customPalette[field.id].toUpperCase()}
+                    </PrivateValue>
                   </span>
                 </label>
               ))}
@@ -499,11 +411,12 @@ function AppearancePanel({ feedback }) {
           <div className="settings-setting-row">
             <div className="settings-setting-copy">
               <strong>Layout density</strong>
-              <small>Comfortable adds breathing room; Compact fits more on screen.</small>
+              <small>Choose more space between rows or fit more on screen.</small>
             </div>
             <div className="segmented-control" role="group" aria-label="Layout density">
               {densities.map((density) => (
-                <button
+                <PrivateValue
+                  as="button"
                   aria-pressed={preferences.density === density.id}
                   className={preferences.density === density.id ? 'active' : ''}
                   key={density.id}
@@ -511,7 +424,7 @@ function AppearancePanel({ feedback }) {
                   type="button"
                 >
                   {density.label}
-                </button>
+                </PrivateValue>
               ))}
             </div>
           </div>
@@ -525,7 +438,8 @@ function AppearancePanel({ feedback }) {
                 ['expanded', 'Expanded'],
                 ['compact', 'Compact']
               ].map(([id, label]) => (
-                <button
+                <PrivateValue
+                  as="button"
                   aria-pressed={preferences.navigation === id}
                   className={preferences.navigation === id ? 'active' : ''}
                   key={id}
@@ -533,7 +447,7 @@ function AppearancePanel({ feedback }) {
                   type="button"
                 >
                   {label}
-                </button>
+                </PrivateValue>
               ))}
             </div>
           </div>
@@ -655,8 +569,8 @@ function AssistantPanel({ advisor, feedback, onAction }) {
               <div className="advisor-copilot-status">
                 <Icon name={advisorUsesLocalModel ? 'memory' : 'link_off'} />
                 <div>
-                  <strong>{advisorModeTitle}</strong>
-                  <small>{advisorModeDetail}</small>
+                  <PrivateValue as="strong">{advisorModeTitle}</PrivateValue>
+                  <PrivateValue as="small">{advisorModeDetail}</PrivateValue>
                 </div>
               </div>
             ) : null}
@@ -828,7 +742,8 @@ function AssistantPanel({ advisor, feedback, onAction }) {
                 </button>
               ) : null}
               {advisorCanToggleLocalModel ? (
-                <button
+                <PrivateValue
+                  as="button"
                   aria-busy={advisorToggle.pending === true}
                   className="btn"
                   disabled={advisorToggle.disabled}
@@ -841,10 +756,11 @@ function AssistantPanel({ advisor, feedback, onAction }) {
                 >
                   <Icon name={advisorToggle.icon || 'play_arrow'} />
                   {advisorToggle.label || 'Start Model'}
-                </button>
+                </PrivateValue>
               ) : null}
               {advisorUsesConfiguredModel ? (
-                <button
+                <PrivateValue
+                  as="button"
                   aria-busy={advisorTestPending}
                   className="btn"
                   disabled={advisorTestPending}
@@ -853,7 +769,7 @@ function AssistantPanel({ advisor, feedback, onAction }) {
                 >
                   <Icon name="network_check" />
                   {advisorTestPending ? 'Testing Model…' : 'Test Model'}
-                </button>
+                </PrivateValue>
               ) : null}
             </div>
           ) : null}
@@ -863,7 +779,7 @@ function AssistantPanel({ advisor, feedback, onAction }) {
             {statusLines.map((item, index) => (
               <div className="settings-status-item" key={item.icon + '-' + index}>
                 <Icon name={item.icon} />
-                <span>{item.text}</span>
+                <PrivateValue as="span">{item.text}</PrivateValue>
               </div>
             ))}
           </div>
@@ -883,7 +799,7 @@ function FileAction({ action, children, disabled, icon, primary = false }) {
       {...actions.action(action)}
     >
       <Icon name={icon} />
-      <span>{children}</span>
+      <PrivateValue as="span">{children}</PrivateValue>
     </button>
   );
 }
@@ -913,8 +829,10 @@ function FilesPanel({ feedback, files, summaryItems }) {
             <Icon name={files.canSaveFileNow ? 'cloud_done' : 'cloud_off'} />
           </span>
           <div>
-            <strong>{fileSummary.title || 'Local cache only'}</strong>
-            <small>{fileSummary.detail || 'No workbook file selected'}</small>
+            <PrivateValue as="strong">{fileSummary.title || 'Local cache only'}</PrivateValue>
+            <PrivateValue as="small">
+              {fileSummary.detail || 'No workbook file selected'}
+            </PrivateValue>
           </div>
         </div>
         <div className="settings-file-action-grid">
@@ -1060,6 +978,8 @@ function SettingsRouteView({ model, onAction }) {
           <SettingsTabPanel activeSection={activeSection} id="settings-account">
             <CloudAccountPanel
               cloud={data.cloud}
+              localSave={data.localSave}
+              recovery={data.recovery}
               feedback={feedbackFor('settings-account')}
               onAction={onAction}
               workbook={workbook}

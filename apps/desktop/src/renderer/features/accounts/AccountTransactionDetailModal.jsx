@@ -1,5 +1,7 @@
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { createPortal } from 'react-dom';
 
@@ -12,8 +14,10 @@ function Icon({ name, className = '' }) {
 function DetailField({ label, value, className = '' }) {
   return (
     <div>
-      <dt>{label}</dt>
-      <dd className={className}>{value || '—'}</dd>
+      <PrivateValue as="dt">{label}</PrivateValue>
+      <PrivateValue as="dd" className={className}>
+        {value || '—'}
+      </PrivateValue>
     </div>
   );
 }
@@ -31,9 +35,11 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
       data-react-modal="account-transaction-detail"
       onMouseDown={dismiss}
     >
-      <section
+      <PrivateValue
+        as="section"
         aria-label={`Transaction details for ${title}`}
         aria-modal="true"
+        ref={manageDialogFocus}
         className="modal-card account-transaction-detail-modal"
         role="dialog"
       >
@@ -44,16 +50,18 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
             </span>
             <div className="account-transaction-detail-copy">
               <span className="account-transaction-detail-kicker">Transaction details</span>
-              <h2 title={title}>{title}</h2>
-              <p>
+              <PrivateValue as="h2" title={title}>
+                {title}
+              </PrivateValue>
+              <PrivateValue as="p">
                 {transaction.date || 'No date'}
                 {transaction.typeLabel ? ` · ${transaction.typeLabel}` : ''}
-              </p>
+              </PrivateValue>
             </div>
           </div>
           <button
             aria-label="Close transaction details"
-            autoFocus
+            data-initial-focus
             className="btn btn-icon account-transaction-detail-close"
             onClick={onClose}
             type="button"
@@ -63,31 +71,41 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
         </header>
 
         <div className="account-transaction-detail-impact">
-          <span>Impact on {transaction.accountName || 'this account'}</span>
-          <strong className={changeTone}>{transaction.changeCopy || '—'}</strong>
+          <PrivateValue as="span">
+            Impact on {transaction.accountName || 'this account'}
+          </PrivateValue>
+          <PrivateValue as="strong" className={changeTone}>
+            {transaction.changeCopy || '—'}
+          </PrivateValue>
         </div>
 
         <section aria-label="Balance impact" className="account-transaction-balance-flow">
           <div>
             <span>Balance before</span>
-            <strong>{transaction.beforeBalanceCopy || '—'}</strong>
+            <PrivateValue as="strong">{transaction.beforeBalanceCopy || '—'}</PrivateValue>
           </div>
           <div className={`account-transaction-flow-change ${changeTone}`}>
             <Icon name="arrow_forward" />
             <small>Change</small>
-            <b>{transaction.changeCopy || '—'}</b>
+            <PrivateValue as="b">{transaction.changeCopy || '—'}</PrivateValue>
           </div>
           <div>
             <span>Balance after</span>
-            <strong className={transaction.balanceTone || ''}>
+            <PrivateValue as="strong" className={transaction.balanceTone || ''}>
               {transaction.balanceCopy || '—'}
-            </strong>
+            </PrivateValue>
           </div>
         </section>
 
         <dl className="account-transaction-detail-list">
           <DetailField label="Account" value={transaction.accountName} />
-          <DetailField label="Category" value={transaction.categoryName} />
+          {transaction.splitRows?.length ? (
+            transaction.splitRows.map((row) => (
+              <DetailField key={row.id} label={row.label} value={row.value} />
+            ))
+          ) : (
+            <DetailField label="Category" value={transaction.categoryName} />
+          )}
           <DetailField label="Transaction total" value={transaction.amountCopy} />
           {transaction.relatedAccountCopy ? (
             <DetailField label="Related account" value={transaction.relatedAccountCopy} />
@@ -104,7 +122,7 @@ export function AccountTransactionDetailModal({ transaction, onClose }) {
             Done
           </button>
         </footer>
-      </section>
+      </PrivateValue>
     </div>,
     document.body
   );

@@ -1,6 +1,15 @@
+import { getConfiguredFxRate } from './balances.js';
+import {
+  addCategoryTotals,
+  getCategorySplitIssue,
+  getStoredCategorySplitIssue,
+  getTransactionCategoryAllocations
+} from './category-splits.js';
 import { normalizeDateKey, roundMoney } from '../money.js';
 import { isTransactionBalanced } from './validation.js';
 import {
+  addCashMovement,
+  createTransactionContributionReader,
   getTransactionContributions,
   inferTransactionEventKind,
   normalizeTransactionEventKind
@@ -223,26 +232,11 @@ function getFxRateBetweenCurrencies(workbook, fromCurrency, toCurrency, fxRateOv
   }
   const base = baseCurrency(workbook);
   const overrideRate = Number(fxRateOverride) || 0;
-  if (overrideRate > 0) {
-    if (from === 'USD' && to === base) return overrideRate;
-    if (from === base && to === 'USD') return 1 / overrideRate;
+  if (Number.isFinite(overrideRate) && overrideRate > 0) {
+    if (to === base) return overrideRate;
+    if (from === base) return 1 / overrideRate;
   }
-  const rates = Array.isArray(workbook && workbook.fxRates) ? workbook.fxRates : [];
-  const exact = rates.find(
-    (rate) => rate && rate.fromCurrency === from && rate.toCurrency === to && Number(rate.rate) > 0
-  );
-  if (exact) return Number(exact.rate);
-  const inverse = rates.find(
-    (rate) => rate && rate.fromCurrency === to && rate.toCurrency === from && Number(rate.rate) > 0
-  );
-  if (inverse) return 1 / Number(inverse.rate);
-  const usdToBaseRate =
-    Number(workbook && workbook.settings && workbook.settings.usdToBaseRate) || 0;
-  if (usdToBaseRate > 0) {
-    if (from === 'USD' && to === base) return usdToBaseRate;
-    if (from === base && to === 'USD') return 1 / usdToBaseRate;
-  }
-  return 0;
+  return getConfiguredFxRate(workbook, from, to);
 }
 
 function convertAmountBetweenCurrencies(
@@ -259,7 +253,10 @@ function convertAmountBetweenCurrencies(
     return roundMoney(numeric);
   }
   const rate = getFxRateBetweenCurrencies(workbook, from, to, fxRateOverride);
-  return rate > 0 ? roundMoney(numeric * rate) : roundMoney(numeric);
+  if (!(rate > 0 && Number.isFinite(rate))) {
+    throw new Error(`Enter an exchange rate for ${from} to ${to} before posting.`);
+  }
+  return roundMoney(numeric * rate);
 }
 
 function convertAmountToBase(workbook, amount, currency, fxRateOverride) {
@@ -335,7 +332,13 @@ export function normalizeLedgerTransaction(transaction, index = 0, workbook = {}
           baseAmount: roundMoney(
             typeof (line && line.baseAmount) === 'number'
               ? line.baseAmount
-              : convertAmountToBase(workbook, amount, currency, fxRateToBase)
+              : amount *
+                  getFxRateBetweenCurrencies(
+                    workbook,
+                    currency,
+                    baseCurrency(workbook),
+                    fxRateToBase
+                  )
           ),
           note: String(line && line.note ? line.note : '')
         };
@@ -360,6 +363,17 @@ export function normalizeLedgerTransaction(transaction, index = 0, workbook = {}
     description: asString(source.description) || 'Ledger Transaction',
     reference: String(source.reference || ''),
     categoryId: asString(source.categoryId),
+    ...(source.categorySplits === undefined
+      ? {}
+      : {
+          categorySplits: Array.isArray(source.categorySplits)
+            ? source.categorySplits.map((split) =>
+                split && typeof split === 'object'
+                  ? { categoryId: split.categoryId, amount: split.amount }
+                  : split
+              )
+            : source.categorySplits
+        }),
     counterpartyId: asString(source.counterpartyId),
     recurringItemId: asString(source.recurringItemId),
     ...(normalizeDateKey(source.recurringOccurrenceDate)
@@ -392,7 +406,19 @@ export function buildManualLedgerTransaction(
   const currency = asString(fields.currency).toUpperCase() || baseCurrency(workbook);
   const date = normalizeDateKey(fields.date) || '';
   const description = asString(fields.description);
-  const categoryId = asString(fields.categoryId);
+  const categorySplits =
+    fields.categorySplits === undefined
+      ? existingTransaction?.categorySplits
+      : fields.categorySplits;
+  const splitIssue = getCategorySplitIssue(
+    workbook,
+    { template, amount, categorySplits },
+    existingTransaction
+  );
+  if (splitIssue) throw new Error(splitIssue.message);
+  const categoryId = categorySplits?.length
+    ? categorySplits[0].categoryId
+    : asString(fields.categoryId);
   const primaryAccountId = asString(fields.primaryAccountId);
   const secondaryAccountId = asString(fields.secondaryAccountId);
   const note = asString(fields.note);
@@ -401,6 +427,8 @@ export function buildManualLedgerTransaction(
     currency === 'USD' &&
     baseCurrency(workbook) === 'PHP' &&
     (template === 'expense_paid' || template === 'expense_charged');
+  if (!Number.isFinite(fxRateToBase) || fxRateToBase < 0)
+    throw new Error('Enter a finite positive exchange rate.');
   const transactionFxRateToBase =
     fxRateToBase > 0
       ? fxRateToBase
@@ -414,7 +442,9 @@ export function buildManualLedgerTransaction(
     return options;
   };
 
-  if (!(amount > 0)) throw new Error('Enter a valid amount.');
+  if (!Number.isFinite(amount) || !(roundMoney(amount) > 0))
+    throw new Error('Enter a valid amount.');
+  if (!Number.isFinite(transactionFxRateToBase)) throw new Error('Enter a valid exchange rate.');
   if (!date) throw new Error('Enter a valid transaction date.');
   if (isUsdExpense && !(transactionFxRateToBase > 0))
     throw new Error('Enter the USD rate used on that expense date.');
@@ -424,6 +454,16 @@ export function buildManualLedgerTransaction(
   const secondaryAccount = secondaryAccountId
     ? findLedgerAccount(workbook, secondaryAccountId)
     : null;
+  if (transactionFxRateToBase > 0) {
+    const postingCurrencies = [currency, primaryAccount?.currency, secondaryAccount?.currency];
+    const foreign = new Set(
+      postingCurrencies.filter((value) => value && value !== baseCurrency(workbook))
+    );
+    if (foreign.size > 1)
+      throw new Error(
+        'One exchange rate cannot price two foreign currencies. Record each conversion through the base currency.'
+      );
+  }
   const lines = [];
   let finalCategoryId = categoryId;
   let resolvedDescription = description;
@@ -455,21 +495,33 @@ export function buildManualLedgerTransaction(
       )
     );
     resolvedDescription = resolvedDescription || `${category.name} received`;
-  } else if (template === 'expense_paid') {
+  } else if (template === 'expense_paid' || template === 'expense_charged') {
     if (!(category && category.type === 'expense')) throw new Error('Pick an expense category.');
-    if (!(primaryAccount && primaryAccount.group === 'asset'))
-      throw new Error('Choose an asset account to fund the payment.');
-    lines.push(
-      createLedgerLine(
+    const charged = template === 'expense_charged';
+    if (primaryAccount?.group !== (charged ? 'liability' : 'asset')) {
+      throw new Error(
+        charged
+          ? 'Choose a liability account such as a credit card.'
+          : 'Choose an asset account to fund the payment.'
+      );
+    }
+    const allocations = getTransactionCategoryAllocations(
+      { categoryId, categorySplits, amount },
+      convertAmountToBase(workbook, amount, currency, transactionFxRateToBase)
+    );
+    for (const allocation of allocations) {
+      const line = createLedgerLine(
         workbook,
-        getCategoryLinkedAccountId(workbook, category.id),
+        getCategoryLinkedAccountId(workbook, allocation.categoryId),
         'debit',
-        amount,
+        allocation.amount,
         currency,
         'Category debit',
-        makeLineOptions(0)
-      )
-    );
+        makeLineOptions(lines.length)
+      );
+      line.baseAmount = allocation.baseAmount;
+      lines.push(line);
+    }
     lines.push(
       createLedgerLine(
         workbook,
@@ -477,39 +529,13 @@ export function buildManualLedgerTransaction(
         'credit',
         amount,
         currency,
-        'Asset funding',
-        makeLineOptions(1)
-      )
-    );
-    resolvedDescription = resolvedDescription || `${category.name} paid`;
-  } else if (template === 'expense_charged') {
-    if (!(category && category.type === 'expense')) throw new Error('Pick an expense category.');
-    if (!(primaryAccount && primaryAccount.group === 'liability'))
-      throw new Error('Choose a liability account such as a credit card.');
-    lines.push(
-      createLedgerLine(
-        workbook,
-        getCategoryLinkedAccountId(workbook, category.id),
-        'debit',
-        amount,
-        currency,
-        'Category debit',
-        makeLineOptions(0)
-      )
-    );
-    lines.push(
-      createLedgerLine(
-        workbook,
-        primaryAccount.id,
-        'credit',
-        amount,
-        currency,
-        'Liability funding',
-        makeLineOptions(1)
+        charged ? 'Liability funding' : 'Asset funding',
+        makeLineOptions(lines.length)
       )
     );
     resolvedDescription =
-      resolvedDescription || `${category.name} charged to ${primaryAccount.name}`;
+      resolvedDescription ||
+      (charged ? `${category.name} charged to ${primaryAccount.name}` : `${category.name} paid`);
   } else if (template === 'merchant_refund') {
     if (!(category && category.type === 'expense'))
       throw new Error('Pick the original expense category.');
@@ -656,6 +682,20 @@ export function buildManualLedgerTransaction(
     resolvedDescription = resolvedDescription || `Opening balance: ${primaryAccount.name}`;
   }
 
+  // Split debits can legitimately round to zero in the base currency.
+  // The total and every native posting must still be representable and positive.
+  if (
+    lines.some(
+      (line) =>
+        !Number.isFinite(line.amount) ||
+        !Number.isFinite(line.baseAmount) ||
+        line.amount <= 0 ||
+        line.baseAmount < 0
+    ) ||
+    !lines.some((line) => line.baseAmount > 0)
+  )
+    throw new Error('Enter a valid amount and exchange rate for both currencies.');
+
   const transaction = normalizeLedgerTransaction(
     {
       id: existingTransaction ? existingTransaction.id : undefined,
@@ -663,10 +703,21 @@ export function buildManualLedgerTransaction(
       template,
       eventKind:
         normalizeTransactionEventKind(fields.eventKind) ||
-        normalizeTransactionEventKind(existingTransaction && existingTransaction.eventKind) ||
+        (existingTransaction &&
+          normalizeTransactionEventKind(existingTransaction.template) ===
+            normalizeTransactionEventKind(template) &&
+          inferTransactionEventKind(workbook, existingTransaction)) ||
         inferTransactionEventKind(workbook, { template, categoryId: finalCategoryId }),
       description: resolvedDescription,
       categoryId: finalCategoryId,
+      ...(categorySplits?.length
+        ? {
+            categorySplits: categorySplits.map((split) => ({
+              categoryId: split.categoryId,
+              amount: Number(split.amount)
+            }))
+          }
+        : {}),
       counterpartyId: existingTransaction
         ? existingTransaction.counterpartyId
         : asString(fields.counterpartyId),
@@ -691,6 +742,8 @@ export function buildManualLedgerTransaction(
       createId: sourceOptions.createId
     }
   );
+  const storedSplitIssue = getStoredCategorySplitIssue(workbook, transaction);
+  if (storedSplitIssue) throw new Error(storedSplitIssue.message);
   if (!isTransactionBalanced(transaction)) {
     throw new Error('Transaction is not balanced after rebuild.');
   }
@@ -708,24 +761,27 @@ export function getLedgerTransactionFlowKind(workbook, transaction) {
 export function summarizeLedgerActivity(workbook, options = {}) {
   const start = normalizeDateKey(options.start);
   const end = normalizeDateKey(options.end);
+  const readContribution = createTransactionContributionReader(workbook);
   const summary = {
     income: 0,
     expense: 0,
     savings: 0,
     debt: 0,
+    inflow: 0,
     outflow: 0,
     net: 0,
-    categoryTotals: {},
+    categoryTotals: Object.create(null),
     transactionCount: 0
   };
   (workbook && Array.isArray(workbook.transactions) ? workbook.transactions : []).forEach(
     (transaction) => {
-      const date = normalizeDateKey(transaction && transaction.date);
-      if ((start && date && date < start) || (end && date && date > end)) {
-        return;
+      if (start || end) {
+        const date = normalizeDateKey(transaction?.date);
+        if (!date || (start && date < start) || (end && date > end)) return;
       }
-      const contribution = getTransactionContributions(workbook, transaction);
+      const contribution = readContribution(transaction);
       if (!contribution.resolved) return;
+      addCashMovement(summary, contribution);
       const kind = contribution.flowKind;
       const amount = contribution.signedBaseAmount;
       if (kind === 'inflow') summary.income = roundMoney(summary.income + amount);
@@ -733,15 +789,14 @@ export function summarizeLedgerActivity(workbook, options = {}) {
       if (kind === 'savings') summary.savings = roundMoney(summary.savings + amount);
       if (kind === 'debt') summary.debt = roundMoney(summary.debt + amount);
       if (['inflow', 'expense', 'savings', 'debt'].includes(kind)) {
-        const categoryId = contribution.categoryId;
-        summary.categoryTotals[categoryId] = roundMoney(
-          (summary.categoryTotals[categoryId] || 0) + amount
+        addCategoryTotals(
+          summary.categoryTotals,
+          getTransactionCategoryAllocations(transaction, amount)
         );
         summary.transactionCount += 1;
       }
     }
   );
-  summary.outflow = roundMoney(summary.expense + summary.savings + summary.debt);
-  summary.net = roundMoney(summary.income - summary.outflow);
+  summary.categoryTotals = { ...summary.categoryTotals };
   return summary;
 }

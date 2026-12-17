@@ -1,6 +1,11 @@
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { formatUiDateTime } from '../../shared/date-format.js';
+import { localDateKey } from '../../platform/ports.js';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { ActionMenu } from '../../shared/ActionMenu.jsx';
+import { SearchField } from '../../shared/SearchField.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
 import {
@@ -11,7 +16,8 @@ import {
 import {
   AccountConfirmationModal,
   AccountCreateWizard,
-  AccountCurrencyRepairModal
+  AccountCurrencyRepairModal,
+  AccountStatementModal
 } from './AccountModals.jsx';
 import { AccountEditModal } from './AccountEditModal.jsx';
 import { AccountTransactionDetailModal } from './AccountTransactionDetailModal.jsx';
@@ -42,10 +48,16 @@ function PageHeader({ title, subtitle, children }) {
   return (
     <section className="page-header">
       <div>
-        <h1>{title}</h1>
-        {subtitle ? <p className="page-subtitle">{subtitle}</p> : null}
+        <PrivateValue as="h1">{title}</PrivateValue>
+        {subtitle ? (
+          <PrivateValue as="p" className="page-subtitle">
+            {subtitle}
+          </PrivateValue>
+        ) : null}
       </div>
-      <div className="page-actions">{children}</div>
+      <PrivateValue as="div" className="page-actions">
+        {children}
+      </PrivateValue>
     </section>
   );
 }
@@ -54,20 +66,22 @@ function StatCard({ label, value, subtitle, icon, tone, binding }) {
   const body = (
     <>
       <div className="finance-stat-copy">
-        <label>{label}</label>
-        <b>{value}</b>
-        <span>{subtitle || ''}</span>
+        <PrivateValue as="label">{label}</PrivateValue>
+        <PrivateValue as="b">{value}</PrivateValue>
+        <PrivateValue as="span">{subtitle || ''}</PrivateValue>
       </div>
       {icon ? <Icon className="finance-stat-icon" name={icon} /> : null}
     </>
   );
   const className = `finance-stat-card ${tone || ''}${binding ? ' finance-stat-action' : ''}`;
   return binding ? (
-    <button className={className} type="button" {...binding}>
+    <PrivateValue as="button" className={className} type="button" {...binding}>
       {body}
-    </button>
+    </PrivateValue>
   ) : (
-    <article className={className}>{body}</article>
+    <PrivateValue as="article" className={className}>
+      {body}
+    </PrivateValue>
   );
 }
 
@@ -89,6 +103,7 @@ const ACCOUNT_GROUPS = Object.freeze([
 
 function AccountCard({ row, index, total, groupLabel, view, actions, onSelect }) {
   const payload = { accountId: row.id };
+  const accountKind = row.contextKind || row.subtype;
   const accessibleLabel = [
     ...new Set(
       [
@@ -113,10 +128,12 @@ function AccountCard({ row, index, total, groupLabel, view, actions, onSelect })
       }`}
       data-account-group={row.group || 'asset'}
       data-account-id={row.id}
+      data-account-kind={accountKind}
       role="listitem"
       style={row.institutionColor ? { '--account-brand': row.institutionColor } : undefined}
     >
-      <button
+      <PrivateValue
+        as="button"
         aria-current={row.isSelected ? 'true' : undefined}
         aria-label={accessibleLabel}
         className="account-list-card-main"
@@ -129,17 +146,30 @@ function AccountCard({ row, index, total, groupLabel, view, actions, onSelect })
           institutionId={row.logoMode === 'icon' ? '' : row.institutionId}
         />
         <span className="account-list-card-copy">
-          <strong>{row.name}</strong>
-          <small>{meta}</small>
+          <PrivateValue as="strong">{row.name}</PrivateValue>
+          <PrivateValue as="small">{meta}</PrivateValue>
         </span>
         <span className="account-list-card-financial">
-          <b className={`amount ${row.balanceCell?.tone || ''}`}>{row.balanceCell?.copy}</b>
-          <small className={row.activityTone || 'info'}>{row.activityCopy}</small>
+          <PrivateValue as="b" className={`amount ${row.balanceCell?.tone || ''}`}>
+            {row.balanceCell?.copy}
+          </PrivateValue>
+          <PrivateValue as="small" className={row.activityTone || 'info'}>
+            {row.activityCopy}
+          </PrivateValue>
         </span>
+        {view === 'grid' ? (
+          <>
+            <span className="account-card-currency">{row.balanceCurrency || row.currency}</span>
+            {accountKind === 'credit_card' ? (
+              <span aria-hidden="true" className="account-card-chip" />
+            ) : null}
+            {row.isSelected ? <Icon className="account-card-selected" name="check" /> : null}
+          </>
+        ) : null}
         {view === 'list' ? (
           <Icon className="account-list-card-chevron" name="chevron_right" />
         ) : null}
-      </button>
+      </PrivateValue>
     </article>
   );
 }
@@ -168,6 +198,7 @@ function AccountCollection({
   actions,
   createBinding,
   onSelect,
+  onClearFilters,
   emptyCopy = 'No accounts yet.'
 }) {
   const listClassName = view === 'grid' ? 'account-card-grid' : 'account-compact-list';
@@ -185,7 +216,12 @@ function AccountCollection({
           <div className="account-empty-register" role="listitem">
             <div className="empty-state compact-empty">
               <Icon name="account_balance" />
-              <strong>{emptyCopy}</strong>
+              <PrivateValue as="strong">{emptyCopy}</PrivateValue>
+              {onClearFilters ? (
+                <button className="btn" type="button" onClick={onClearFilters}>
+                  Clear account filters
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
@@ -195,13 +231,18 @@ function AccountCollection({
   return (
     <div className="account-collection" data-account-view={view}>
       {groups.map((group, groupIndex) => (
-        <section aria-label={group.label} className="account-group" key={group.key}>
+        <PrivateValue
+          as="section"
+          aria-label={group.label}
+          className="account-group"
+          key={group.key}
+        >
           <header className="account-group-heading">
-            <h4>{group.label}</h4>
-            <span className="account-group-count">
+            <PrivateValue as="h4">{group.label}</PrivateValue>
+            <PrivateValue as="span" className="account-group-count">
               {group.rows.length} account{group.rows.length === 1 ? '' : 's'}
-            </span>
-            <small>{group.hint}</small>
+            </PrivateValue>
+            <PrivateValue as="small">{group.hint}</PrivateValue>
           </header>
           <div className={listClassName} role="list">
             {groupIndex === 0 ? (
@@ -220,7 +261,7 @@ function AccountCollection({
               />
             ))}
           </div>
-        </section>
+        </PrivateValue>
       ))}
     </div>
   );
@@ -279,7 +320,7 @@ function AccountHistoryVisual({
       <div className="account-history-visual empty">
         <div className="account-history-empty">
           <Icon name="timeline" />
-          <strong>{emptyCopy}</strong>
+          <PrivateValue as="strong">{emptyCopy}</PrivateValue>
         </div>
       </div>
     );
@@ -334,8 +375,7 @@ function AccountHistoryVisual({
         <svg
           aria-label="Recent account balance history"
           className="account-history-chart"
-          focusable="false"
-          role="img"
+          role="group"
           viewBox={`0 0 ${width} ${height}`}
         >
           <defs>
@@ -350,7 +390,8 @@ function AccountHistoryVisual({
                 className="account-history-grid"
                 d={`M${padLeft} ${tick.y.toFixed(1)}H${width - padRight}`}
               />
-              <text
+              <PrivateValue
+                as="text"
                 className="account-history-tick-label"
                 dominantBaseline="middle"
                 textAnchor="end"
@@ -358,7 +399,7 @@ function AccountHistoryVisual({
                 y={tick.y.toFixed(1)}
               >
                 {tick.copy}
-              </text>
+              </PrivateValue>
             </g>
           ))}
           {zeroY > padTop && zeroY < height - padBottom ? (
@@ -389,7 +430,8 @@ function AccountHistoryVisual({
               description.length > 23 ? `${description.slice(0, 22)}…` : description;
             const isLatest = index === points.length - 1;
             return (
-              <g
+              <PrivateValue
+                as="g"
                 aria-label={`${point.row.date}: ${description}, ${point.row.changeCopy || 'change unavailable'}, balance ${point.row.balanceCopy}`}
                 aria-haspopup="dialog"
                 className="account-history-interactive-point"
@@ -421,53 +463,55 @@ function AccountHistoryVisual({
                   transform={`translate(${tooltipX.toFixed(1)} ${tooltipY.toFixed(1)})`}
                 >
                   <rect height={tooltipHeight} rx="6" width={tooltipWidth} />
-                  <text className="account-history-svg-title" x="10" y="17">
+                  <PrivateValue as="text" className="account-history-svg-title" x="10" y="17">
                     {shortDescription}
-                  </text>
-                  <text className="account-history-svg-date" x="10" y="30">
+                  </PrivateValue>
+                  <PrivateValue as="text" className="account-history-svg-date" x="10" y="30">
                     {point.row.date}
-                  </text>
+                  </PrivateValue>
                   <text className="account-history-svg-label" x="10" y="48">
                     Change
                   </text>
-                  <text
+                  <PrivateValue
+                    as="text"
                     className={`account-history-svg-value ${point.row.changeTone || 'neutral'}`}
                     textAnchor="end"
                     x={tooltipWidth - 10}
                     y="48"
                   >
                     {point.row.changeCopy || '—'}
-                  </text>
+                  </PrivateValue>
                   <text className="account-history-svg-label" x="10" y="63">
                     Balance
                   </text>
-                  <text
+                  <PrivateValue
+                    as="text"
                     className="account-history-svg-value"
                     textAnchor="end"
                     x={tooltipWidth - 10}
                     y="63"
                   >
                     {point.row.balanceCopy}
-                  </text>
+                  </PrivateValue>
                 </g>
-              </g>
+              </PrivateValue>
             );
           })}
         </svg>
       </div>
       <div className="account-history-summary">
-        <span>{shortAxisDate(points[0].row.date)}</span>
-        <strong>{points.at(-1).row.balanceCopy || ''}</strong>
-        <span>{shortAxisDate(points.at(-1).row.date)}</span>
+        <PrivateValue as="span">{shortAxisDate(points[0].row.date)}</PrivateValue>
+        <PrivateValue as="strong">{points.at(-1).row.balanceCopy || ''}</PrivateValue>
+        <PrivateValue as="span">{shortAxisDate(points.at(-1).row.date)}</PrivateValue>
       </div>
     </div>
   );
 }
 
 function AccountDetailMenu({ selected, actions, onOpenModal }) {
-  if (selected.isSystem) return null;
+  if (selected.isSystem && !selected.canCheckStatement) return null;
   return (
-    <details className="account-detail-menu">
+    <ActionMenu className="account-detail-menu">
       <summary
         aria-label="More account options"
         className="btn btn-icon"
@@ -476,30 +520,47 @@ function AccountDetailMenu({ selected, actions, onOpenModal }) {
         <Icon name="more_vert" />
       </summary>
       <div className="account-detail-menu-popover">
-        <button
-          className="account-detail-menu-item"
-          type="button"
-          {...withClick(
-            actions.action(selected.isArchived ? 'restore-account' : 'archive-account', {
-              accountId: selected.id
-            }),
-            () => onOpenModal(selected.isArchived ? 'restore' : 'archive', selected)
-          )}
-        >
-          <Icon name={selected.isArchived ? 'unarchive' : 'archive'} />
-          {selected.isArchived ? 'Restore Account' : 'Archive Account'}
-        </button>
-        <button
-          className="account-detail-menu-item danger"
-          type="button"
-          {...withClick(actions.action('delete-account', { accountId: selected.id }), () =>
-            onOpenModal('delete', selected)
-          )}
-        >
-          <Icon name="delete" /> Delete Account
-        </button>
+        {selected.canCheckStatement ? (
+          <button
+            className="account-detail-menu-item"
+            onClick={(event) => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              onOpenModal('statement', selected);
+            }}
+            type="button"
+          >
+            <Icon name="receipt_long" /> Check statement
+          </button>
+        ) : null}
+        {!selected.isSystem ? (
+          <>
+            <PrivateValue
+              as="button"
+              className="account-detail-menu-item"
+              type="button"
+              {...withClick(
+                actions.action(selected.isArchived ? 'restore-account' : 'archive-account', {
+                  accountId: selected.id
+                }),
+                () => onOpenModal(selected.isArchived ? 'restore' : 'archive', selected)
+              )}
+            >
+              <Icon name={selected.isArchived ? 'unarchive' : 'archive'} />
+              {selected.isArchived ? 'Restore Account' : 'Archive Account'}
+            </PrivateValue>
+            <button
+              className="account-detail-menu-item danger"
+              type="button"
+              {...withClick(actions.action('delete-account', { accountId: selected.id }), () =>
+                onOpenModal('delete', selected)
+              )}
+            >
+              <Icon name="delete" /> Delete Account
+            </button>
+          </>
+        ) : null}
       </div>
-    </details>
+    </ActionMenu>
   );
 }
 
@@ -528,24 +589,30 @@ function AccountDetail({
           />
         </span>
         <div className="selected-account-copy">
-          <h3>{selected.name}</h3>
-          <small>{selected.institution}</small>
+          <PrivateValue as="h3">{selected.name}</PrivateValue>
+          <PrivateValue as="small">{selected.institution}</PrivateValue>
         </div>
       </div>
       <div className="selected-account-balance">
-        <b className={`amount ${selected.balanceTone || ''}`}>{selected.balanceCopy}</b>
-        <span>{selected.balanceLabel || 'Current Balance'}</span>
+        <PrivateValue as="b" className={`amount ${selected.balanceTone || ''}`}>
+          {selected.balanceCopy}
+        </PrivateValue>
+        <PrivateValue as="span">{selected.balanceLabel || 'Current Balance'}</PrivateValue>
       </div>
       {selected.hasCurrencyIntegrityIssue ? (
-        <div className="panel-note status-bad account-currency-integrity" role="alert">
+        <PrivateValue
+          as="div"
+          className="panel-note status-bad account-currency-integrity"
+          role="alert"
+        >
           <strong>Account currency needs review.</strong>
           <br />
           {selected.currencyIntegrityCopy}
           <br />
-          <small>
+          <PrivateValue as="small">
             The book balance above is shown in {selected.balanceCurrency} so Cavalry does not
             silently revalue mixed historical postings.
-          </small>
+          </PrivateValue>
           {selected.canRepairCurrency ? (
             <div className="modal-actions">
               <button
@@ -557,7 +624,7 @@ function AccountDetail({
               </button>
             </div>
           ) : null}
-        </div>
+        </PrivateValue>
       ) : null}
       <div className="selected-account-actions">
         <button className="btn account-primary-action" type="button" {...historyBinding}>
@@ -568,17 +635,41 @@ function AccountDetail({
             <Icon name="edit" /> Edit Account
           </button>
         ) : null}
-        <AccountDetailMenu actions={actions} onOpenModal={onOpenModal} selected={selected} />
+        <AccountDetailMenu
+          key={selected.id}
+          actions={actions}
+          onOpenModal={onOpenModal}
+          selected={selected}
+        />
       </div>
+      {selected.latestStatement ? (
+        <div className="panel-note" aria-label="Last checked statement">
+          <strong>Last checked statement</strong>
+          <PrivateValue as="div">
+            {formatUiDateTime(selected.latestStatement.date)} ·{' '}
+            {selected.latestStatement.balanceCopy}
+          </PrivateValue>
+          <PrivateValue
+            as="small"
+            className={selected.latestStatement.matches ? 'good' : 'status-warn'}
+          >
+            {selected.latestStatement.status}
+          </PrivateValue>
+        </div>
+      ) : null}
       {selected.changeCopy ? (
         <div className={`selected-account-delta ${selected.changeTone || ''}`}>
-          <span>{selected.changeCopy}</span>
-          <small>{selected.changePercentCopy || selected.activityLabel}</small>
+          <PrivateValue as="span">{selected.changeCopy}</PrivateValue>
+          <PrivateValue as="small">
+            {selected.changePercentCopy || selected.activityLabel}
+          </PrivateValue>
         </div>
       ) : null}
       <div className="reference-card-title account-subtitle-row">
         <h3>Balance History</h3>
-        <span className="tag">{selected.asOfLabel}</span>
+        <PrivateValue as="span" className="tag">
+          {selected.asOfLabel}
+        </PrivateValue>
       </div>
       <AccountHistoryVisual
         currency={selected.balanceCurrency || selected.currency}
@@ -588,23 +679,25 @@ function AccountDetail({
       />
       <div className="account-detail-grid">
         <span>Account Type</span>
-        <b>{selected.typeLabel}</b>
+        <PrivateValue as="b">{selected.typeLabel}</PrivateValue>
         <span>Institution</span>
-        <b>{selected.institutionName || '—'}</b>
+        <PrivateValue as="b">{selected.institutionName || '—'}</PrivateValue>
         <span>Opened</span>
-        <b>{selected.openedDate || 'Not set'}</b>
+        <PrivateValue as="b">{selected.openedDate || 'Not set'}</PrivateValue>
         <span>Currency</span>
-        <b>{selected.currency}</b>
+        <PrivateValue as="b">{selected.currency}</PrivateValue>
         {selected.hasCurrencyIntegrityIssue ? (
           <>
             <span>Ledger Postings</span>
-            <b>{asArray(selected.postingCurrencies).join(', ') || 'Missing currency data'}</b>
+            <PrivateValue as="b">
+              {asArray(selected.postingCurrencies).join(', ') || 'Missing currency data'}
+            </PrivateValue>
           </>
         ) : null}
         <span>Status</span>
-        <b>{selected.isArchived ? 'Archived' : 'Active'}</b>
+        <PrivateValue as="b">{selected.isArchived ? 'Archived' : 'Active'}</PrivateValue>
         <span>Notes</span>
-        <b>{selected.note || '—'}</b>
+        <PrivateValue as="b">{selected.note || '—'}</PrivateValue>
       </div>
     </>
   );
@@ -634,6 +727,7 @@ function AccountRouteController({
   );
   const [accountSearch, setAccountSearch] = useState('');
   const [accountTypeFilter, setAccountTypeFilter] = useState('all');
+  const accountFiltersActive = Boolean(accountSearch.trim() || accountTypeFilter !== 'all');
   const [accountView, setAccountView] = useCollectionViewPreference(
     'accounts',
     viewPreferenceStorage
@@ -763,14 +857,15 @@ function AccountRouteController({
           <div className="accounts-register-toolbar">
             <div className="accounts-register-heading">
               <h3>All Accounts</h3>
-              <small>
+              <PrivateValue as="small" role="status">
                 {rows.length} account{rows.length === 1 ? '' : 's'}
-              </small>
+              </PrivateValue>
             </div>
             <div className="accounts-register-actions">
               <div aria-label="Account view" className="account-view-toggle" role="group">
                 <button
                   aria-label="Grid view"
+                  title="Grid view"
                   aria-pressed={accountView === 'grid'}
                   className={`btn btn-icon${accountView === 'grid' ? ' active' : ''}`}
                   onClick={() => setAccountView('grid')}
@@ -780,6 +875,7 @@ function AccountRouteController({
                 </button>
                 <button
                   aria-label="List view"
+                  title="List view"
                   aria-pressed={accountView === 'list'}
                   className={`btn btn-icon${accountView === 'list' ? ' active' : ''}`}
                   onClick={() => setAccountView('list')}
@@ -796,15 +892,16 @@ function AccountRouteController({
                 options={ACCOUNT_TYPE_FILTERS}
                 value={accountTypeFilter}
               />
-              <label className="accounts-search">
-                <Icon name="search" />
-                <input
-                  aria-label="Search accounts"
-                  onChange={(event) => setAccountSearch(event.target.value)}
-                  placeholder="Search accounts…"
-                  value={accountSearch}
-                />
-              </label>
+              <SearchField
+                className="accounts-search"
+                label="Search accounts"
+                clearLabel="Clear account search"
+                onChange={(event) => setAccountSearch(event.target.value)}
+                onClear={() => setAccountSearch('')}
+                placeholder="Search accounts…"
+                type="text"
+                value={accountSearch}
+              />
               <label className="toggle-inline active-only-toggle">
                 <input
                   checked={!showArchived}
@@ -822,14 +919,26 @@ function AccountRouteController({
           <AccountCollection
             actions={actions}
             createBinding={createBinding}
-            emptyCopy={allRows.length ? 'No accounts match these filters.' : 'No accounts yet.'}
+            emptyCopy={
+              accountFiltersActive || allRows.length
+                ? 'No accounts match these filters.'
+                : 'No accounts yet.'
+            }
+            onClearFilters={
+              accountFiltersActive
+                ? () => {
+                    setAccountSearch('');
+                    setAccountTypeFilter('all');
+                  }
+                : undefined
+            }
             onSelect={setSelectedAccountId}
             rows={rows}
             view={accountView}
           />
-          <p className="accounts-register-footer">
+          <PrivateValue as="p" className="accounts-register-footer">
             Showing {rows.length ? `1 to ${rows.length}` : '0'} of {allRows.length} accounts
-          </p>
+          </PrivateValue>
         </article>
         <aside className="reference-card account-detail-card">
           <AccountDetail
@@ -873,6 +982,16 @@ function AccountRouteController({
           error={activeModal.error}
           onCancel={() => setModal(null)}
           onSubmit={(payload) => runCommand({ type: ACCOUNT_ACTIONS.UPDATE, payload })}
+        />
+      ) : null}
+      {activeModal?.kind === 'statement' && modalAccount && workbook ? (
+        <AccountStatementModal
+          account={modalAccount}
+          defaultDate={asOfDate || services?.today?.() || localDateKey()}
+          error={activeModal.error}
+          onCancel={() => setModal(null)}
+          onSubmit={(payload) => runCommand({ type: ACCOUNT_ACTIONS.CHECK_STATEMENT, payload })}
+          workbook={workbook}
         />
       ) : null}
       {activeModal?.kind === 'repair-currency' ? (

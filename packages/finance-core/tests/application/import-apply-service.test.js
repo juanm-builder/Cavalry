@@ -59,4 +59,30 @@ describe('import apply service', () => {
     });
     expect(JSON.stringify(workbook)).toBe(before);
   });
+
+  it('blocks ambiguous column mappings and broken quoted rows before applying any rows', () => {
+    for (const csv of [
+      'date,amount,Amount,account,category\n2026-06-02,10,100,Cash,Food',
+      'date,amount,account,category,note\n2026-06-02,10,Cash,Food,"unfinished'
+    ]) {
+      const workbook = makeMinimalWorkbook();
+      const preview = buildImportPreview(workbook, csv);
+      expect(preview.summary.readyRows).toBe(0);
+      expect(() => applyImportPreview(workbook, preview)).toThrow(preview.parseIssues[0].message);
+      expect(workbook.transactions).toEqual([]);
+    }
+  });
+
+  it('respects an explicitly empty row selection', () => {
+    const workbook = makeMinimalWorkbook();
+    const preview = buildImportPreview(
+      workbook,
+      'date,amount,account,category\n2026-06-02,-10,Cash,Food'
+    );
+    expect(applyImportPreview(workbook, preview, { rowIds: [] })).toMatchObject({
+      appliedCount: 0,
+      skippedCount: 1
+    });
+    expect(workbook.transactions).toEqual([]);
+  });
 });

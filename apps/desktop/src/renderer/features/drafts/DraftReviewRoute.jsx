@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import { renderInBody } from '../../shared/render-in-body.js';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -7,6 +9,7 @@ import { ActionBindingProvider, useActionBindings } from '../../shared/action-bi
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { formatUiDateTime } from '../../shared/date-format.js';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import {
   buildDraftReviewFeatureModel,
@@ -39,16 +42,16 @@ function DraftCommandBar({ model }) {
     <section className="ai-drafts-command-bar">
       <div className="ai-drafts-command-copy">
         <span>Review queue</span>
-        <h3>{model.title}</h3>
-        <p>{model.copy}</p>
+        <PrivateValue as="h3">{model.title}</PrivateValue>
+        <PrivateValue as="p">{model.copy}</PrivateValue>
       </div>
       <div className="ai-draft-status-strip">
         {asArray(model.metrics).map((metric) => (
           <div key={metric.id} className={`ai-draft-metric ${metric.tone || ''}`}>
             <Icon name={metric.icon} />
             <span>
-              <strong>{metric.count}</strong>
-              <small>{metric.label}</small>
+              <PrivateValue as="strong">{metric.count}</PrivateValue>
+              <PrivateValue as="small">{metric.label}</PrivateValue>
             </span>
           </div>
         ))}
@@ -71,12 +74,15 @@ function CheckpointPanel({
     <section className="ai-checkpoint-review-panel">
       <div className="ai-checkpoint-review-head">
         <div>
-          <span className="badge">{model.badgeLabel}</span>
+          <PrivateValue as="span" className="badge">
+            {model.badgeLabel}
+          </PrivateValue>
           <h3>Review checkpoint</h3>
-          <p>{model.headerCopy}</p>
+          <PrivateValue as="p">{model.headerCopy}</PrivateValue>
         </div>
         <div className="page-actions">
-          <button
+          <PrivateValue
+            as="button"
             className="btn"
             disabled={model.reviewStatus === 'approved'}
             onClick={onApprove}
@@ -84,10 +90,10 @@ function CheckpointPanel({
           >
             <Icon name="verified" />
             {model.reviewStatus === 'approved' ? 'Approved' : 'Keep Changes'}
-          </button>
+          </PrivateValue>
           <button
             className="btn btn-primary"
-            disabled={model.rollbackButton?.disabled}
+            disabled={model.rollbackButton?.disabled || !selectedChangeIds.length}
             type="button"
             {...withClick(
               actions.action('preview-checkpoint-rollback', {
@@ -101,22 +107,30 @@ function CheckpointPanel({
           </button>
         </div>
       </div>
-      <div className="ai-checkpoint-picker">
+      <div aria-label="Checkpoints" className="ai-checkpoint-picker" role="group">
         {asArray(model.pickerItems).map((item) => (
           <button
             key={item.checkpointId}
-            className={item.active ? 'active' : ''}
+            aria-pressed={item.active}
+            className={`ai-checkpoint-picker-item${item.active ? ' active' : ''}`}
             onClick={() => onSelectCheckpoint(item.checkpointId)}
             type="button"
           >
-            <strong>{item.checkpointId}</strong>
-            <small>
-              {formatUiDateTime(item.createdAt) || 'Unknown date'} · {item.appliedCount} applied
-            </small>
+            <Icon name={item.active ? 'check_circle' : 'history'} />
+            <span>
+              <PrivateValue as="strong" title={item.checkpointId}>
+                {item.checkpointId}
+              </PrivateValue>
+              <PrivateValue as="small">
+                {formatUiDateTime(item.createdAt) || 'Unknown date'} · {item.appliedCount} applied
+              </PrivateValue>
+            </span>
           </button>
         ))}
       </div>
-      <p className="panel-note">{model.sourcePrompt}</p>
+      <PrivateValue as="p" className="panel-note">
+        {model.sourcePrompt}
+      </PrivateValue>
       <div className="ai-checkpoint-change-list">
         {asArray(model.visibleChangeRows).length ? (
           model.visibleChangeRows.map((row) => (
@@ -129,14 +143,18 @@ function CheckpointPanel({
               />
               <Icon name={row.icon} />
               <span>
-                <strong>{row.title}</strong>
-                <small>{row.summary}</small>
+                <PrivateValue as="strong">{row.title}</PrivateValue>
+                <PrivateValue as="small">{row.summary}</PrivateValue>
               </span>
-              <span className={`status-pill ${row.statusTone}`}>{row.statusLabel}</span>
+              <PrivateValue as="span" className={`status-pill ${row.statusTone}`}>
+                {row.statusLabel}
+              </PrivateValue>
             </label>
           ))
         ) : (
-          <div className="empty-state compact-empty">{model.emptyChangeCopy}</div>
+          <PrivateValue as="div" className="empty-state compact-empty">
+            {model.emptyChangeCopy}
+          </PrivateValue>
         )}
       </div>
     </section>
@@ -156,6 +174,7 @@ function DraftQueue({ items, selectedKey, onSelect, actions }) {
         {items.map((item) => (
           <button
             key={item.key}
+            aria-current={item.key === selectedKey ? 'true' : undefined}
             className={`ai-draft-queue-item ai-draft-money-info${item.key === selectedKey ? ' active' : ''}`}
             type="button"
             {...withClick(actions.action('select-ai-draft', { draftKey: item.key }), () =>
@@ -166,15 +185,17 @@ function DraftQueue({ items, selectedKey, onSelect, actions }) {
               <Icon name={item.kind === 'external-group' ? 'inventory_2' : 'auto_awesome'} />
             </span>
             <span className="ai-draft-queue-copy">
-              <small>
+              <PrivateValue as="small">
                 {item.kind === 'external-group' ? 'External draft group' : 'Automated draft'}
-              </small>
-              <strong>{item.title}</strong>
-              <em>{item.summary}</em>
+              </PrivateValue>
+              <PrivateValue as="strong">{item.title}</PrivateValue>
+              <PrivateValue as="em">{item.summary}</PrivateValue>
             </span>
             <span className="ai-draft-queue-side">
-              <strong>{item.amountDisplay}</strong>
-              <small className={item.statusTone}>{item.statusLabel}</small>
+              <PrivateValue as="strong">{item.amountDisplay}</PrivateValue>
+              <PrivateValue as="small" className={item.statusTone}>
+                {item.statusLabel}
+              </PrivateValue>
             </span>
           </button>
         ))}
@@ -188,12 +209,12 @@ function SourceMetadata({ source }) {
   return (
     <section className="ai-draft-why-panel">
       <small>Why this draft exists</small>
-      <p>{source.originLabel}</p>
+      <PrivateValue as="p">{source.originLabel}</PrivateValue>
       <div className="ai-draft-source-rows">
         {asArray(source.rows).map((row) => (
-          <span key={row.id} className="tag">
+          <PrivateValue as="span" key={row.id} className="tag">
             {row.label || formatUiDateTime(row.createdAt)}
-          </span>
+          </PrivateValue>
         ))}
       </div>
     </section>
@@ -246,31 +267,48 @@ function EditableDraftField({
   onSaveEdit
 }) {
   const editing = edit?.key === fieldEditKey(draftId, row);
-  const interactive = row.editable === true;
+  const interactive = row.editable === true && !editing;
+  const field = useRef(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (editing)
+      field.current?.querySelector('[role="combobox"], input:not([type="hidden"])')?.focus();
+    else if (wasEditing.current) field.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const categoryField = /category_?id/i.test(String(row.key || ''));
   const categoryTypes = categoryTypesForRow(row);
   const categoryOptions = categoryOptionsForRow(row, edit?.value);
 
   function handleKeyDown(event) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
     if (event.key === 'Escape' && editing) {
       event.preventDefault();
       onCancelEdit();
       return;
     }
-    if (editing && event.key === 'Enter' && !event.shiftKey) {
+    if (editing && event.key === 'Enter' && !event.shiftKey && event.target.matches('input')) {
       event.preventDefault();
       onSaveEdit();
       return;
     }
-    if (!editing && interactive && (event.key === 'Enter' || event.key === 'F2')) {
+    if (interactive && ['Enter', ' ', 'F2'].includes(event.key)) {
       event.preventDefault();
       onStartEdit(draftId, row);
     }
   }
 
   return (
-    <div
-      aria-label={interactive ? `${row.label}: ${row.value}. Double-click to edit.` : undefined}
+    <PrivateValue
+      as="div"
+      ref={field}
+      aria-label={interactive ? `${row.label}: ${row.value}. Press Return to edit.` : undefined}
+      aria-keyshortcuts={interactive ? 'Enter F2 Space' : undefined}
       className={`ai-draft-readout${interactive ? ' ai-draft-editable-field' : ''}${editing ? ' is-editing' : ''}`}
       onDoubleClick={() => interactive && onStartEdit(draftId, row)}
       onKeyDown={handleKeyDown}
@@ -279,7 +317,7 @@ function EditableDraftField({
       title={interactive ? 'Double-click to edit this field' : undefined}
     >
       <span className="ai-draft-field-label">
-        <small>{row.label}</small>
+        <PrivateValue as="small">{row.label}</PrivateValue>
         {interactive && !editing ? <Icon name="edit" /> : null}
       </span>
       {editing ? (
@@ -306,7 +344,7 @@ function EditableDraftField({
           ) : row.money ? (
             <FinancialValueInput
               aria-label={`Edit ${row.label}`}
-              autoFocus
+              aria-invalid={Boolean(edit.error)}
               className="ai-draft-inline-input amount"
               onChange={(event) => onChangeEdit(event.target.value)}
               value={edit.value}
@@ -314,7 +352,7 @@ function EditableDraftField({
           ) : (
             <input
               aria-label={`Edit ${row.label}`}
-              autoFocus
+              aria-invalid={Boolean(edit.error)}
               className={`ai-draft-inline-input${row.money ? ' amount' : ''}`}
               inputMode={row.valueType === 'number' ? 'decimal' : undefined}
               onChange={(event) => onChangeEdit(event.target.value)}
@@ -323,20 +361,36 @@ function EditableDraftField({
             />
           )}
           <span className="ai-draft-inline-actions">
-            <button aria-label={`Cancel editing ${row.label}`} onClick={onCancelEdit} type="button">
+            <PrivateValue
+              as="button"
+              aria-label={`Cancel editing ${row.label}`}
+              onClick={onCancelEdit}
+              type="button"
+            >
               <Icon name="close" />
-            </button>
-            <button aria-label={`Save ${row.label}`} onClick={onSaveEdit} type="button">
+            </PrivateValue>
+            <PrivateValue
+              as="button"
+              aria-label={`Save ${row.label}`}
+              onClick={onSaveEdit}
+              type="button"
+            >
               <Icon name="check" />
-            </button>
+            </PrivateValue>
           </span>
         </div>
       ) : (
-        <strong className={row.money ? 'amount' : ''}>{row.value}</strong>
+        <PrivateValue as="strong" amount={row.money} className={row.money ? 'amount' : ''}>
+          {row.value}
+        </PrivateValue>
       )}
-      <em>{row.description}</em>
-      {editing && edit.error ? <span className="ai-draft-inline-error">{edit.error}</span> : null}
-    </div>
+      <PrivateValue as="em">{row.description}</PrivateValue>
+      {editing && edit.error ? (
+        <PrivateValue as="span" className="ai-draft-inline-error" role="alert">
+          {edit.error}
+        </PrivateValue>
+      ) : null}
+    </PrivateValue>
   );
 }
 
@@ -368,15 +422,19 @@ function DraftDetail({
     <article className="ai-draft-detail-panel">
       <div className="ai-draft-detail-head">
         <div className="ai-draft-detail-title">
-          <small>{item.kind === 'external-group' ? 'Draft group' : 'Review proposal'}</small>
-          <h2>{item.title}</h2>
+          <PrivateValue as="small">
+            {item.kind === 'external-group' ? 'Draft group' : 'Review proposal'}
+          </PrivateValue>
+          <PrivateValue as="h2">{item.title}</PrivateValue>
           <div className="ai-draft-detail-meta">
-            <span className={`status-pill ${item.statusTone}`}>{item.statusLabel}</span>
-            <span>{formatUiDateTime(item.createdAt) || 'Not dated'}</span>
+            <PrivateValue as="span" className={`status-pill ${item.statusTone}`}>
+              {item.statusLabel}
+            </PrivateValue>
+            <PrivateValue as="span">{formatUiDateTime(item.createdAt) || 'Not dated'}</PrivateValue>
           </div>
         </div>
         <div className="ai-draft-detail-amount">
-          <strong>{item.amountDisplay}</strong>
+          <PrivateValue as="strong">{item.amountDisplay}</PrivateValue>
           <small>Nothing changes before approval</small>
         </div>
       </div>
@@ -387,11 +445,11 @@ function DraftDetail({
               <Icon name="warning" />
               <div>
                 <strong>Resolve before applying</strong>
-                <small>
+                <PrivateValue as="small">
                   {item.blockingConflicts
                     .map((conflict) => conflict.message || conflict.code)
                     .join(' · ')}
-                </small>
+                </PrivateValue>
               </div>
             </div>
           </div>
@@ -420,23 +478,27 @@ function DraftDetail({
                   />
                 ) : null}
                 <div className="ai-draft-compact-title">
-                  <small>{draft.type}</small>
-                  <strong>{draft.title}</strong>
+                  <PrivateValue as="small">{draft.type}</PrivateValue>
+                  <PrivateValue as="strong">{draft.title}</PrivateValue>
                 </div>
-                <span className={`status-pill ${draft.ready ? 'good' : 'warn'}`}>
+                <PrivateValue as="span" className={`status-pill ${draft.ready ? 'good' : 'warn'}`}>
                   {draft.status}
-                </span>
+                </PrivateValue>
               </div>
-              <p className="ai-draft-summary">{draft.summary}</p>
+              <PrivateValue as="p" className="ai-draft-summary">
+                {draft.summary}
+              </PrivateValue>
               <div className="ai-draft-details-heading">
                 <span>
                   <strong>Proposed details</strong>
                   <small>These are the exact values Cavalry will use.</small>
                 </span>
-                <span className="ai-draft-edit-hint">
-                  <Icon name="edit" />
-                  Double-click a field to edit
-                </span>
+                {draft.proposedRows.some((row) => row.editable) ? (
+                  <span className="ai-draft-edit-hint">
+                    <Icon name="edit" />
+                    Double-click or press Return to edit
+                  </span>
+                ) : null}
               </div>
               <div className="ai-draft-detail-grid">
                 {draft.proposedRows.map((row) => (
@@ -458,10 +520,15 @@ function DraftDetail({
         </div>
         <SourceMetadata source={item.source} />
       </div>
+      {edit || (item.canApply && !selectedDraftIds.length) ? (
+        <p className="ai-draft-action-reason" role="status">
+          {edit ? 'Save or cancel your edit before deciding.' : 'Select a ready proposal to apply.'}
+        </p>
+      ) : null}
       <div className="ai-draft-detail-actions">
         <button
           className="btn ai-draft-action-reject"
-          disabled={!item.canReject}
+          disabled={!item.canReject || Boolean(edit)}
           onClick={onRequestReject}
           type="button"
         >
@@ -470,7 +537,7 @@ function DraftDetail({
         </button>
         <button
           className="btn btn-primary ai-draft-action-apply"
-          disabled={!item.canApply || !selectedDraftIds.length}
+          disabled={!item.canApply || !selectedDraftIds.length || Boolean(edit)}
           onClick={onRequestApply}
           type="button"
         >
@@ -493,41 +560,49 @@ function ConfirmationModal({
   children
 }) {
   const dismiss = useModalDismiss(onCancel);
-  return (
+  return renderInBody(
     <div className="modal-backdrop" onMouseDown={dismiss}>
-      <section
+      <PrivateValue
+        as="section"
+        aria-describedby="draft-confirm-copy"
         aria-labelledby="draft-confirm-title"
         aria-modal="true"
         className="modal-card"
+        ref={manageDialogFocus}
         role="dialog"
       >
         <div className="page-header">
-          <h2 id="draft-confirm-title">{title}</h2>
+          <PrivateValue as="h2" id="draft-confirm-title">
+            {title}
+          </PrivateValue>
           <button aria-label="Close" className="btn btn-icon" onClick={onCancel} type="button">
             <Icon name="close" />
           </button>
         </div>
-        <p className="panel-note">{copy}</p>
+        <PrivateValue as="p" className="panel-note" id="draft-confirm-copy">
+          {copy}
+        </PrivateValue>
         {children}
         {error ? (
-          <p className="panel-note status-bad" role="alert">
+          <PrivateValue as="p" className="panel-note status-bad" role="alert">
             {error}
-          </p>
+          </PrivateValue>
         ) : null}
         <div className="modal-actions">
           <button className="btn" onClick={onCancel} type="button">
             Cancel
           </button>
-          <button
+          <PrivateValue
+            as="button"
             className="btn btn-primary"
             disabled={confirmDisabled}
             onClick={onConfirm}
             type="button"
           >
             {confirmLabel}
-          </button>
+          </PrivateValue>
         </div>
-      </section>
+      </PrivateValue>
     </div>
   );
 }
@@ -544,10 +619,12 @@ function RecentDecisions({ items }) {
           {items.map((item) => (
             <div key={item.key} className="list-row">
               <span>
-                <strong>{item.title}</strong>
-                <small>{formatUiDateTime(item.resolvedAt)}</small>
+                <PrivateValue as="strong">{item.title}</PrivateValue>
+                <PrivateValue as="small">{formatUiDateTime(item.resolvedAt)}</PrivateValue>
               </span>
-              <span className="status-pill info">{item.status}</span>
+              <PrivateValue as="span" className="status-pill info">
+                {item.status}
+              </PrivateValue>
             </div>
           ))}
         </div>
@@ -716,7 +793,11 @@ function DraftReviewController({
                 selectedKey={activeKey}
               />
               <DraftDetail
-                edit={fieldEdit}
+                edit={
+                  selectedItem?.drafts.some((draft) => draft.id === fieldEdit?.draftId)
+                    ? fieldEdit
+                    : null
+                }
                 item={selectedItem}
                 onCancelEdit={() => setFieldEdit(null)}
                 onChangeEdit={(value) =>
@@ -743,7 +824,9 @@ function DraftReviewController({
               >
                 <Icon name="visibility" />
                 View all drafts{' '}
-                <span className="ai-draft-hidden-count">{resolvedModel.hiddenQueueCount}</span>
+                <PrivateValue as="span" className="ai-draft-hidden-count">
+                  {resolvedModel.hiddenQueueCount}
+                </PrivateValue>
               </button>
             ) : null}
           </>
@@ -762,7 +845,7 @@ function DraftReviewController({
         <ConfirmationModal
           confirmDisabled={!selectedDraftIds.length}
           confirmLabel="Apply Selected"
-          copy="Cavalry will apply only the selected ready proposals. This confirmation is required and will be recorded."
+          copy={`Cavalry will apply ${selectedDraftIds.length} selected proposal${selectedDraftIds.length === 1 ? '' : 's'} and record your confirmation.`}
           error={confirmation.error}
           onCancel={() => setConfirmation(null)}
           onConfirm={() =>
@@ -777,12 +860,23 @@ function DraftReviewController({
             })
           }
           title="Apply Draft"
-        />
+        >
+          <ul className="ai-draft-confirm-list">
+            {confirmation.item.drafts
+              .filter((draft) => selectedDraftIds.includes(draft.id))
+              .map((draft) => (
+                <li key={draft.id}>
+                  <PrivateValue as="strong">{draft.title}</PrivateValue>
+                  <PrivateValue as="small">{draft.summary}</PrivateValue>
+                </li>
+              ))}
+          </ul>
+        </ConfirmationModal>
       ) : null}
       {confirmation?.kind === 'reject' ? (
         <ConfirmationModal
           confirmLabel="Reject Draft"
-          copy="The proposal will remain in decision history and no workbook data will be applied."
+          copy={`Reject “${confirmation.item.title}”? The proposal will remain in decision history. Your workbook will stay unchanged.`}
           error={confirmation.error}
           onCancel={() => setConfirmation(null)}
           onConfirm={() =>
@@ -822,12 +916,12 @@ function DraftReviewController({
           title="Rollback Preview"
         >
           <div className="ai-checkpoint-rollback-preview">
-            <span className="status-pill info">
+            <PrivateValue as="span" className="status-pill info">
               {asArray(confirmation.preview?.rolled_back_changes).length} safe
-            </span>
-            <span className="status-pill warn">
+            </PrivateValue>
+            <PrivateValue as="span" className="status-pill warn">
               {asArray(confirmation.preview?.conflicted_changes).length} conflicts
-            </span>
+            </PrivateValue>
           </div>
         </ConfirmationModal>
       ) : null}

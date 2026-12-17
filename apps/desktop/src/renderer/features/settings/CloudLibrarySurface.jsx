@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import React, { useRef, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { useActionBindings } from '../../shared/action-binding.jsx';
@@ -20,7 +21,11 @@ function Icon({ name }) {
 }
 
 function StatusPill({ children, tone = 'neutral' }) {
-  return <span className={`settings-status-pill ${tone}`}>{children}</span>;
+  return (
+    <PrivateValue as="span" className={`settings-status-pill ${tone}`}>
+      {children}
+    </PrivateValue>
+  );
 }
 
 function formatCloudTimestamp(value) {
@@ -69,6 +74,11 @@ function CloudWorkbookRow({
 }) {
   const actions = useActionBindings();
   const item = normalizeCloudWorkbook(workbook);
+  const removeButton = useRef(null);
+  const cancelRemoval = () => {
+    onCancelRemoval();
+    removeButton.current?.focus();
+  };
   const queuedCreate = item.pending && !item.inCloud;
   const metadata = [item.year, item.currency, item.updatedAt].filter(Boolean).join(' • ');
 
@@ -79,13 +89,14 @@ function CloudWorkbookRow({
       </span>
       <div className="settings-cloud-workbook-copy">
         <div className="settings-cloud-workbook-title">
-          <strong>{item.name}</strong>
+          <PrivateValue as="strong">{item.name}</PrivateValue>
           {item.pending ? <StatusPill tone="info">Waiting</StatusPill> : null}
         </div>
-        {metadata ? <small>{metadata}</small> : null}
+        {metadata ? <PrivateValue as="small">{metadata}</PrivateValue> : null}
       </div>
       <div className="settings-cloud-workbook-actions">
-        <button
+        <PrivateValue
+          as="button"
           aria-label={`Open ${item.name} from iCloud`}
           className="btn"
           disabled={pending || item.pending || !item.id}
@@ -94,42 +105,66 @@ function CloudWorkbookRow({
         >
           <Icon name="open_in_new" />
           Open
-        </button>
-        {confirmingRemoval ? (
-          <>
-            <button
-              aria-label={
-                queuedCreate
-                  ? `Confirm canceling upload of ${item.name}`
-                  : `Confirm deletion of ${item.name} from iCloud`
-              }
-              className="btn btn-danger settings-cloud-remove"
-              disabled={pending || !item.id}
-              type="button"
-              {...actions.action('delete-cloud-workbook', { workbookId: item.id })}
-            >
-              <Icon name="delete_forever" />
-              {queuedCreate ? 'Cancel Upload' : 'Delete'}
-            </button>
-            <button className="btn" disabled={pending} onClick={onCancelRemoval} type="button">
-              Cancel
-            </button>
-          </>
-        ) : (
-          <button
-            aria-label={
-              queuedCreate ? `Cancel upload of ${item.name}` : `Delete ${item.name} from iCloud`
+        </PrivateValue>
+        <PrivateValue
+          as="button"
+          aria-expanded={confirmingRemoval}
+          aria-label={
+            queuedCreate ? `Cancel upload of ${item.name}` : `Delete ${item.name} from iCloud`
+          }
+          className="btn settings-cloud-remove"
+          disabled={pending || !item.id}
+          onClick={() => (confirmingRemoval ? cancelRemoval() : onRequestRemoval(item.id))}
+          ref={removeButton}
+          type="button"
+        >
+          <Icon name="delete_outline" />
+          {queuedCreate ? 'Cancel Upload' : 'Delete'}
+        </PrivateValue>
+      </div>
+      {confirmingRemoval ? (
+        <div
+          aria-label="Confirm iCloud action"
+          className="settings-cloud-confirmation"
+          onKeyDown={(event) => {
+            if (!pending && event.key === 'Escape') {
+              event.preventDefault();
+              cancelRemoval();
             }
-            className="btn settings-cloud-remove"
-            disabled={pending || !item.id}
-            onClick={() => onRequestRemoval(item.id)}
+          }}
+          role="group"
+        >
+          <PrivateValue as="span">
+            {queuedCreate
+              ? `Cancel the upload of “${item.name}”?`
+              : `Delete “${item.name}” from iCloud?`}
+          </PrivateValue>
+          <button
+            autoFocus
+            className="btn"
+            disabled={pending}
+            onClick={cancelRemoval}
             type="button"
           >
-            <Icon name="delete_outline" />
-            {queuedCreate ? 'Cancel Upload' : 'Delete'}
+            Cancel
           </button>
-        )}
-      </div>
+          <PrivateValue
+            as="button"
+            aria-label={
+              queuedCreate
+                ? `Confirm canceling upload of ${item.name}`
+                : `Confirm deletion of ${item.name} from iCloud`
+            }
+            className="btn btn-danger settings-cloud-remove"
+            disabled={pending || !item.id}
+            type="button"
+            {...actions.action('delete-cloud-workbook', { workbookId: item.id })}
+          >
+            <Icon name="delete_forever" />
+            {queuedCreate ? 'Confirm Cancellation' : 'Confirm Delete'}
+          </PrivateValue>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -149,7 +184,7 @@ export function CloudLibrarySurface({
   const pending = !!asString(cloud.pendingOperation);
 
   return (
-    <div className="settings-cloud-surfaces">
+    <PrivateValue as="div" className="settings-cloud-surfaces">
       <p className="settings-cloud-account-notice">
         iCloud workbooks open inside Cavalry. To keep a file in iCloud Drive, use Save As in Files
         &amp; Data settings.
@@ -180,6 +215,6 @@ export function CloudLibrarySurface({
           </ul>
         </section>
       ) : null}
-    </div>
+    </PrivateValue>
   );
 }

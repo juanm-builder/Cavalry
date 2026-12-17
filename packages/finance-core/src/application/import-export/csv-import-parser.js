@@ -18,24 +18,35 @@ export function normalizeCsvHeader(value) {
     .replace(/^_+|_+$/g, '');
 }
 
+const currencyCodes =
+  typeof Intl.supportedValuesOf === 'function' ? new Set(Intl.supportedValuesOf('currency')) : null;
+
+function isCurrencyMarker(value) {
+  if (/^(?:P|\p{Sc})$/iu.test(value)) return true;
+  return currencyCodes ? currencyCodes.has(value.toUpperCase()) : /^[A-Z]{3}$/i.test(value);
+}
+
 export function parseCsvNumber(value) {
   const raw = asString(value);
-  if (!raw) {
-    return NaN;
-  }
-  const isParentheticalNegative = /^\(.*\)$/.test(raw);
-  const cleaned = raw
-    .replace(/^\((.*)\)$/, '$1')
-    .replace(/,/g, '')
-    .replace(/[^0-9.+-]/g, '');
-  if (!cleaned || cleaned === '-' || cleaned === '+' || cleaned === '.') {
-    return NaN;
-  }
-  const numeric = Number(cleaned);
-  if (!Number.isFinite(numeric)) {
-    return NaN;
-  }
-  return isParentheticalNegative ? -Math.abs(numeric) : numeric;
+  const accounting = raw.startsWith('(') && raw.endsWith(')');
+  const amount = accounting ? raw.slice(1, -1).trim() : raw;
+  // Validate the entire amount before removing grouping separators. Stripping
+  // arbitrary text would turn values such as "1e3" and "12,50" into 13 and 1250.
+  const match = /^([^\d,.]*)([\d,.]+)([^\d,.]*)$/.exec(amount);
+  if (!match) return NaN;
+  const [, before, digits, after] = match;
+  if (!/^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)$/.test(digits)) return NaN;
+  const sign = before.trim().match(/^[+-]|[+-]$/)?.[0] || '';
+  const prefix = before
+    .trim()
+    .replace(/^[+-]|[+-]$/, '')
+    .trim();
+  const suffix = after.trim();
+  if ((accounting && sign) || (prefix && suffix)) return NaN;
+  if ((prefix || suffix) && !isCurrencyMarker(prefix || suffix)) return NaN;
+  const numeric = Number(digits.replace(/,/g, ''));
+  if (!Number.isFinite(numeric)) return NaN;
+  return accounting || sign === '-' ? -numeric : numeric;
 }
 
 export function parseCsv(text, options = {}) {
@@ -96,6 +107,15 @@ export function parseCsv(text, options = {}) {
       continue;
     }
 
+    if (fieldStartedWithQuote && char !== ',' && char !== '\r' && char !== '\n') {
+      if (char === ' ' || char === '\t') continue;
+      errors.push(
+        makeIssue('error', 'stray_quote', 'Unexpected text after a quoted CSV field.', {
+          lineNumber
+        })
+      );
+      fieldStartedWithQuote = false;
+    }
     if (char === '"') {
       if (field === '') {
         inQuotes = true;
@@ -103,13 +123,6 @@ export function parseCsv(text, options = {}) {
         fieldStartLine = lineNumber;
       } else {
         field += char;
-        if (fieldStartedWithQuote) {
-          errors.push(
-            makeIssue('warning', 'stray_quote', 'Unexpected quote after a quoted CSV field.', {
-              lineNumber
-            })
-          );
-        }
       }
     } else if (char === ',') {
       pushField();

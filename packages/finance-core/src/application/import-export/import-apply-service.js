@@ -23,10 +23,7 @@ function makeApplyCreateId(row, rowIndex, options) {
 
 function getRequestedRows(preview, options = {}) {
   const rows = Array.isArray(preview && preview.rows) ? preview.rows : [];
-  const requestedIds =
-    Array.isArray(options.rowIds) && options.rowIds.length
-      ? new Set(options.rowIds.map(asString))
-      : null;
+  const requestedIds = Array.isArray(options.rowIds) ? new Set(options.rowIds.map(asString)) : null;
   if (!requestedIds) {
     return rows.filter((row) => row && row.status === 'ready');
   }
@@ -34,8 +31,9 @@ function getRequestedRows(preview, options = {}) {
 }
 
 function validateRequestedRows(preview, rows, options = {}) {
-  const issues = [];
-  const allRows = Array.isArray(preview && preview.rows) ? preview.rows : [];
+  const issues = (Array.isArray(preview?.parseIssues) ? preview.parseIssues : []).filter(
+    (issue) => issue.severity === 'error'
+  );
   if (Array.isArray(options.rowIds) && options.rowIds.length) {
     const foundIds = new Set(rows.map((row) => asString(row && row.id)));
     options.rowIds.map(asString).forEach((id) => {
@@ -46,8 +44,8 @@ function validateRequestedRows(preview, rows, options = {}) {
       }
     });
   }
-  allRows.forEach((row) => {
-    if (rows.includes(row) && row.status !== 'ready') {
+  rows.forEach((row) => {
+    if (row.status !== 'ready') {
       issues.push(
         makeIssue('error', 'row_not_ready', 'Only ready import rows can be applied.', {
           rowId: row.id,

@@ -1,7 +1,9 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { PrivateValue } from './PrivateValue.jsx';
+import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { CavalryIcon } from './CavalryIcon.jsx';
+import { manageDialogFocus } from './ModalFocus.jsx';
 import { CavalrySelect } from './CavalrySelect.jsx';
 
 const GROUP_ORDER = [
@@ -134,17 +136,6 @@ function InlineCategoryCreateDialog({
       : allowedTypes[0]
   );
 
-  useEffect(() => {
-    const closeBeforeParent = (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    };
-    document.addEventListener('keydown', closeBeforeParent, true);
-    return () => document.removeEventListener('keydown', closeBeforeParent, true);
-  }, [onCancel]);
-
   return createPortal(
     <div
       className="categorized-select-create-backdrop"
@@ -154,20 +145,28 @@ function InlineCategoryCreateDialog({
       }}
       role="presentation"
     >
-      <section
+      <PrivateValue
+        as="section"
         aria-label={createLabel}
         aria-modal="true"
         className="categorized-select-create-dialog"
+        ref={manageDialogFocus}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!submitting) onCancel();
+        }}
         role="dialog"
       >
         <header>
           <CavalryIcon name="new_label" />
           <div>
-            <h2>{createLabel}</h2>
-            <p>
+            <PrivateValue as="h2">{createLabel}</PrivateValue>
+            <PrivateValue as="p">
               Add a {categoryTypeLabel(type).toLowerCase()} category without leaving{' '}
               {parentLabel.toLowerCase()}.
-            </p>
+            </PrivateValue>
           </div>
         </header>
         <form
@@ -198,11 +197,16 @@ function InlineCategoryCreateDialog({
         >
           <label htmlFor={inputId}>Category name</label>
           <input
-            autoFocus
+            data-initial-focus=""
+            aria-invalid={!!error}
+            aria-describedby={error ? `${inputId}-error` : undefined}
             disabled={submitting}
             id={inputId}
             maxLength="30"
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError('');
+            }}
             placeholder={type === 'income' ? 'e.g. Freelance income' : 'e.g. Trip fund'}
             required
             value={name}
@@ -229,20 +233,30 @@ function InlineCategoryCreateDialog({
             later in Categories.
           </small>
           {error ? (
-            <div className="categorized-select-create-error" role="alert">
+            <PrivateValue
+              as="div"
+              className="categorized-select-create-error"
+              id={`${inputId}-error`}
+              role="alert"
+            >
               {error}
-            </div>
+            </PrivateValue>
           ) : null}
           <footer>
             <button disabled={submitting} onClick={onCancel} type="button">
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!name.trim() || submitting} type="submit">
+            <PrivateValue
+              as="button"
+              className="btn btn-primary"
+              disabled={!name.trim() || submitting}
+              type="submit"
+            >
               {submitting ? 'Creating…' : 'Create & select'}
-            </button>
+            </PrivateValue>
           </footer>
         </form>
-      </section>
+      </PrivateValue>
     </div>,
     document.body
   );
@@ -264,14 +278,6 @@ export function CategorizedSelect({
   placeholder = 'Select category',
   value = ''
 }) {
-  const generatedId = useId();
-  const controlId = id || `category-select-${generatedId.replace(/:/g, '')}`;
-  const listboxId = `${controlId}-listbox`;
-  const rootRef = useRef(null);
-  const menuRef = useRef(null);
-  const triggerRef = useRef(null);
-  const [open, setOpen] = useState(false);
-  const [menuStyle, setMenuStyle] = useState({});
   const [creating, setCreating] = useState(false);
   const [createdOptions, setCreatedOptions] = useState([]);
   const allowedCreateTypes = useMemo(
@@ -288,68 +294,18 @@ export function CategorizedSelect({
     );
     return [...provided, ...normalizeOptions(matchingCreated)];
   }, [allowedCreateTypes, createdOptions, options]);
-  const selected = normalized.find((option) => option.value === asString(value)) || null;
-  const selectedIndex = Math.max(
-    0,
-    normalized.findIndex((option) => option.value === selected?.value)
-  );
-  const grouped = useMemo(
-    () =>
-      GROUP_ORDER.map((group) => ({
-        group,
-        options: normalized.filter((option) => option.group === group)
-      })).filter((entry) => entry.options.length),
+  const orderedOptions = useMemo(
+    () => GROUP_ORDER.flatMap((group) => normalized.filter((option) => option.group === group)),
     [normalized]
   );
-
-  const positionMenu = () => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const viewportPadding = 12;
-    const availableBelow = window.innerHeight - rect.bottom - viewportPadding;
-    const availableAbove = rect.top - viewportPadding;
-    const openAbove = availableBelow < 260 && availableAbove > availableBelow;
-    const maxHeight = Math.max(
-      180,
-      Math.min(420, openAbove ? availableAbove - 8 : availableBelow - 8)
-    );
-    setMenuStyle({
-      left: `${Math.max(viewportPadding, rect.left)}px`,
-      top: openAbove ? 'auto' : `${rect.bottom + 7}px`,
-      bottom: openAbove ? `${window.innerHeight - rect.top + 7}px` : 'auto',
-      width: `${Math.min(rect.width, window.innerWidth - viewportPadding * 2)}px`,
-      maxHeight: `${maxHeight}px`
-    });
-  };
-
-  useEffect(() => {
-    if (!open) return undefined;
-    positionMenu();
-    const closeOutside = (event) => {
-      if (!rootRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-    const reposition = () => positionMenu();
-    document.addEventListener('mousedown', closeOutside);
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
-    return () => {
-      document.removeEventListener('mousedown', closeOutside);
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-    };
-  }, [open]);
 
   const selectValue = (nextValue) => {
     onValueChange?.(nextValue);
     onChange?.({ target: { value: nextValue }, currentTarget: { value: nextValue } });
-    setOpen(false);
   };
 
   const closeCreator = () => {
     setCreating(false);
-    queueMicrotask(() => triggerRef.current?.focus());
   };
 
   const createCategory = async (payload) => {
@@ -365,116 +321,22 @@ export function CategorizedSelect({
     return result;
   };
 
-  const moveSelection = (offset) => {
-    if (!normalized.length) return;
-    const nextIndex = (selectedIndex + offset + normalized.length) % normalized.length;
-    selectValue(normalized[nextIndex].value);
-  };
-
-  const menu = open
-    ? createPortal(
-        <div
-          aria-label={`${ariaLabel} options`}
-          className="categorized-select-menu"
-          id={listboxId}
-          ref={menuRef}
-          role="listbox"
-          style={menuStyle}
-        >
-          {clearLabel ? (
-            <button
-              aria-selected={!asString(value)}
-              className={`categorized-select-clear${!asString(value) ? ' selected' : ''}`}
-              onClick={() => selectValue('')}
-              role="option"
-              type="button"
-            >
-              <CavalryIcon name="select_all" />
-              <span>{clearLabel}</span>
-              {!asString(value) ? (
-                <CavalryIcon className="categorized-select-check" name="check" />
-              ) : null}
-            </button>
-          ) : null}
-          {grouped.map((entry) => (
-            <section
-              aria-label={entry.group}
-              className="categorized-select-group"
-              key={entry.group}
-              role="group"
-            >
-              <div className="categorized-select-group-label">{entry.group}</div>
-              {entry.options.map((option) => (
-                <button
-                  aria-selected={option.value === asString(value)}
-                  className={option.value === asString(value) ? 'selected' : ''}
-                  key={option.value}
-                  onClick={() => selectValue(option.value)}
-                  role="option"
-                  type="button"
-                >
-                  <CavalryIcon name={option.icon} />
-                  <span>{option.label}</span>
-                  {option.value === asString(value) ? (
-                    <CavalryIcon className="categorized-select-check" name="check" />
-                  ) : null}
-                </button>
-              ))}
-            </section>
-          ))}
-          {typeof onCreateCategory === 'function' ? (
-            <button
-              aria-selected="false"
-              className="categorized-select-create-option"
-              onClick={() => {
-                setOpen(false);
-                setCreating(true);
-              }}
-              role="option"
-              type="button"
-            >
-              <CavalryIcon name="add_circle" />
-              <span>{createLabel}</span>
-              <CavalryIcon name="arrow_forward" />
-            </button>
-          ) : null}
-        </div>,
-        document.body
-      )
-    : null;
-
   return (
-    <div className="categorized-select" ref={rootRef}>
-      <button
-        aria-controls={open ? listboxId : undefined}
-        aria-expanded={open}
-        aria-haspopup="listbox"
+    <>
+      <CavalrySelect
         aria-label={ariaLabel}
-        className="categorized-select-trigger"
+        clearLabel={clearLabel}
+        createLabel={createLabel}
         disabled={disabled}
-        id={controlId}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            open ? moveSelection(1) : setOpen(true);
-          }
-          if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            open ? moveSelection(-1) : setOpen(true);
-          }
-        }}
-        role="combobox"
-        ref={triggerRef}
-        type="button"
-      >
-        <CavalryIcon className="categorized-select-leading" name={selected?.icon || 'category'} />
-        <span className={selected ? '' : 'placeholder'}>{selected?.label || placeholder}</span>
-        <CavalryIcon className="categorized-select-chevron" name="expand_more" />
-      </button>
-      {name ? <input name={name} type="hidden" value={asString(value)} /> : null}
-      {menu}
+        id={id}
+        leadingIcon="category"
+        name={name}
+        onChange={(event) => selectValue(event.currentTarget.value)}
+        onCreate={typeof onCreateCategory === 'function' ? () => setCreating(true) : undefined}
+        options={orderedOptions}
+        placeholder={placeholder}
+        value={value}
+      />
       {creating ? (
         <InlineCategoryCreateDialog
           categoryType={createCategoryType}
@@ -485,6 +347,6 @@ export function CategorizedSelect({
           parentLabel={ariaLabel}
         />
       ) : null}
-    </div>
+    </>
   );
 }

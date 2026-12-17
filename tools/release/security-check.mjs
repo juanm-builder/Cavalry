@@ -20,6 +20,11 @@ export const knownReceiptSha256 =
 
 const allowedEmbeddedImages = new Map([
   [
+    // Exact existing Cavalry mark, bundled for the native sign-in page.
+    'apps/desktop/src/host/cloudkit-sign-in-presentation.json',
+    new Set(['12ddb323cdd4ed0094c49dc5eb79e16dd64fa15d4e4f6f5be84b83e8b2a2e122'])
+  ],
+  [
     'apps/mac/src/renderer/assets/institution-logos/cimb.svg',
     new Set([
       'e7d21436a34f67320ca9d858feb15a4bb7338bb639b9ff7f2108e5432e4c4ad9',
@@ -48,6 +53,21 @@ const allowedEmbeddedImages = new Map([
 ]);
 
 const allowedFindingFingerprints = new Map([
+  // Historical negative URL tests used synthetic user/pass placeholders. Keep
+  // their exact file/content fingerprints; history scanning includes old tests.
+  [
+    'apps/desktop/tests/host/cloudkit-web-api.test.js',
+    new Set(['credential-bearing URL:sha256:d982d6437e0badda'])
+  ],
+  [
+    'apps/desktop/tests/host/cloudkit-web-library.test.js',
+    new Set(['credential-bearing URL:sha256:1010b1c24b1f7b22'])
+  ],
+  [
+    // Historical callback rejection fixture containing synthetic credentials.
+    'apps/desktop/tests/host/cloudkit-browser-page.test.js',
+    new Set(['credential-bearing URL:sha256:21fb3e3e18b78c9d'])
+  ],
   [
     'apps/mac/tests/electron/in-app-advisor-ipc.test.js',
     new Set(['OpenAI secret key:sha256:d0037c92ccd6857f'])

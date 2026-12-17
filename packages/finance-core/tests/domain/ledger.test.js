@@ -63,6 +63,34 @@ describe('ledger balances', () => {
 });
 
 describe('ledger validation', () => {
+  it('rejects one-cent differences and invalid postings without rejecting split lines', () => {
+    const debit = { direction: 'debit', baseAmount: 10 };
+    const credit = { direction: 'credit', baseAmount: 9.99 };
+    expect(isTransactionBalanced({ lines: [debit, credit] })).toBe(false);
+    expect(isTransactionBalanced({ lines: [debit, credit, { ...credit, baseAmount: 0.01 }] })).toBe(
+      true
+    );
+    expect(isTransactionBalanced({ lines: [null, credit] })).toBe(false);
+    expect(
+      isTransactionBalanced({ lines: [{ direction: 'debit' }, { direction: 'credit' }] })
+    ).toBe(false);
+  });
+
+  it('keeps undated and impossible dates out of as-of balances', () => {
+    const dated = {
+      ...workbook,
+      transactions: ['2024-02-29', '2025-02-29', '', '2026-01-01'].map((date) => ({
+        ...workbook.transactions[0],
+        date
+      }))
+    };
+    const cutoff = '2025-12-31';
+    expect(getLedgerHistoricalBalancesAsOf(dated, cutoff).cash).toBe(1000);
+    expect(getLedgerNativeBalancesAsOf(dated, cutoff).cash).toBe(1000);
+    expect(getAssetLiabilityTotalsAsOf(dated, cutoff).assets).toBe(1000);
+    expect(getLedgerHistoricalBalancesAsOf(dated).cash).toBe(4000);
+  });
+
   it('recognizes balanced double-entry transactions', () => {
     expect(isTransactionBalanced(workbook.transactions[1])).toBe(true);
   });

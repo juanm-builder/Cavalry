@@ -5,6 +5,7 @@ import { normalizeTransactionComposerInput } from './transaction-composer-form-m
 import { buildManualTransactionSubmitIntent } from './transaction-submit-intent-service.js';
 import { getAccountCurrencyIntegrity } from '../../domain/ledger/account-currency-integrity.js';
 import { getLedgerTransactionBaseAmount } from '../../domain/ledger/transactions.js';
+import { getRecurringItemForMonth } from '../recurring/recurring-schedule.js';
 import {
   confirmRecurringReconciliationCommand,
   getRecurringCandidateEligibility
@@ -69,10 +70,12 @@ function syncRecurringAllocationsAfterEdit(workbook, previousTransaction, transa
     ) {
       return record;
     }
-    const recurringItem = (
-      Array.isArray(workbook.recurringItems) ? workbook.recurringItems : []
-    ).find((item) => asString(item && item.id) === asString(record.recurringItemId));
+    const sourceItem = (Array.isArray(workbook.recurringItems) ? workbook.recurringItems : []).find(
+      (item) => asString(item && item.id) === asString(record.recurringItemId)
+    );
     const occurrenceDate = asString(record.occurrenceDate);
+    const recurringItem =
+      sourceItem && getRecurringItemForMonth(sourceItem, occurrenceDate.slice(0, 7));
     const method = asString(record.method).toLowerCase();
     const validationTransaction =
       method === 'explicit'
@@ -222,7 +225,7 @@ export function submitManualTransactionCommand(workbook, rawInput = {}, services
       composerFields,
       existingTransaction,
       transactionIndex,
-      intent.sourceOptions,
+      { ...intent.sourceOptions, preserveExistingPostings: intent.preserveExistingPostings },
       services
     );
     if (existingTransaction && intent.preserveExistingPostings) {
@@ -477,7 +480,10 @@ export function getLedgerTransactionReplacementPrecondition(
     if (secondaryId) accountIds.add(secondaryId);
   });
   const categoryIds = new Set([asString(transaction && transaction.categoryId)]);
-  replacementInputs.forEach((input) => {
+  [transaction, ...replacementInputs].forEach((input) => {
+    if (Array.isArray(input?.categorySplits)) {
+      input.categorySplits.forEach((split) => categoryIds.add(asString(split?.categoryId)));
+    }
     const categoryId = asString(input && input.categoryId);
     if (categoryId) categoryIds.add(categoryId);
   });

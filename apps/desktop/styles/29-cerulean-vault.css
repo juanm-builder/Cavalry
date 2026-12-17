@@ -8,6 +8,8 @@
   --sidebar-width: 236px;
   --topbar-height: 70px;
   --page-gutter: clamp(20px, 2.4vw, 34px);
+  --workspace-section-gap: 24px;
+  --workspace-card-gap: 16px;
   --radius-xl: 8px;
   --radius-lg: 6px;
   --radius-md: 4px;
@@ -96,6 +98,25 @@ a,
 
 [data-react-route] {
   min-width: 0;
+}
+
+[data-react-route='dashboard'],
+[data-react-route='accounts'],
+[data-react-route='transactions'],
+[data-react-route='bills'],
+[data-react-route='ai-drafts'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.app-main > [data-react-route]:not([data-react-route='advisor']) {
+  row-gap: var(--workspace-section-gap);
+}
+
+[data-react-route] > :is(.page-header, .settings-page-header, .notes-page-header),
+[data-react-route] > :is(.summary-card-grid, .bills-simple-summary) {
+  margin-bottom: 0;
 }
 
 .nav-rail {
@@ -291,7 +312,7 @@ html[data-theme='cerulean'] .nav-item.active .nav-copy > .cavalry-glyph {
   padding: 11px;
   border: 1px solid currentColor;
   border-radius: var(--radius-lg);
-  background: rgba(255, 254, 250, 0.24);
+  background: color-mix(in srgb, var(--panel) 24%, transparent);
   box-shadow: none;
 }
 
@@ -304,22 +325,6 @@ html[data-theme='cerulean'] .nav-item.active .nav-copy > .cavalry-glyph {
   font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.quick-add-title small {
-  max-width: 150px;
-  color: var(--text-soft);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
-.quick-add-badge {
-  width: 24px;
-  height: 24px;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-sm);
-  color: currentColor;
-  font-family: var(--font-ledger);
 }
 
 .quick-add-card button,
@@ -649,11 +654,11 @@ html[data-theme='cerulean'] .navigation-compact .nav-item.active {
 .bills-simple-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px !important;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--line-strong);
+  gap: var(--workspace-card-gap);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 [data-react-route='transactions'] > .summary-card-grid {
@@ -666,10 +671,10 @@ html[data-theme='cerulean'] .navigation-compact .nav-item.active {
 .bills-simple-summary > * {
   min-height: 104px;
   margin: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
   background: var(--panel);
-  box-shadow: none !important;
+  box-shadow: none;
 }
 
 .finance-stat-card,
@@ -1263,20 +1268,20 @@ body > .modal-backdrop {
 
 .dashboard-flow-summary-grid {
   grid-template-columns: minmax(0, 1fr) minmax(105px, 0.65fr) minmax(0, 1fr);
-  gap: 1px;
+  gap: var(--workspace-card-gap);
   margin-top: 13px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--line-strong);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .dashboard-flow-summary-item,
 .dashboard-flow-connector {
   min-height: 86px;
   padding: 12px;
-  border: 0;
-  border-radius: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
   background: var(--panel);
 }
 
@@ -1370,23 +1375,24 @@ body > .modal-backdrop {
 }
 
 .timeline-summary-strip {
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--line-strong);
+  gap: var(--workspace-card-gap);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .timeline-summary-strip > div {
   padding: 9px 10px;
-  border-left: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
   background: var(--panel);
 }
 
 .timeline-summary-strip > div:first-child,
 .timeline-summary-strip > div:nth-child(2),
 .timeline-summary-strip > div:nth-child(3) {
-  border-left-color: transparent;
+  border-left-color: var(--line-strong);
 }
 
 .timeline-summary-strip span,
@@ -1422,6 +1428,37 @@ body > .modal-backdrop {
 
 .timeline-bars {
   min-height: 244px;
+  gap: 2px;
+  align-items: stretch;
+}
+
+.timeline-bars .combo-bars {
+  height: auto;
+  flex: 1;
+}
+
+.timeline-bars .combo-bar {
+  width: min(34%, 14px);
+  min-height: 2px;
+}
+
+.timeline-bars .timeline-bar.is-filtered {
+  display: none;
+}
+
+.dashboard-transaction-summary-modal .modal-actions {
+  margin-top: 12px;
+}
+
+.timeline-bars .combo-label {
+  min-height: 20px;
+  width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+html:not([data-theme='cerulean']) .dashboard-spending-card {
+  --blue-cerulean: color-mix(in srgb, var(--accent) 48%, var(--good));
 }
 
 .timeline-trend-line polyline {
@@ -1594,8 +1631,9 @@ body > .modal-backdrop {
 
 .transaction-workspace,
 .accounts-register-layout,
-.accounts-page-grid {
-  gap: 16px;
+.accounts-page-grid,
+.accounts-layout-grid {
+  gap: var(--workspace-card-gap);
 }
 
 .transaction-register-card,
@@ -1659,7 +1697,7 @@ body > .modal-backdrop {
 
 .account-card-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--workspace-card-gap);
 }
 
 .account-list-card {
@@ -1751,31 +1789,63 @@ body > .modal-backdrop {
 /* Monthly plan */
 
 [data-react-route='budgets'] {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
+
+[data-react-route='budgets'] > .page-header.monthly-plan-header {
+  margin-bottom: 0;
+}
+
+.monthly-plan-summary-shell {
+  grid-template-columns: minmax(0, 0.37fr) minmax(0, 0.63fr);
   gap: 16px;
+  align-items: stretch;
+}
+
+.monthly-plan-summary-shell > * {
+  min-width: 0;
 }
 
 .monthly-plan-overview {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--line-strong);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 16px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .monthly-plan-overview-card {
-  min-height: 98px;
-  padding: 13px 14px;
-  border: 0;
-  border-radius: 0;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  gap: 14px;
+  min-height: 148px;
+  padding: 22px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
   background: var(--panel);
   box-shadow: none;
+}
+
+.monthly-plan-overview-card.unallocated.bad {
+  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
+}
+
+.monthly-plan-overview-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .monthly-plan-overview-card:hover,
 .monthly-plan-overview-card:focus-visible {
   background: var(--ledger-hover);
   transform: none;
+}
+
+.monthly-plan-overview-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
 }
 
 .monthly-plan-overview-icon {
@@ -1801,20 +1871,22 @@ body > .modal-backdrop {
 }
 
 .monthly-plan-overview-copy strong {
-  margin-top: 6px;
-  font-size: clamp(19px, 1.8vw, 24px);
+  margin-top: 10px;
+  font-size: clamp(21px, 2vw, 30px);
   font-style: normal;
   letter-spacing: -0.04em;
 }
 
 .monthly-plan-overview-copy em {
+  margin-top: 10px;
   font-size: 10px;
   font-style: normal;
+  white-space: normal;
 }
 
 .monthly-plan-trust {
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 48px;
+  padding: 12px 16px;
   border: 1px solid var(--blue-strong);
   border-radius: var(--radius-md);
   background: var(--ledger-hover);
@@ -1825,16 +1897,24 @@ body > .modal-backdrop {
   font-family: var(--font-ledger);
 }
 
-.budget-status-card.budget-status-compact {
-  min-height: 126px;
-  padding: 16px 18px;
-  border: 2px solid var(--line-strong);
+.budget-status-card.budget-status-balance {
+  --status-color: var(--text);
+  /* Extra Savings/Debt rows must not stretch the balance card. */
+  align-self: start;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  gap: 24px;
+  min-height: 312px;
+  padding: 24px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--paper);
+  background: color-mix(in srgb, var(--blue-strong) 5%, var(--panel));
+  box-shadow: none;
 }
 
-.budget-status-card.budget-status-compact.neutral {
-  --status-color: var(--text);
+.budget-status-card.budget-status-balance.bad {
+  --status-color: var(--bad);
 }
 
 .budget-status-summary > strong,
@@ -1846,11 +1926,36 @@ body > .modal-backdrop {
 
 .budget-status-summary > strong {
   color: var(--status-color);
-  font-size: clamp(26px, 2.7vw, 36px);
+  font-size: clamp(34px, 3.6vw, 54px);
+  line-height: 1.1;
+}
+
+.budget-status-balance .budget-status-summary > strong {
+  margin-top: 18px;
+}
+
+.budget-status-balance .budget-status-summary > small {
+  margin-top: 8px;
+  font-size: 11px;
 }
 
 .budget-status-progress-block {
   border-color: var(--line-strong);
+}
+
+.budget-status-balance .budget-status-progress-block {
+  padding: 0;
+  border: 0;
+}
+
+.budget-status-balance .budget-status-progress-block .budget-status-line {
+  height: 6px;
+  margin-top: 12px;
+}
+
+.budget-status-balance .budget-status-progress-block > small {
+  margin-top: 9px;
+  line-height: 1.5;
 }
 
 .budget-status-line,
@@ -1886,8 +1991,27 @@ body > .modal-backdrop {
   background: var(--panel);
 }
 
+.budget-status-balance .budget-status-quick-stats {
+  grid-column: auto;
+  gap: 8px;
+}
+
+.budget-status-balance .budget-status-quick-stats > div {
+  min-height: 66px;
+  padding: 12px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.budget-status-balance .budget-status-quick-stats strong {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
 .monthly-plan-category-workspace {
-  padding: 16px;
+  min-width: 0;
+  padding: 24px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--panel);
@@ -1895,8 +2019,9 @@ body > .modal-backdrop {
 
 .monthly-plan-workspace-heading {
   align-items: center;
-  margin-bottom: 12px;
-  padding-bottom: 11px;
+  gap: 20px;
+  margin-bottom: 20px;
+  padding-bottom: 20px;
   border-bottom: 1px solid var(--line-strong);
 }
 
@@ -1904,6 +2029,33 @@ body > .modal-backdrop {
   font-family: var(--font-ledger);
   font-size: 13px;
   text-transform: uppercase;
+}
+
+.monthly-plan-tabs button {
+  min-height: 36px;
+  padding: 8px 14px;
+}
+
+.monthly-plan-category-workspace .budget-category-list-head {
+  padding: 12px 16px;
+}
+
+.monthly-plan-category-workspace .budget-category-list-row,
+.monthly-plan-category-workspace .budget-category-create-row {
+  min-height: 72px;
+  padding: 16px;
+}
+
+.monthly-plan-category-workspace .budget-category-create-row {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  border: 0;
+  border-bottom: 1px dashed var(--line);
+  border-radius: 0;
+}
+
+.monthly-plan-category-workspace .budget-category-create-row:only-child {
+  border-bottom: 0;
 }
 
 .budget-category-list {
@@ -1950,15 +2102,16 @@ body > .modal-backdrop {
 
 /* Bills */
 
-.bills-page-grid {
-  gap: 16px;
+.bills-page-grid,
+.bills-side-stack {
+  gap: var(--workspace-card-gap);
 }
 
 .bill-summary-pill {
   min-height: 96px;
   padding: 13px 14px;
-  border: 0;
-  border-radius: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
   background: var(--panel);
 }
 
@@ -2037,7 +2190,7 @@ body > .modal-backdrop {
 
 .category-gallery {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--workspace-card-gap);
 }
 
 .category-card,
@@ -2320,7 +2473,7 @@ body > .modal-backdrop {
 }
 
 .settings-content-stack {
-  gap: 12px;
+  gap: var(--workspace-card-gap);
 }
 
 .settings-card {
@@ -2562,6 +2715,75 @@ body > .modal-backdrop {
   outline-offset: 1px;
 }
 
+.cavalry-assistant-activity,
+.cavalry-assistant-memory-details {
+  margin-top: 10px;
+  color: var(--text-soft);
+  font-size: 11px;
+}
+
+.cavalry-assistant-activity > summary,
+.cavalry-assistant-memory-details > summary {
+  width: fit-content;
+  padding: 5px 0;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.cavalry-assistant-activity[open] > summary,
+.cavalry-assistant-memory-details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.cavalry-assistant-settings-card {
+  border-color: var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+}
+
+.cavalry-assistant-reply-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cavalry-assistant-reply-styles label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 8px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.cavalry-assistant-reply-styles label.is-selected {
+  border-color: var(--blue-strong);
+  background: var(--blue-strong);
+  color: var(--accent-ink);
+}
+
+.cavalry-assistant-reply-styles input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.cavalry-assistant-reply-styles label:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.cavalry-assistant-memory-details .cavalry-assistant-memory-field-heading {
+  margin-top: 12px;
+}
+
 /* Responsive workspace behavior */
 
 @container ledger-workspace (max-width: 1020px) {
@@ -2611,6 +2833,8 @@ body > .modal-backdrop {
   .dashboard-spending-card .donut-layout,
   .transaction-workspace,
   .accounts-register-layout,
+  .accounts-layout-grid,
+  .bills-page-grid,
   .settings-layout,
   .notes-workspace {
     grid-template-columns: 1fr;
@@ -2620,10 +2844,33 @@ body > .modal-backdrop {
     min-height: 62px;
   }
 
-  .monthly-plan-overview,
   .account-card-grid,
   .category-gallery {
     grid-template-columns: 1fr;
+  }
+
+  .monthly-plan-summary-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .budget-status-card.budget-status-balance {
+    min-height: 0;
+  }
+
+  .monthly-plan-workspace-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .monthly-plan-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .monthly-plan-tabs button {
+    flex: 1 0 auto;
+    justify-content: center;
   }
 
   .budget-status-card.budget-status-compact {
@@ -2643,7 +2890,83 @@ body > .modal-backdrop {
   }
 
   .settings-section-nav button {
-    flex: 0 0 auto;
+    flex: 1 0 auto;
+  }
+}
+
+@container ledger-workspace (max-width: 760px) {
+  .monthly-plan-category-workspace .budget-category-list-head {
+    display: none;
+  }
+
+  .monthly-plan-category-workspace .budget-category-list-row {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+    gap: 12px;
+  }
+
+  .monthly-plan-category-workspace .budget-category-list-row > .amount:nth-child(2),
+  .monthly-plan-category-workspace .budget-category-status {
+    display: none;
+  }
+
+  .monthly-plan-category-workspace .budget-category-list-row > .amount:nth-child(3) {
+    display: block;
+  }
+}
+
+@container ledger-workspace (max-width: 560px) {
+  [data-react-route] {
+    --workspace-section-gap: 20px;
+  }
+
+  [data-react-route] > .page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  [data-react-route] > .page-header .page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .dashboard-page-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bills-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary-card-grid,
+  .hero-grid,
+  .accounts-summary-grid,
+  .bills-simple-summary,
+  .timeline-summary-strip,
+  [data-react-route='transactions'] > .summary-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-react-route='budgets'] {
+    gap: 20px;
+  }
+
+  .monthly-plan-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .monthly-plan-overview-card {
+    min-height: 116px;
+    padding: 20px;
+  }
+
+  .budget-status-card.budget-status-balance,
+  .monthly-plan-category-workspace {
+    padding: 20px;
+  }
+
+  .monthly-plan-category-workspace .budget-category-list-row,
+  .monthly-plan-category-workspace .budget-category-create-row {
+    padding: 14px 12px;
   }
 }
 
@@ -2814,4 +3137,467 @@ body > .modal-backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* Amount visibility stays in the persistent toolbar, including compact layouts. */
+.amount-visibility-toggle {
+  flex-shrink: 0;
+}
+.amount-visibility-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-soft);
+}
+@media (max-width: 1180px) {
+  .amount-visibility-toggle > span {
+    display: none;
+  }
+  .amount-visibility-toggle {
+    min-width: 36px;
+    padding-inline: 9px;
+  }
+}
+
+/* Keyboard navigation, short Mac windows and dialog surfaces. */
+.skip-to-workbook {
+  position: fixed;
+  z-index: 100;
+  left: 12px;
+  top: 12px;
+  padding: 9px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.skip-to-workbook:not(:focus) {
+  transform: translateY(-160%);
+}
+
+.nav-list-expanded .nav-item:focus-visible,
+.nav-list-expanded .nav-item.active:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.nav-rail .nav-group-label {
+  padding-inline: 2px;
+}
+
+.nav-list-expanded .nav-item:hover {
+  transform: none;
+}
+
+.nav-list-expanded .nav-item .nav-copy b {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.quick-add-card .quick-add-primary + .quick-add-primary {
+  margin-top: 6px;
+}
+
+.navigation-compact .quick-add-card {
+  gap: 0;
+  justify-items: center;
+}
+
+.navigation-compact .quick-add-card button.quick-add-primary {
+  gap: 0;
+}
+
+@media (min-width: 981px) and (max-width: 1220px) {
+  .nav-list-expanded .nav-item {
+    padding-inline: 6px;
+  }
+
+  .nav-item .nav-copy {
+    gap: 7px;
+  }
+
+  .nav-copy b {
+    letter-spacing: 0;
+  }
+}
+
+@media (min-width: 981px) and (max-height: 820px) {
+  .nav-rail {
+    padding-block: 12px;
+  }
+
+  .nav-rail .brand-block {
+    min-height: 50px;
+    padding-bottom: 10px;
+  }
+
+  .nav-rail .nav-groups {
+    gap: 9px;
+    margin-top: 8px;
+  }
+
+  .nav-rail .nav-group-label {
+    margin-bottom: 0;
+    line-height: 18px;
+  }
+
+  .nav-list-expanded .nav-item {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+
+  .nav-rail .quick-add-card {
+    margin-block: 10px;
+    padding-block: 8px;
+  }
+
+  .quick-add-title {
+    margin-bottom: 6px;
+  }
+
+  .nav-rail .rail-user-card {
+    margin-top: 0;
+  }
+}
+
+@media (min-width: 981px) and (max-height: 755px) {
+  .quick-add-title {
+    display: none;
+  }
+}
+
+.header-save-indicator {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.top-copy p > span:first-child:not(.header-save-indicator) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.top-actions .btn {
+  white-space: nowrap;
+}
+
+.app-notice p,
+.modal-card .panel-header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-notice strong,
+.app-notice p {
+  font-size: 12px;
+}
+
+.notice-stack {
+  max-height: calc(100dvh - var(--topbar-height) - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[aria-modal='true'] {
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+[aria-modal='true'][tabindex='-1']:focus,
+.app-main[tabindex='-1']:focus {
+  outline: none;
+}
+
+html:has([aria-modal='true']) {
+  overflow-y: hidden;
+}
+
+.field :is(input, textarea, button[role='combobox'])[aria-invalid='true'],
+.categorized-select-create-dialog input[aria-invalid='true'] {
+  border-color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
+}
+
+.command-dismiss {
+  min-height: 32px;
+  min-width: 34px;
+  color: var(--text-soft);
+}
+
+.command-search:focus-within {
+  border-color: var(--focus-ring);
+}
+
+.command-search input:focus-visible {
+  outline: none;
+}
+
+.command-results {
+  min-height: 0;
+  scroll-padding-block: 10px;
+  overscroll-behavior: contain;
+}
+
+.command-group > p,
+.command-footer {
+  font-family: var(--font-ledger);
+  font-size: 11px;
+}
+
+.command-group > button strong {
+  font-size: 14px;
+}
+
+.command-group > button small {
+  font-size: 12px;
+}
+
+.command-group > button:focus-visible,
+.command-palette:has(input:focus) .command-group:first-child > button:first-of-type {
+  color: var(--text);
+  background: var(--ledger-hover);
+  border-color: var(--accent-line);
+}
+
+.command-footer {
+  border-top-color: var(--line);
+  background: var(--paper);
+}
+
+/* Balance the startup form with the recent-workbook library. */
+.landing-card > .landing-brand {
+  padding: 0 0 16px;
+}
+
+.landing-card .landing-form {
+  padding: 22px 0 26px;
+}
+
+.landing-form-heading h1 {
+  margin-top: 0;
+  font-size: 28px;
+}
+
+.landing-form .field input,
+.landing-form .field .cavalry-select-trigger,
+.landing-actions .btn {
+  min-height: 46px;
+  border-radius: var(--radius-md);
+}
+
+.landing-input .cavalry-select-trigger {
+  padding-left: 48px;
+  font-size: 14px;
+}
+
+.landing-input #workbook-year {
+  padding-right: 42px;
+}
+
+.landing-actions .btn {
+  font-size: 12px;
+}
+
+/* Dashboard layouts respond to the actual space beside the assistant. */
+.dashboard-flow-summary-grid {
+  align-items: stretch;
+}
+
+.dashboard-flow-summary-item,
+.dashboard-flow-connector {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  container-type: inline-size;
+}
+
+.dashboard-flow-summary-item {
+  align-items: flex-start;
+}
+
+.dashboard-net-worth-card {
+  container-type: inline-size;
+}
+
+.dashboard-net-worth-card strong {
+  font-size: clamp(24px, 12cqi, 54px);
+  line-height: 1.1;
+}
+
+.dashboard-flow-summary-item > strong {
+  font-size: clamp(15px, 11cqi, 26px);
+}
+
+.dashboard-flow-connector > b {
+  font-size: clamp(12px, 12cqi, 16px);
+}
+
+.dashboard-flow-balance span {
+  min-width: 0;
+}
+
+.dashboard-average-period-selector button:focus-visible,
+.dashboard-net-worth-card:focus-visible,
+.dashboard-flow-summary-item:focus-visible,
+.timeline-filter:focus-visible,
+.dashboard-t-account-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dashboard-t-account-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.dashboard-timeline-card .empty-state {
+  min-height: 132px;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  padding: 18px;
+}
+
+.dashboard-timeline-grid .empty-state p {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.timeline-summary-strip > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline-summary-strip span {
+  font-size: 11px;
+}
+
+.dashboard-spending-card {
+  container: spending / inline-size;
+}
+
+@container spending (max-width: 510px) {
+  .dashboard-spending-card .donut-layout {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .dashboard-spending-card .mini-donut {
+    width: min(205px, 100%);
+  }
+}
+
+@container ledger-workspace (min-width: 650px) {
+  .dashboard-page-header {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .dashboard-page-header-center {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+  }
+
+  .dashboard-flow-summary-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.75fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@container ledger-workspace (min-width: 820px) and (max-width: 1020px) {
+  .dashboard-command {
+    grid-template-columns: minmax(260px, 0.8fr) minmax(500px, 1.6fr);
+  }
+
+  .dashboard-command :is(.dashboard-flow-summary-item, .dashboard-flow-connector) {
+    padding-inline: 8px;
+  }
+}
+
+@container ledger-workspace (max-width: 819px) {
+  .dashboard-net-worth-card {
+    min-height: 160px;
+    padding-block: 14px;
+  }
+}
+
+/* Assistant header controls sit directly on a tinted surface. */
+.cavalry-assistant-panel .cavalry-assistant-header .cavalry-assistant-provider {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.cavalry-assistant-empty > .btn + .cavalry-assistant-suggestions {
+  margin-top: 16px;
+}
+
+.cavalry-assistant-composer textarea:focus-visible {
+  outline: none;
+}
+
+.cavalry-assistant-context-bar > span {
+  flex-shrink: 0;
+}
+
+.cavalry-assistant-context-bar > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keep the toolbar available when scrolling. A second floating launcher
+   otherwise covers ledger amounts, row menus and form actions. */
+@media (min-width: 981px) {
+  body,
+  #app,
+  .app-shell {
+    overflow-x: clip;
+  }
+
+  html {
+    scroll-padding-top: calc(var(--topbar-height) + 12px);
+  }
+
+  .app-shell:has(.top-assistant-toggle) .cavalry-assistant-launcher {
+    display: none;
+  }
+
+  .top-assistant-toggle {
+    position: relative;
+  }
+
+  .app-shell:has(.cavalry-assistant-launcher-alert) .top-assistant-toggle::after {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--panel);
+    border-radius: 50%;
+    background: var(--bad);
+    content: '';
+  }
+
+  .app-shell:has(.cavalry-assistant-launcher.working)
+    .top-assistant-toggle
+    .cavalry-assistant-mark {
+    animation: cavalry-assistant-logo-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+.finance-stat-card .cavalry-glyph.finance-stat-icon {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+}
+
+.dashboard-net-worth-note {
+  text-wrap: balance;
+}
+
+.cavalry-assistant-header-menu-item:focus-visible {
+  background: var(--ledger-hover);
+  outline-offset: -2px;
 }

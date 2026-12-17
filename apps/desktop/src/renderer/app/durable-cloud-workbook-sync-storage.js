@@ -173,7 +173,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       return failure;
     }
     const savedSequence = entry.changeSequence;
-    const result = await call('saveSyncState', payload);
+    const result = await call('saveSyncState', { ...payload, expectedUserId: entry.scope.userId });
     const envelope = result && result.ok ? normalizeEnvelope(result.envelope, entry.scope) : null;
     if (!(result && result.ok && envelope)) {
       const failure = durableFailure(result);
@@ -187,12 +187,28 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
     return { ok: true, envelope };
   }
 
-  function queueSave(entry) {
-    if (!entry || seeding || entry.status !== 'ready') return;
-    const previous = entry.writePromise || Promise.resolve({ ok: true });
-    const operation = previous.catch(() => undefined).then(() => saveCurrent(entry));
-    entry.writePromise = operation;
-    void operation.catch(() => undefined);
+  function savePendingChanges(entry) {
+    if (entry.writePromise) return entry.writePromise;
+    // Combine synchronous changes and write again only if the payload changed
+    // during the native save. A completed attempt must never shadow a retry.
+    entry.writePromise = Promise.resolve().then(async () => {
+      try {
+        while (entry.dirty) {
+          const result = await saveCurrent(entry);
+          if (!result.ok) return result;
+        }
+        return { ok: true };
+      } finally {
+        entry.writePromise = null;
+      }
+    });
+    return entry.writePromise;
+  }
+
+  function markChanged(entry) {
+    entry.changeSequence += 1;
+    entry.dirty = true;
+    if (entry.status === 'ready') void savePendingChanges(entry).catch(() => undefined);
   }
 
   const storage = Object.freeze({
@@ -207,9 +223,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       if (entryKey && !seeding) {
         const entry = entries.get(entryKey);
         entry.values.set(normalizedKey, String(value));
-        entry.changeSequence += 1;
-        entry.dirty = true;
-        queueSave(entry);
+        markChanged(entry);
       }
     },
     removeItem(key) {
@@ -218,9 +232,7 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       if (entryKey && !seeding) {
         const entry = entries.get(entryKey);
         entry.values.delete(normalizedKey);
-        entry.changeSequence += 1;
-        entry.dirty = true;
-        queueSave(entry);
+        markChanged(entry);
       }
     }
   });
@@ -231,11 +243,14 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
       syncState,
       autoSyncEnabled
     };
-    const saved = await call('saveSyncState', payload);
+    const saved = await call('saveSyncState', { ...payload, expectedUserId: entry.scope.userId });
     const savedEnvelope = saved && saved.ok ? normalizeEnvelope(saved.envelope, entry.scope) : null;
     if (!(saved && saved.ok && savedEnvelope)) return durableFailure(saved);
 
-    const verified = await call('loadSyncState', { workbookId: entry.scope.workbookId });
+    const verified = await call('loadSyncState', {
+      workbookId: entry.scope.workbookId,
+      expectedUserId: entry.scope.userId
+    });
     const verifiedEnvelope =
       verified && verified.ok && verified.status === 'loaded'
         ? normalizeEnvelope(verified.envelope, entry.scope)
@@ -257,14 +272,17 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
 
     const operation = (async () => {
       if (entry.dirty) {
-        const recovered = await saveCurrent(entry);
+        const recovered = await savePendingChanges(entry);
         return recovered && recovered.ok
           ? { ok: true, status: 'recovered' }
           : recovered || durableFailure(null);
       }
       entry.status = 'loading';
       entry.error = null;
-      const loaded = await call('loadSyncState', { workbookId: entry.scope.workbookId });
+      const loaded = await call('loadSyncState', {
+        workbookId: entry.scope.workbookId,
+        expectedUserId: entry.scope.userId
+      });
       if (loaded && loaded.ok && loaded.status === 'loaded') {
         const envelope = normalizeEnvelope(loaded.envelope, entry.scope);
         if (!envelope) {
@@ -377,7 +395,10 @@ export function createDurableCloudWorkbookSyncStorage({ invoke, legacyStorage } 
     if (!entry) return durableFailure({ code: 'cloud_sync_state_scope_invalid' });
     entry.status = 'removing';
     if (entry.writePromise) await entry.writePromise.catch(() => undefined);
-    const result = await call('removeSyncState', { workbookId: entry.scope.workbookId });
+    const result = await call('removeSyncState', {
+      workbookId: entry.scope.workbookId,
+      expectedUserId: entry.scope.userId
+    });
     if (!(result && result.ok)) {
       const failure = durableFailure(result);
       entry.status = 'error';

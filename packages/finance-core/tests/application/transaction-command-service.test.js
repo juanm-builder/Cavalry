@@ -30,6 +30,56 @@ function makeValidInput(overrides = {}) {
 }
 
 describe('transaction command service', () => {
+  it('does not recreate a deleted transaction when submitting a stale edit', () => {
+    const workbook = makeMinimalWorkbook();
+    const result = submitManualTransactionCommand(
+      workbook,
+      makeValidInput({ transactionId: 'gone' })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].code).toBe('update_transaction_not_found');
+    expect(result.workbook).toBe(workbook);
+    expect(result.events).toEqual([]);
+  });
+
+  it('updates activity classification when an existing purchase becomes a refund', () => {
+    const created = submitManualTransactionCommand(makeMinimalWorkbook(), makeValidInput());
+    const refunded = submitManualTransactionCommand(
+      created.workbook,
+      makeValidInput({
+        transactionId: created.transaction.id,
+        template: 'merchant_refund'
+      })
+    );
+    expect(refunded.transaction).toMatchObject({
+      id: created.transaction.id,
+      eventKind: 'merchant_refund',
+      template: 'merchant_refund'
+    });
+    expect(refunded.transaction.lines[0]).toMatchObject({ accountId: 'cash', direction: 'debit' });
+    expect(created.transaction.eventKind).toBe('purchase');
+  });
+
+  it.each(['2025-02-29', '2100-02-29', '2026-04-31', '2026-00-01', '2026-01-00'])(
+    'rejects the impossible transaction date %s',
+    (date) => {
+      const workbook = makeMinimalWorkbook();
+      const result = submitManualTransactionCommand(workbook, makeValidInput({ date }));
+      expect(result.ok).toBe(false);
+      expect(result.workbook).toBe(workbook);
+    }
+  );
+
+  it('accepts a leap day and rejects sub-cent amounts that round to zero', () => {
+    const workbook = makeMinimalWorkbook();
+    expect(
+      submitManualTransactionCommand(workbook, makeValidInput({ date: '2000-02-29' })).ok
+    ).toBe(true);
+    expect(submitManualTransactionCommand(workbook, makeValidInput({ amount: 0.001 })).ok).toBe(
+      false
+    );
+  });
+
   it('creates a transaction immutably and returns domain events', () => {
     const workbook = makeMinimalWorkbook();
     const result = submitManualTransactionCommand(workbook, makeValidInput());
@@ -412,6 +462,49 @@ describe('transaction command service', () => {
       errors: [expect.objectContaining({ code: 'transaction.recurring_replacement_unsupported' })]
     });
     expect(recurring.workbook).toEqual(recurringBefore);
+  });
+
+  it('keeps a bill matched to its scheduled account after editing the payment', () => {
+    const workbook = makeMinimalWorkbook();
+    workbook.accounts.push({ id: 'card', name: 'Card', group: 'liability', currency: 'PHP' });
+    workbook.recurringItems = [
+      {
+        id: 'bill',
+        kind: 'bill',
+        name: 'Coffee',
+        categoryId: 'food',
+        accountId: 'card',
+        amount: 120,
+        frequency: 'Monthly',
+        anchorDate: '2026-05-30',
+        isActive: true,
+        monthOverrides: { '2026-06': { accountId: 'cash' } }
+      }
+    ];
+    const fields = makeValidInput({
+      recurringTrackingMode: 'link',
+      recurringItemId: 'bill',
+      recurringOccurrenceDate: '2026-06-30'
+    });
+    const invalid = submitManualTransactionCommand(workbook, {
+      ...fields,
+      recurringOccurrenceDate: '2026-06-31'
+    });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.workbook).toBe(workbook);
+    const created = submitManualTransactionCommand(workbook, fields);
+    expect(created.ok).toBe(true);
+    const edited = submitManualTransactionCommand(
+      created.workbook,
+      makeValidInput({
+        transactionId: created.transaction.id,
+        amount: 60
+      })
+    );
+    expect(edited.workbook.recurringReconciliations[0]).toMatchObject({
+      decision: 'matched',
+      allocatedBaseAmount: 60
+    });
   });
 
   it('records an occurrence-specific reconciliation when posting from a bill', () => {

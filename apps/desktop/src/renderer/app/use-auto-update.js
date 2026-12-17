@@ -8,6 +8,7 @@ const KNOWN_UPDATE_STATUSES = new Set([
   'available',
   'downloading',
   'ready',
+  'installing',
   'error'
 ]);
 
@@ -35,10 +36,16 @@ function normalizeStatus(value) {
   return 'disabled';
 }
 
-function normalizePercent(value) {
-  const percent = Number(value);
-  if (!Number.isFinite(percent)) return 0;
-  return Math.min(100, Math.max(0, Math.round(percent)));
+function normalizePercent(source, status) {
+  const explicit = source.percent ?? source.downloadPercent ?? asObject(source.progress).percent;
+  if (explicit != null && explicit !== '' && Number.isFinite(Number(explicit))) {
+    return Math.min(100, Math.max(0, Math.round(Number(explicit))));
+  }
+  if (status !== 'downloading') return 0;
+  const total = Number(source.contentLength);
+  const downloaded = Number(source.downloadedBytes ?? 0);
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(downloaded)) return null;
+  return Math.round((Math.max(0, Math.min(downloaded, total)) / total) * 100);
 }
 
 function normalizeSequence(value) {
@@ -53,10 +60,10 @@ export function normalizeAutoUpdateState(value) {
   return {
     enabled: status !== 'disabled' && source.enabled !== false,
     status,
-    version: asString(source.availableVersion ?? source.version).slice(0, 64),
-    percent: normalizePercent(
-      source.percent ?? source.downloadPercent ?? asObject(source.progress).percent
-    ),
+    version: asString(
+      source.availableVersion ?? asObject(source.available).version ?? source.version
+    ).slice(0, 64),
+    percent: normalizePercent(source, status),
     kind: asString(source.kind || source.errorKind || error.kind).toLowerCase(),
     sequence: normalizeSequence(source.sequence)
   };

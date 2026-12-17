@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { createPortal } from 'react-dom';
 
 function Icon({ name, className = '' }) {
@@ -225,7 +226,7 @@ const TOUR_SLIDES = Object.freeze([
   {
     id: 'wrapup',
     title: 'You’re all set',
-    body: 'One last tip: press ⌘K to jump anywhere or run quick actions. Ready to make Cavalry yours?',
+    body: 'Press ⌘K to find a page or run a quick action. Start setup to add your own accounts.',
     illustration: WrapUpIllustration
   }
 ]);
@@ -238,24 +239,28 @@ export function GuidedTourModal({ onSkip, onComplete }) {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onSkip?.();
-      if (event.key === 'ArrowRight') {
-        setIndex((current) => Math.min(current + 1, TOUR_SLIDES.length - 1));
-      }
-      if (event.key === 'ArrowLeft') {
-        setIndex((current) => Math.max(current - 1, 0));
-      }
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'Escape') return onSkip?.();
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      event.preventDefault();
+      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      const next = Math.max(0, Math.min(index + offset, TOUR_SLIDES.length - 1));
+      setIndex(next);
+      const dots = event.target.closest?.('.onboarding-tour-dots');
+      dots?.children[next]?.focus();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSkip]);
+  }, [index, onSkip]);
 
   return createPortal(
     <div className="modal-backdrop onboarding-backdrop">
       <section
+        aria-describedby="onboarding-tour-description"
         aria-labelledby="onboarding-tour-title"
         aria-modal="true"
         className="modal-card onboarding-tour"
+        ref={manageDialogFocus}
         role="dialog"
       >
         <header className="onboarding-tour-header">
@@ -275,21 +280,24 @@ export function GuidedTourModal({ onSkip, onComplete }) {
         <div aria-hidden="true" className="onboarding-tour-stage">
           <Illustration />
         </div>
-        <div className="onboarding-tour-copy">
+        <div aria-atomic="true" aria-live="polite" className="onboarding-tour-copy">
           <h1 id="onboarding-tour-title">{slide.title}</h1>
-          <p>{slide.body}</p>
+          <p id="onboarding-tour-description">{slide.body}</p>
         </div>
         <footer className="onboarding-tour-footer">
           <button className="btn btn-quiet" onClick={onSkip} type="button">
             Skip tour
           </button>
-          <span aria-hidden="true" className="onboarding-tour-dots">
+          <span aria-label="Tour steps" className="onboarding-tour-dots" role="group">
             {TOUR_SLIDES.map((dotSlide, dotIndex) => (
               <button
+                aria-current={dotIndex === index ? 'step' : undefined}
+                aria-label={`Step ${dotIndex + 1} of ${TOUR_SLIDES.length}. ${dotSlide.title}`}
                 className={dotIndex === index ? 'active' : ''}
                 key={dotSlide.id}
                 onClick={() => setIndex(dotIndex)}
-                tabIndex={-1}
+                tabIndex={dotIndex === index ? 0 : -1}
+                title={dotSlide.title}
                 type="button"
               />
             ))}

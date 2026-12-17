@@ -36,6 +36,23 @@ function normalizeCount(value) {
   return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 }
 
+function moveNavigationFocus(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const items = Array.from(event.currentTarget.querySelectorAll('button'));
+  const index = items.indexOf(event.target);
+  if (index < 0) return;
+  const destinations = {
+    ArrowDown: (index + 1) % items.length,
+    ArrowUp: (index + items.length - 1) % items.length,
+    Home: 0,
+    End: items.length - 1
+  };
+  const next = items[destinations[event.key]];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+}
+
 function NavigationButton({ route, activeRouteId, pendingDraftCount, onNavigate }) {
   const isActive = route.id === activeRouteId;
   const badgeCount = route.id === 'ai-drafts' ? normalizeCount(pendingDraftCount) : 0;
@@ -89,11 +106,16 @@ export function SidebarNavigation({
         <CavalryMark />
         <div className="brand-copy">
           <strong>Cavalry</strong>
-          <small>{workbookName || 'Finance workspace'}</small>
+          <small title={workbookName}>{workbookName || 'Finance workspace'}</small>
         </div>
       </div>
 
-      <nav aria-label="Workbook" className="rail-section nav-groups">
+      <nav
+        aria-label="Workbook"
+        className="rail-section nav-groups"
+        id="workbook-navigation"
+        onKeyDown={moveNavigationFocus}
+      >
         {NAVIGATION_GROUPS.map((group) => (
           <section className="nav-group" key={group.id}>
             <p className="nav-group-label">{group.label}</p>
@@ -119,13 +141,7 @@ export function SidebarNavigation({
         <section aria-label="Quick add" className="quick-add-card">
           {!compact ? (
             <div className="quick-add-title">
-              <div>
-                <strong>Quick Add</strong>
-                <small>Record money while it’s fresh</small>
-              </div>
-              <span aria-hidden="true" className="quick-add-badge">
-                +
-              </span>
+              <strong>Quick Add</strong>
             </div>
           ) : null}
           {typeof onAddTransaction === 'function' ? (

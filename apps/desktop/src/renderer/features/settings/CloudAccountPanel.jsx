@@ -1,9 +1,12 @@
+import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { useActionBindings } from '../../shared/action-binding.jsx';
 import { readAccountProfile, writeAccountProfile } from './account-preferences.js';
 import { CloudLibrarySurface, cloudLibraryCounts } from './CloudLibrarySurface.jsx';
+import { AppleAccountChooser } from './AppleAccountChooser.jsx';
+import { WorkbookRecoveryCard } from './WorkbookRecoveryCard.jsx';
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -32,10 +35,10 @@ function Icon({ name, className = '' }) {
 
 function StatusPill({ children, icon, tone = 'neutral' }) {
   return (
-    <span className={`settings-status-pill ${tone}`}>
+    <PrivateValue as="span" className={`settings-status-pill ${tone}`}>
       {icon ? <Icon name={icon} /> : null}
       {children}
-    </span>
+    </PrivateValue>
   );
 }
 
@@ -46,13 +49,13 @@ function SettingsFeedback({ feedback = {} }) {
       {feedback.error ? (
         <div className="settings-feedback-message bad" role="alert">
           <Icon name="error" />
-          <span>{feedback.error}</span>
+          <PrivateValue as="span">{feedback.error}</PrivateValue>
         </div>
       ) : null}
       {feedback.notice ? (
         <div className="settings-feedback-message good" role="status">
           <Icon name="check_circle" />
-          <span>{feedback.notice}</span>
+          <PrivateValue as="span">{feedback.notice}</PrivateValue>
         </div>
       ) : null}
     </div>
@@ -61,7 +64,8 @@ function SettingsFeedback({ feedback = {} }) {
 
 function SettingsCard({ children, className = '', headingId, icon, title, trailing }) {
   return (
-    <section
+    <PrivateValue
+      as="section"
       aria-labelledby={headingId}
       className={['settings-card', className].filter(Boolean).join(' ')}
     >
@@ -72,12 +76,18 @@ function SettingsCard({ children, className = '', headingId, icon, title, traili
               <Icon name={icon} />
             </span>
           ) : null}
-          <h3 id={headingId}>{title}</h3>
+          <PrivateValue as="h3" id={headingId}>
+            {title}
+          </PrivateValue>
         </div>
-        {trailing ? <div className="settings-card-trailing">{trailing}</div> : null}
+        {trailing ? (
+          <PrivateValue as="div" className="settings-card-trailing">
+            {trailing}
+          </PrivateValue>
+        ) : null}
       </header>
       {children}
-    </section>
+    </PrivateValue>
   );
 }
 
@@ -103,13 +113,21 @@ function LocalProfile() {
     // A blocked storage getter must not prevent the account settings from opening.
   }
   const [profile, setProfile] = useState(() => readAccountProfile(storage));
-  const [profileNotice, setProfileNotice] = useState('');
+  const [profileNotice, setProfileNotice] = useState(null);
 
   const saveProfile = (event) => {
     event.preventDefault();
     const saved = writeAccountProfile(storage, formPayload(event.currentTarget));
+    const stored = readAccountProfile(storage);
+    if (!storage || saved.name !== stored.name || saved.email !== stored.email) {
+      setProfileNotice({
+        role: 'alert',
+        message: 'Couldn’t save this profile on this Mac. Your edits are still here.'
+      });
+      return;
+    }
     setProfile(saved);
-    setProfileNotice('Profile saved on this Mac.');
+    setProfileNotice({ role: 'status', message: 'Profile saved on this Mac.' });
   };
 
   return (
@@ -124,15 +142,21 @@ function LocalProfile() {
       }
     >
       <p>
-        This profile is stored on this Mac. Your iCloud Apple Account is managed in System Settings.
+        This profile is stored on this Mac. It does not change the Apple Account used for syncing.
       </p>
-      <form className="settings-account-form" id="account-profile-form" onSubmit={saveProfile}>
+      <form
+        className="settings-account-form"
+        id="account-profile-form"
+        onChange={() => setProfileNotice(null)}
+        onSubmit={saveProfile}
+      >
         <div className="field">
           <label htmlFor="settings-account-name">Name</label>
           <input
             defaultValue={profile.name}
             id="settings-account-name"
             key={`name-${profile.name}`}
+            maxLength={80}
             name="name"
             placeholder="How Cavalry should greet you"
             type="text"
@@ -147,6 +171,7 @@ function LocalProfile() {
             id="settings-account-email"
             inputMode="email"
             key={`email-${profile.email}`}
+            maxLength={120}
             name="email"
             placeholder="you@example.com"
             type="text"
@@ -158,10 +183,10 @@ function LocalProfile() {
         </button>
       </form>
       {profileNotice ? (
-        <div className="settings-inline-message" role="status">
-          <Icon name="check_circle" />
-          {profileNotice}
-        </div>
+        <PrivateValue as="div" className="settings-inline-message" role={profileNotice.role}>
+          <Icon name={profileNotice.role === 'alert' ? 'error' : 'check_circle'} />
+          {profileNotice.message}
+        </PrivateValue>
       ) : null}
     </SettingsCard>
   );
@@ -169,18 +194,20 @@ function LocalProfile() {
 
 function ICloudConnection({ cloud }) {
   const actions = useActionBindings();
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [copyNotice, setCopyNotice] = useState('');
   const signedIn = cloud.status === 'signed_in';
-  const disconnected = cloud.status === 'disconnected';
+  const paused = cloud.syncPaused === true || cloud.status === 'disconnected';
+  const accountSource = cloud.accountSource === 'browser' ? 'browser' : 'system';
   const testLibrary = cloud.cloudEnvironment === 'Development';
   const accountReference = asString(asObject(cloud.user).id)
     .replace(/^_/, '')
     .slice(-12)
     .toUpperCase();
-  const checking = cloud.status === 'initializing';
+  const checking = cloud.status === 'initializing' || cloud.status === 'signing_in';
   const pending = !!asString(cloud.pendingOperation);
-  const icon = checking ? 'progress_activity' : signedIn ? 'cloud_done' : 'cloud_off';
+  const hasAccount = !!accountReference;
   const copyReference = async () => {
     try {
       await navigator.clipboard.writeText(accountReference);
@@ -189,114 +216,141 @@ function ICloudConnection({ cloud }) {
       setCopyNotice('Couldn’t copy. Select the reference to copy it.');
     }
   };
+  const signOut = async () => {
+    const result = await actions.dispatch('sign-out-icloud');
+    if (result?.ok) setConfirmSignOut(false);
+  };
 
   return (
     <div className="settings-cloud-account">
       <div className="settings-cloud-account-identity">
         <span className="settings-cloud-account-avatar" aria-hidden="true">
-          <Icon name={icon} />
+          <Icon name={checking ? 'progress_activity' : 'cloud'} />
         </span>
         <div className="settings-cloud-account-copy">
-          <span className="settings-cloud-account-label">Apple Account</span>
           <strong>
             {checking
-              ? 'Checking iCloud'
-              : signedIn
-                ? 'iCloud account'
-                : disconnected
-                  ? 'iCloud disconnected'
-                  : 'iCloud unavailable'}
+              ? cloud.status === 'signing_in'
+                ? 'Waiting for browser sign-in'
+                : 'Checking iCloud'
+              : accountSource === 'browser'
+                ? 'Apple Account selected in browser'
+                : 'This Mac’s iCloud account'}
           </strong>
           <p>
-            {signedIn
-              ? testLibrary
-                ? 'Test iCloud library'
-                : 'Private iCloud library'
-              : disconnected
-                ? 'Local workbooks are available. Connect again to resume syncing.'
-                : 'Check iCloud in System Settings.'}
+            {accountSource === 'browser'
+              ? 'Cavalry uses the account you choose.'
+              : 'Cavalry uses the Apple Account in System Settings.'}
+          </p>
+          <p className="settings-cloud-account-library-kind">
+            {testLibrary ? 'Test iCloud library' : 'Private iCloud library'}
           </p>
         </div>
       </div>
-      {signedIn && testLibrary ? (
+      {testLibrary ? (
         <p className="settings-cloud-account-notice" role="status">
           This development build uses a separate test library. Use the released Mac app and
           TestFlight app to see the same workbooks and account reference.
         </p>
       ) : null}
-      <div className="settings-cloud-account-actions">
-        <button
-          className="btn"
-          disabled={pending || checking}
-          type="button"
-          {...actions.action(disconnected ? 'connect-icloud' : 'refresh-cloud-workbooks')}
-        >
-          <Icon name="refresh" />
-          {disconnected
-            ? 'Connect iCloud'
-            : asString(cloud.pendingOperation) === 'refresh'
-              ? 'Checking…'
-              : 'Check Now'}
-        </button>
-        {!disconnected ? (
-          confirmDisconnect ? (
-            <>
-              <button
-                className="btn"
-                disabled={pending || checking}
-                type="button"
-                {...actions.action('disconnect-icloud')}
-              >
-                Confirm Disconnect
-              </button>
-              <button
-                className="btn"
-                disabled={pending}
-                onClick={() => setConfirmDisconnect(false)}
-                type="button"
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              className="btn"
-              disabled={pending || checking}
-              onClick={() => setConfirmDisconnect(true)}
-              type="button"
-            >
-              Disconnect iCloud
-            </button>
-          )
-        ) : null}
-      </div>
-      {signedIn && accountReference ? (
+      {hasAccount ? (
         <div className="settings-cloud-account-reference">
           <span>Account reference</span>
           <div className="settings-cloud-account-reference-value">
-            <strong>{accountReference}</strong>
+            <PrivateValue as="strong">{accountReference}</PrivateValue>
             <button
               aria-label="Copy account reference"
               className="btn btn-icon"
               onClick={copyReference}
+              title="Copy account reference"
               type="button"
             >
               <Icon name="content_copy" />
             </button>
           </div>
           {copyNotice ? (
-            <span className="settings-cloud-account-notice" role="status">
+            <PrivateValue as="span" className="settings-cloud-account-notice" role="status">
               {copyNotice}
-            </span>
+            </PrivateValue>
           ) : null}
         </div>
       ) : null}
-      {confirmDisconnect && !disconnected ? (
+      <div className="settings-cloud-account-actions">
+        <button
+          className="btn btn-primary"
+          disabled={pending || checking}
+          onClick={() => setChooserOpen(true)}
+          type="button"
+        >
+          {hasAccount || paused ? 'Change account…' : 'Choose an Apple Account…'}
+        </button>
+        {signedIn || paused ? (
+          <button
+            className="btn"
+            disabled={pending || checking}
+            type="button"
+            {...actions.action(paused ? 'resume-icloud-sync' : 'pause-icloud-sync')}
+          >
+            <Icon name={paused ? 'play_arrow' : 'pause_circle'} />
+            {paused ? 'Resume syncing' : 'Pause syncing'}
+          </button>
+        ) : null}
+        {hasAccount ? (
+          <button
+            aria-expanded={confirmSignOut}
+            className="btn settings-cloud-sign-out"
+            disabled={pending || checking}
+            onClick={() => setConfirmSignOut(true)}
+            type="button"
+          >
+            Sign out
+          </button>
+        ) : null}
+      </div>
+      {paused ? (
         <p className="settings-cloud-account-notice" role="status">
-          Disconnect iCloud on this Mac? Local workbooks and existing iCloud copies stay available.
-          An upload already received by iCloud may still finish. Your Mac stays signed into its
-          Apple Account.
+          Syncing is paused. Resuming uses the same account. Choose Change account to use a
+          different one.
         </p>
+      ) : null}
+      {confirmSignOut ? (
+        <div
+          className="settings-cloud-confirmation"
+          role="group"
+          aria-label="Sign out of Cavalry iCloud"
+        >
+          <span>
+            Sign out of this iCloud connection in Cavalry? Saved copies on this Mac and in iCloud
+            will be kept. Your Mac’s Apple Account will stay signed in.
+          </span>
+          <button
+            className="btn"
+            disabled={pending || checking}
+            onClick={() => void signOut()}
+            type="button"
+          >
+            Confirm sign out
+          </button>
+          <button
+            className="btn"
+            disabled={pending}
+            onClick={() => setConfirmSignOut(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
+      {chooserOpen ? (
+        <AppleAccountChooser
+          accountSource={accountSource}
+          browserSignInAvailable={cloud.browserSignInAvailable === true}
+          browserSignInUnavailableReason={asString(cloud.browserSignInUnavailableReason)}
+          onChoose={(source) => actions.dispatch('select-icloud-account', { source })}
+          onCancelSignIn={() => actions.dispatch('cancel-icloud-sign-in')}
+          onClose={() => setChooserOpen(false)}
+          pending={pending}
+        />
       ) : null}
     </div>
   );
@@ -364,20 +418,21 @@ function CloudSyncError({ cloud, workbook, scope = 'global' }) {
         <Icon name="error" />
       </span>
       <div className="settings-cloud-error-copy" role="alert">
-        <strong>{error}</strong>
-        <p>
+        <PrivateValue as="strong">{error}</PrivateValue>
+        <PrivateValue as="p">
           {appliesToCurrentWorkbook
             ? `${workbookName} is still saved on this Mac.`
             : 'Your local files are unchanged.'}
-        </p>
+        </PrivateValue>
         {detailsOpen ? (
-          <div className="settings-cloud-error-details" role="note">
+          <PrivateValue as="div" className="settings-cloud-error-details" role="note">
             {details || `Technical code: ${errorCode || 'cloud_request_failed'}.`}
-          </div>
+          </PrivateValue>
         ) : null}
       </div>
       <div className="settings-cloud-error-actions">
-        <button
+        <PrivateValue
+          as="button"
           className="btn btn-primary"
           disabled={pending}
           type="button"
@@ -385,17 +440,22 @@ function CloudSyncError({ cloud, workbook, scope = 'global' }) {
         >
           <Icon name="refresh" />
           {retryLabel}
-        </button>
-        <button className="btn" onClick={() => setDetailsOpen((open) => !open)} type="button">
+        </PrivateValue>
+        <PrivateValue
+          as="button"
+          className="btn"
+          onClick={() => setDetailsOpen((open) => !open)}
+          type="button"
+        >
           <Icon name="info" />
           {detailsOpen ? 'Hide Details' : 'View Details'}
-        </button>
+        </PrivateValue>
       </div>
     </div>
   );
 }
 
-function CurrentWorkbookCard({ cloud, workbook }) {
+function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
   const actions = useActionBindings();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [confirmation, setConfirmation] = useState('');
@@ -416,7 +476,23 @@ function CurrentWorkbookCard({ cloud, workbook }) {
   const syncBlocked = current.syncBlocked === true || asString(current.status) === 'attention';
   const autoSyncEnabled = current.autoSyncEnabled !== false;
   const pendingOperation = asString(cloud.pendingOperation);
-  const pending = !!pendingOperation;
+  const connected = cloud.status === 'signed_in' && cloud.syncPaused !== true;
+  const pending = !!pendingOperation || !connected;
+  const localStatus = asString(localSave.status);
+  const locallySaved = localStatus === 'saved';
+  const locallyPending = ['saving', 'dirty'].includes(localStatus);
+  const localChangesWaiting = linked && autoSyncEnabled && locallyPending;
+  const localLabel = locallySaved
+    ? 'Saved on this Mac'
+    : localStatus === 'saving'
+      ? 'Saving on this Mac…'
+      : localStatus === 'dirty'
+        ? 'Changes waiting to save'
+        : localStatus === 'error'
+          ? 'Couldn’t save on this Mac'
+          : localStatus === 'cache'
+            ? 'Saved to browser cache'
+            : 'Local save not yet confirmed';
   const cloudUpdatedAt = formatCloudTimestamp(current.cloudUpdatedAt);
   const currentCloudItem = asArray(cloud.workbooks).find(
     (item) => asString(item?.id || item?.workbookId) === currentWorkbookId
@@ -425,19 +501,21 @@ function CurrentWorkbookCard({ cloud, workbook }) {
 
   const status = remoteDeleted
     ? { label: 'Removed from iCloud', tone: 'warn', icon: 'cloud_off' }
-    : legacyConflict || syncBlocked
-      ? { label: 'Needs attention', tone: 'warn', icon: 'sync_problem' }
-      : retrying
-        ? { label: 'Retrying', tone: 'info', icon: 'sync' }
-        : uploading
-          ? { label: 'Syncing', tone: 'info', icon: 'cloud_upload' }
-          : queued
-            ? { label: 'Waiting', tone: 'info', icon: 'cloud_upload' }
-            : linked && autoSyncEnabled
-              ? { label: 'Synced', tone: 'good', icon: 'cloud_done' }
-              : linked
-                ? { label: 'iCloud paused', tone: 'neutral', icon: 'pause_circle' }
-                : { label: 'On this Mac', tone: 'neutral', icon: 'computer' };
+    : !connected
+      ? { label: 'On this Mac', tone: 'neutral', icon: 'computer' }
+      : legacyConflict || syncBlocked
+        ? { label: 'Needs attention', tone: 'warn', icon: 'sync_problem' }
+        : retrying
+          ? { label: 'Retrying', tone: 'info', icon: 'sync' }
+          : uploading
+            ? { label: 'Syncing', tone: 'info', icon: 'cloud_upload' }
+            : queued || localChangesWaiting
+              ? { label: 'Waiting', tone: 'info', icon: 'cloud_upload' }
+              : linked && autoSyncEnabled
+                ? { label: 'Synced', tone: 'good', icon: 'cloud_done' }
+                : linked
+                  ? { label: 'iCloud paused', tone: 'neutral', icon: 'pause_circle' }
+                  : { label: 'On this Mac', tone: 'neutral', icon: 'computer' };
   const detail = remoteDeleted
     ? 'Mac copy is safe'
     : legacyConflict
@@ -448,13 +526,15 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           ? 'Waiting for iCloud'
           : uploading
             ? 'Saving to iCloud'
-            : queued
-              ? 'Waiting for iCloud'
-              : linked && cloudUpdatedAt
-                ? `Updated ${cloudUpdatedAt}`
-                : linked
-                  ? 'Available on your Apple devices'
-                  : 'Not in iCloud';
+            : localChangesWaiting
+              ? 'Waiting for local save'
+              : queued
+                ? 'Waiting for iCloud'
+                : linked && cloudUpdatedAt
+                  ? `Updated ${cloudUpdatedAt}`
+                  : linked
+                    ? 'Available on your Apple devices'
+                    : 'Not in iCloud';
 
   const runConfirmedAction = async () => {
     const result =
@@ -481,10 +561,62 @@ function CurrentWorkbookCard({ cloud, workbook }) {
       </span>
       <div className="settings-cloud-current-copy">
         <span className="settings-cloud-current-title">
-          <strong>{workbookName}</strong>
+          <PrivateValue as="strong">{workbookName}</PrivateValue>
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
         </span>
-        <small>{detail}</small>
+        <PrivateValue as="small">{detail}</PrivateValue>
+      </div>
+      <div aria-label="Workbook save status" className="settings-workbook-save-status">
+        <div className={locallySaved ? 'is-saved' : localStatus === 'error' ? 'has-error' : ''}>
+          <Icon name={locallySaved ? 'check_circle' : localStatus === 'error' ? 'error' : 'save'} />
+          <span>{localLabel}</span>
+          {localSave.lastSavedAt && !locallyPending && localStatus !== 'error' ? (
+            <time dateTime={localSave.lastSavedAt}>
+              {formatCloudTimestamp(localSave.lastSavedAt)}
+            </time>
+          ) : null}
+        </div>
+        <div
+          className={
+            linked &&
+            connected &&
+            locallySaved &&
+            !legacyConflict &&
+            !syncBlocked &&
+            !queued &&
+            !uploading &&
+            !retrying &&
+            !remoteDeleted
+              ? 'is-saved'
+              : ''
+          }
+        >
+          <Icon name="cloud" />
+          <span>
+            {!connected
+              ? cloud.syncPaused || cloud.status === 'disconnected'
+                ? 'iCloud syncing paused'
+                : 'iCloud not connected'
+              : remoteDeleted
+                ? 'Removed from iCloud'
+                : legacyConflict || syncBlocked
+                  ? 'iCloud needs attention'
+                  : uploading
+                    ? 'Saving to iCloud…'
+                    : retrying
+                      ? 'Retrying iCloud save'
+                      : queued
+                        ? 'Waiting to save to iCloud'
+                        : locallyPending
+                          ? 'Waiting for local save'
+                          : linked
+                            ? locallySaved
+                              ? 'Saved to iCloud'
+                              : 'iCloud copy available'
+                            : 'Not saved to iCloud'}
+          </span>
+          {cloudUpdatedAt ? <time dateTime={current.cloudUpdatedAt}>{cloudUpdatedAt}</time> : null}
+        </div>
       </div>
       <div className="settings-cloud-current-actions">
         <button
@@ -496,7 +628,8 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           Save Local Copy
         </button>
         {legacyConflict ? (
-          <button
+          <PrivateValue
+            as="button"
             aria-expanded={detailsOpen}
             className="btn btn-primary settings-cloud-current-action"
             onClick={() => setDetailsOpen((open) => !open)}
@@ -504,9 +637,11 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           >
             <Icon name="info" />
             {detailsOpen ? 'Hide Details' : 'View Details'}
-          </button>
+          </PrivateValue>
         ) : (
-          <button
+          <PrivateValue
+            as="button"
+            aria-busy={pendingOperation === 'upload'}
             className="btn btn-primary settings-cloud-current-action"
             disabled={pending}
             type="button"
@@ -514,10 +649,12 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           >
             <Icon name={linked ? 'sync' : 'cloud_upload'} />
             {pendingOperation === 'upload' ? 'Syncing…' : linked ? 'Sync Now' : 'Add to iCloud'}
-          </button>
+          </PrivateValue>
         )}
         {linked && !legacyConflict ? (
-          <button
+          <PrivateValue
+            as="button"
+            aria-expanded={confirmation === 'delete'}
             aria-label={`Remove ${workbookName} from iCloud`}
             className="btn settings-cloud-remove"
             disabled={pending}
@@ -526,22 +663,24 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           >
             <Icon name="delete_outline" />
             Remove
-          </button>
+          </PrivateValue>
         ) : null}
       </div>
 
       <div className="settings-cloud-autosave">
         <div>
           <strong>Autosave with iCloud</strong>
-          <small>
+          <PrivateValue as="small">
             {remoteDeleted
               ? 'Add to iCloud to resume'
               : syncBlocked
                 ? 'Sync needs attention'
                 : autoSyncEnabled
-                  ? 'Changes sync automatically'
+                  ? connected
+                    ? 'Changes sync automatically'
+                    : 'Resume this account’s connection to sync'
                   : 'Manual sync only'}
-          </small>
+          </PrivateValue>
         </div>
         <label className="settings-cloud-switch">
           <span className="sr-only">Autosave with iCloud</span>
@@ -560,10 +699,10 @@ function CurrentWorkbookCard({ cloud, workbook }) {
         <div className="settings-cloud-legacy-recovery" role="note">
           <div>
             <strong>Legacy sync recovery</strong>
-            <small>
+            <PrivateValue as="small">
               {asString(conflictNotice.summary) ||
                 'Choose the copy to keep. Your Mac file stays safe.'}
-            </small>
+            </PrivateValue>
           </div>
           <div>
             {cloudCopyAvailable ? (
@@ -577,7 +716,8 @@ function CurrentWorkbookCard({ cloud, workbook }) {
                 Use iCloud Copy
               </button>
             ) : null}
-            <button
+            <PrivateValue
+              as="button"
               className="btn btn-primary"
               disabled={pending}
               onClick={() => setConfirmation('mac')}
@@ -585,7 +725,7 @@ function CurrentWorkbookCard({ cloud, workbook }) {
             >
               <Icon name="cloud_upload" />
               {cloudCopyAvailable ? 'Use Mac Copy' : 'Add Mac Copy'}
-            </button>
+            </PrivateValue>
           </div>
         </div>
       ) : null}
@@ -596,7 +736,7 @@ function CurrentWorkbookCard({ cloud, workbook }) {
           role="group"
           aria-label="Confirm iCloud action"
         >
-          <span>
+          <PrivateValue as="span">
             {confirmation === 'delete'
               ? 'Remove the iCloud copy? The Mac file stays.'
               : confirmation === 'icloud'
@@ -604,8 +744,9 @@ function CurrentWorkbookCard({ cloud, workbook }) {
                 : cloudCopyAvailable
                   ? 'Replace the iCloud copy with this Mac copy?'
                   : 'Add this Mac copy to iCloud?'}
-          </span>
-          <button
+          </PrivateValue>
+          <PrivateValue
+            as="button"
             className={`btn ${confirmation === 'delete' ? 'btn-danger' : 'btn-primary'}`}
             disabled={pending}
             onClick={() => void runConfirmedAction()}
@@ -618,7 +759,7 @@ function CurrentWorkbookCard({ cloud, workbook }) {
                 : cloudCopyAvailable
                   ? 'Confirm Use Mac Copy'
                   : 'Confirm Add to iCloud'}
-          </button>
+          </PrivateValue>
           <button
             className="btn"
             disabled={pending}
@@ -633,31 +774,34 @@ function CurrentWorkbookCard({ cloud, workbook }) {
   );
 }
 
-function ICloudWorkspace({ cloud, signedIn, workbook }) {
+function ICloudWorkspace({ cloud, signedIn, workbook, localSave }) {
   const counts = cloudLibraryCounts(cloud.workbooks);
   const checking = cloud.status === 'initializing';
   const connected = cloud.status === 'signed_in';
+  const paused = cloud.syncPaused === true || cloud.status === 'disconnected';
   const needsAttention = connected && !!asString(cloud.error);
   const headerLabel = checking
     ? 'Checking'
-    : needsAttention
-      ? 'Needs attention'
-      : connected
-        ? counts.queued
-          ? 'Syncing'
-          : 'Connected'
-        : cloud.status === 'unavailable'
-          ? 'Unavailable'
-          : cloud.status === 'disconnected'
-            ? 'Disconnected'
-            : 'Sign in needed';
+    : paused
+      ? 'Syncing paused'
+      : needsAttention
+        ? 'Needs attention'
+        : connected
+          ? counts.queued
+            ? 'Syncing'
+            : 'Connected'
+          : cloud.status === 'unavailable'
+            ? 'Unavailable'
+            : cloud.status === 'disconnected'
+              ? 'Disconnected'
+              : 'Sign in needed';
 
   return (
     <SettingsCard
       className="settings-cloud-workspace"
       headingId="settings-account-cloud-heading"
       icon="cloud_sync"
-      title="iCloud"
+      title="iCloud library"
       trailing={
         <StatusPill
           icon={
@@ -675,26 +819,33 @@ function ICloudWorkspace({ cloud, signedIn, workbook }) {
         </StatusPill>
       }
     >
-      <ICloudConnection
-        cloud={cloud}
-        key={`${cloud.status}-${asString(asObject(cloud.user).id)}`}
-      />
+      <ICloudConnection cloud={cloud} />
       <CloudSyncError cloud={cloud} scope="global" workbook={workbook} />
       {signedIn ? (
         <CloudLibrarySurface
           cloud={cloud}
-          currentWorkbookAction={<CurrentWorkbookCard cloud={cloud} workbook={workbook} />}
+          currentWorkbookAction={
+            <CurrentWorkbookCard cloud={cloud} localSave={localSave} workbook={workbook} />
+          }
           currentWorkbookError={
             <CloudSyncError cloud={cloud} scope="current" workbook={workbook} />
           }
           libraryError={<CloudSyncError cloud={cloud} scope="library" workbook={workbook} />}
         />
-      ) : null}
+      ) : (
+        <CurrentWorkbookCard cloud={cloud} localSave={localSave} workbook={workbook} />
+      )}
     </SettingsCard>
   );
 }
 
-export function CloudAccountPanel({ cloud: rawCloud, feedback, workbook = {} }) {
+export function CloudAccountPanel({
+  cloud: rawCloud,
+  feedback,
+  workbook = {},
+  localSave = {},
+  recovery = {}
+}) {
   const cloud = asObject(rawCloud);
   const signedIn = cloud.status === 'signed_in' && !!asString(asObject(cloud.user).id);
   const cloudFeedback = { notice: asString(cloud.notice) };
@@ -703,8 +854,18 @@ export function CloudAccountPanel({ cloud: rawCloud, feedback, workbook = {} }) 
     <div className="settings-content-stack">
       <SettingsFeedback feedback={feedback} />
       <SettingsFeedback feedback={cloudFeedback} />
+      <header className="settings-account-intro">
+        <h2>Account &amp; sync</h2>
+        <p>Choose where your workbooks sync.</p>
+      </header>
+      <ICloudWorkspace
+        cloud={cloud}
+        localSave={localSave}
+        signedIn={signedIn}
+        workbook={workbook}
+      />
+      <WorkbookRecoveryCard recovery={recovery} />
       <LocalProfile />
-      <ICloudWorkspace cloud={cloud} signedIn={signedIn} workbook={workbook} />
     </div>
   );
 }

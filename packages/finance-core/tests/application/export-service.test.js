@@ -35,6 +35,16 @@ describe('export service', () => {
     );
   });
 
+  it('appends the transaction exchange rate only when the workbook has stored rates', () => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    expect(exportTransactionsCsv(workbook).split('\n')[0]).not.toContain('fx_rate_to_base');
+    workbook.transactions[0].fxRateToBase = 57.1234;
+    const [header, first, second] = exportTransactionsCsv(workbook).split('\n');
+    expect(header.endsWith(',fx_rate_to_base')).toBe(true);
+    expect(first.endsWith(',57.1234')).toBe(true);
+    expect(second.endsWith(',')).toBe(true);
+  });
+
   it('exports accounts and categories without workbook-local save metadata', () => {
     const workbook = cloneFixture(makeIncomeAndExpenseWorkbook());
     workbook.nativeWorkbookFile = { path: '/tmp/private.cavalry.html' };
