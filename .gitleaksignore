@@ -1,0 +1,4 @@
+# Browser storage preference name for the boolean "hide amounts" setting.
+6c65efd264d7b5f742fa399ad3e68d337ea54c1e:apps/desktop/src/renderer/app/AmountVisibilityProvider.jsx:generic-api-key:3
+# Synthetic API key in the redaction test before the desktop directory moved.
+ae6f790e1cd3e9b7c790bc846ce3942ad8ae2082:apps/mac/tests/electron/advisor-runtime-controller.test.js:generic-api-key:142
