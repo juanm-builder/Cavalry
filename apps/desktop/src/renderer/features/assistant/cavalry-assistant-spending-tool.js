@@ -1,6 +1,10 @@
-import { buildTransactionTableView } from '@cavalry/finance-core';
+import {
+  buildTransactionTableView,
+  calculateVisibleTransactionTotals
+} from '@cavalry/finance-core';
 
-import { asText, clampInteger, clonePlain } from './cavalry-assistant-tool-definitions.js';
+import { categoryRows } from './cavalry-assistant-category-allocations.js';
+import { asArray, asText, clampInteger } from './cavalry-assistant-tool-definitions.js';
 import { envelope, resolveArgument, resolutionFailure } from './cavalry-assistant-tool-support.js';
 
 const SPENDING_GROUP_KEYS = Object.freeze({
@@ -32,9 +36,8 @@ export async function summarizeSpending(environment) {
   if (!category.ok) return resolutionFailure(environment, category);
   const type = asText(args.type) || 'expense';
   const view = buildTransactionTableView(workbook, {
-    type,
+    type: type === 'outflow' ? 'all' : ['savings', 'debt'].includes(type) ? 'expense' : type,
     accountId: account.id,
-    categoryId: category.id,
     start: asText(args.start),
     end: asText(args.end),
     page: 1,
@@ -43,10 +46,27 @@ export async function summarizeSpending(environment) {
   const limit = clampInteger(args.limit, 1, 50, 20);
   const groupKey = SPENDING_GROUP_KEYS[groupBy];
   const groups = new Map();
-  const trustedRows = view.allRows.filter(
+  // The ledger's expense tab includes savings and debt. Spending advice needs the
+  // narrower canonical expense metric, with principal and savings reported separately.
+  const categoryById = new Map(asArray(workbook.categories).map((item) => [item.id, item]));
+  const selectedRows = category.id
+    ? view.allRows
+        .flatMap((row) => categoryRows(row, categoryById))
+        .filter((row) => row.categoryId === category.id)
+    : view.allRows;
+  const matchedRows = ['expense', 'savings', 'debt'].includes(type)
+    ? selectedRows.filter((row) => row.flowKind === type)
+    : type === 'outflow'
+      ? selectedRows.filter((row) => row.contributions.metrics.outflow !== 0)
+      : selectedRows;
+  const trustedRows = matchedRows.filter(
     (row) => row.hasMissingReference !== true && row.contributions?.resolved !== false
   );
-  trustedRows.forEach((row) => {
+  const groupingRows =
+    groupBy === 'category' && !category.id
+      ? trustedRows.flatMap((row) => categoryRows(row, categoryById))
+      : trustedRows;
+  groupingRows.forEach((row) => {
     const label = groupKey(row);
     const group = groups.get(label) || {
       label,
@@ -55,10 +75,11 @@ export async function summarizeSpending(environment) {
       firstDate: asText(row.date),
       lastDate: asText(row.date)
     };
-    const signedAmount = Number(row.signedBaseAmount);
-    const contributionAmount = Number.isFinite(signedAmount)
-      ? signedAmount
-      : Number(row.baseAmount) || 0;
+    const contributionAmount = ['transfer', 'opening', 'other'].includes(type)
+      ? row.baseAmount
+      : type === 'outflow'
+        ? row.contributions.metrics.outflow
+        : row.signedBaseAmount;
     group.total = Math.round((group.total + contributionAmount) * 100) / 100;
     group.transactionCount += 1;
     const date = asText(row.date);
@@ -88,7 +109,7 @@ export async function summarizeSpending(environment) {
         accountId: account.id,
         categoryId: category.id
       },
-      totals: clonePlain(view.totals),
+      totals: calculateVisibleTransactionTotals(matchedRows),
       grandTotal: Math.round(grandTotal * 100) / 100,
       groups: visibleGroups,
       groupCount: sortedGroups.length,
@@ -103,8 +124,8 @@ export async function summarizeSpending(environment) {
           }
         : {}),
       transactionCount: trustedRows.length,
-      matchedTransactionCount: view.allRows.length,
-      unresolvedTransactionCount: view.allRows.length - trustedRows.length,
+      matchedTransactionCount: matchedRows.length,
+      unresolvedTransactionCount: matchedRows.length - trustedRows.length,
       evidenceSetId,
       evidenceSets: [
         {
@@ -118,8 +139,8 @@ export async function summarizeSpending(environment) {
             range,
             filters: { accountId: account.id, categoryId: category.id },
             transactionCount: evidenceSourceRefs.length,
-            matchedTransactionCount: view.allRows.length,
-            unresolvedTransactionCount: view.allRows.length - trustedRows.length,
+            matchedTransactionCount: matchedRows.length,
+            unresolvedTransactionCount: matchedRows.length - trustedRows.length,
             groupCount: sortedGroups.length
           }
         }

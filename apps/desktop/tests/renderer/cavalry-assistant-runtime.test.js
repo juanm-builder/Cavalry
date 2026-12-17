@@ -300,6 +300,37 @@ describe('Cavalry assistant runtime', () => {
     });
   });
 
+  it('resolves recent inline citations to small sets of IDs for follow-ups', () => {
+    const previous = {
+      role: 'assistant',
+      content: 'Total [source](#cavalry-source-1). Coffee [source](#cavalry-source-2).',
+      references: [
+        {
+          anchor: '#cavalry-source-1',
+          kind: 'transaction',
+          token: 'source',
+          source_refs: Array.from({ length: 500 }, (_, i) => `transaction:bulk-${i}`)
+        },
+        {
+          anchor: '#cavalry-source-2',
+          kind: 'transaction',
+          token: 'source',
+          source_refs: ['transaction:coffee-2'],
+          detail: { note: 'Do not forward record details.' }
+        }
+      ]
+    };
+    const history = normalizeHistory([
+      previous,
+      ...Array.from({ length: 6 }, () => ({ role: 'user', content: 'Next' })),
+      previous
+    ]);
+    expect(history.messages[0].content).toBe('Total. Coffee.');
+    expect(history.messages.at(-1).content).toBe(
+      'Total. Coffee [prior workbook IDs: ["transaction:coffee-2"]].'
+    );
+  });
+
   it('injects the workspace snapshot and pending confirmation state when supplied', () => {
     const instructions = buildCavalryAssistantInstructions({
       activeRouteId: 'dashboard',
@@ -967,6 +998,161 @@ describe('Cavalry assistant runtime', () => {
       cancelled: false
     });
     expect(advisor.invoke).not.toHaveBeenCalled();
+  });
+
+  it.each(['responses', 'chat_completions'])(
+    'reuses identical reads and requests an early grounded answer in %s',
+    async (apiMode) => {
+      const badFilter = { query: 'December', account: 'OTHER PEOPLES MONEY' };
+      const scope = { query: 'December' };
+      const readTool = { ...SEARCH_TOOL, cavalry: { access: 'read' } };
+      const executeTool = vi.fn(async (_name, args) =>
+        args.account
+          ? { ok: false, status: 'not_found', error: 'Account not found.' }
+          : { ok: true, data: { observedSpending: 12000, currency: 'PHP' } }
+      );
+      const advisor = {
+        invoke: vi.fn(async (_command, payload) => {
+          const segment = payload.streamSegment;
+          if (!payload.tools.length || payload.tool_choice === 'none') {
+            const outputs =
+              apiMode === 'responses'
+                ? payload.input.map((item) => [item.call_id, JSON.parse(item.output)])
+                : payload.messages
+                    .filter((message) => message.role === 'tool')
+                    .slice(-2)
+                    .map((message) => [message.tool_call_id, JSON.parse(message.content)]);
+            expect(outputs).toEqual([
+              ['3-miss', expect.objectContaining({ ok: false, status: 'not_found' })],
+              [
+                '3-history',
+                expect.objectContaining({ data: { observedSpending: 12000, currency: 'PHP' } })
+              ]
+            ]);
+            const text = 'I’d start December at ₱12,000 based on your recorded spending.';
+            return apiMode === 'responses'
+              ? { ok: true, response: { id: 'final', output_text: text } }
+              : { ok: true, message: { role: 'assistant', content: text } };
+          }
+          const requests = [
+            [
+              `${segment}-miss`,
+              segment === 1 ? badFilter : { account: badFilter.account, query: badFilter.query }
+            ],
+            [`${segment}-history`, scope]
+          ];
+          const calls = requests.map(([id, args]) => ({
+            id,
+            name: readTool.name,
+            arguments: JSON.stringify(args)
+          }));
+          return apiMode === 'responses'
+            ? {
+                ok: true,
+                response: {
+                  id: `resp-${segment}`,
+                  output: calls.map((call) => ({
+                    type: 'function_call',
+                    call_id: call.id,
+                    name: call.name,
+                    arguments: call.arguments
+                  }))
+                }
+              }
+            : {
+                ok: true,
+                message: {
+                  role: 'assistant',
+                  tool_calls: calls.map((call) => ({
+                    type: 'function',
+                    id: call.id,
+                    function: { name: call.name, arguments: call.arguments }
+                  }))
+                }
+              };
+        })
+      };
+
+      const answer = await runCavalryAssistantTurn({
+        question: 'Based on all my transactions, what should my December budget be?',
+        settings: { provider: 'openai', apiMode, hasApiKey: true },
+        tools: [readTool],
+        advisor,
+        executeTool
+      });
+
+      expect(answer.ok).toBe(true);
+      expect(answer.text).toContain('₱12,000');
+      expect(advisor.invoke).toHaveBeenCalledTimes(4);
+      expect(executeTool).toHaveBeenCalledTimes(2);
+      expect(answer.toolResults.map((item) => item.ok)).toEqual([false, true]);
+    }
+  );
+
+  it('declines a tool outside the current catalog and ignores calls returned during synthesis', async () => {
+    const invocation = {
+      ok: true,
+      response: {
+        id: 'bad-call',
+        output_text: 'I deleted your account.',
+        output: [
+          { type: 'function_call', name: 'delete_account', call_id: 'delete', arguments: '{}' }
+        ]
+      }
+    };
+    const advisor = { invoke: vi.fn(async () => invocation) };
+    const executeTool = vi.fn();
+    const answer = await runCavalryAssistantTurn({
+      question: 'How much did I spend?',
+      settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
+      maxIterations: 1,
+      tools: [SEARCH_TOOL],
+      executeTool,
+      advisor
+    });
+    expect(executeTool).not.toHaveBeenCalled();
+    expect(answer.ok).toBe(false);
+    expect(answer.text).toBe('');
+    expect(advisor.invoke.mock.calls[1][1].tools).toEqual([]);
+    expect(JSON.parse(advisor.invoke.mock.calls[1][1].input[0].output)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/unavailable for the current turn/)
+    });
+  });
+
+  it('refreshes reads after a write within the same turn', async () => {
+    const toolCalls = [SEARCH_TOOL, ADD_TOOL, SEARCH_TOOL].map((tool, index) => ({
+      type: 'function_call',
+      call_id: `call-${index}`,
+      name: tool.name,
+      arguments: tool === ADD_TOOL ? '{"amount":5}' : '{"query":"coffee"}'
+    }));
+    const advisor = {
+      invoke: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, response: { id: 'batch', output: toolCalls } })
+        .mockResolvedValueOnce({
+          ok: true,
+          response: { id: 'done', output_text: 'Now there are two.' }
+        })
+    };
+    let count = 1;
+    const executeTool = vi.fn(async (name) => {
+      if (name === ADD_TOOL.name) count += 1;
+      return { ok: true, count };
+    });
+    const answer = await runCavalryAssistantTurn({
+      question: 'Find my coffee transactions, add this one, and check the new count.',
+      settings: { provider: 'openai', apiMode: 'responses', hasApiKey: true },
+      tools: [
+        { ...SEARCH_TOOL, cavalry: { access: 'read' } },
+        { ...ADD_TOOL, cavalry: { access: 'write' } }
+      ],
+      executeTool,
+      advisor
+    });
+    expect(executeTool).toHaveBeenCalledTimes(3);
+    expect(answer.toolResults.map((item) => item.result.count)).toEqual([1, 2, 2]);
   });
 
   it('stops a repeated Chat Completions tool cycle at the iteration bound', async () => {

@@ -930,7 +930,7 @@ function explicitCitations(text, registry) {
           if (!evidenceSourceRefs.length) emptyEvidenceSets.push(evidenceSet);
           const canonicalRefs = evidenceSourceRefs.map(canonicalEvidenceSourceRef);
           if (canonicalRefs.some((sourceRef) => !sourceRef)) valid = false;
-          sourceRefs.push(...canonicalRefs);
+          for (const sourceRef of canonicalRefs) sourceRefs.push(sourceRef);
           calculation = { ...calculation, ...evidenceSet.calculation };
           inference = { ...inference, ...evidenceSet.inference };
         });

@@ -6,6 +6,19 @@ import {
 } from '../../src/renderer/features/assistant/cavalry-assistant-action-results.js';
 
 describe('Cavalry assistant action results', () => {
+  it('reports a read that exceeded the payload budget so the model can narrow the lookup', () => {
+    const result = normalizeCavalryAssistantActionResult(
+      { ok: true, data: { rows: Array(500).fill({ note: 'x'.repeat(600) }) } },
+      { toolName: 'search_transactions', access: 'read' }
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      data: null,
+      errors: [{ code: 'result_too_large' }],
+      receipt: { access: 'read', lifecycle: 'failed' }
+    });
+  });
+
   it('keeps a confirmation proposal distinct from failure and completion', () => {
     const result = normalizeCavalryAssistantActionResult(
       {

@@ -13,6 +13,9 @@ scoped to the current workbook, so it can be restored after navigation or an app
 restart. Processing Notes locally uses deterministic parsing. If optional AI
 processing is selected, the note lines and the active account and category
 choices needed to resolve them are sent through the configured Advisor provider.
+During an Ask Cavalry conversation, the assistant can also request pages of saved
+note text or reviewed entries from the open workbook. The configured provider
+receives those pages, including any personal details written into the notes.
 
 The current code does not configure a general product-analytics or advertising service. A packaged app still makes ordinary network requests for update checks and the Material Symbols font stylesheet, and optional features add the requests described below.
 
@@ -66,6 +69,8 @@ the local file until you edit or clear it; Cavalry does not provide a separate m
 ## Advisor providers and local models
 
 Advisor is optional. When a remote provider or custom network endpoint is configured, prompts, relevant workbook facts, conversation content, and user-selected images needed for the request are sent to that endpoint. The provider's own retention and training terms apply. Use only providers and endpoints you trust.
+
+For budget planning, Cavalry calculates monthly and category totals locally and sends the results to the selected provider. The assistant can request individual records for more detail. A follow-up may include the IDs of records cited earlier in that conversation.
 
 Advisor API keys remain in the privileged desktop process. Saved keys use operating-system encryption when available; if the app cannot safely recover an encrypted or legacy key, it clears or rejects it rather than intentionally persisting plaintext.
 

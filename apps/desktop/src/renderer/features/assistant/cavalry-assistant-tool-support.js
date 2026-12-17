@@ -38,7 +38,6 @@ import {
   textKey
 } from './cavalry-assistant-tool-definitions.js';
 import {
-  accountBalanceProjection,
   safeEventList,
   summarizeAccount,
   summarizeCategory,
@@ -698,9 +697,10 @@ export async function readWorkspaceContext(environment) {
       direction: asText(args.transactionSortDirection) === 'asc' ? 'asc' : 'desc'
     }
   });
+  const balances = getAccountBalances(workbook);
   const accounts = collection(workbook, 'accounts')
     .filter((account) => includeArchived || account.isActive !== false)
-    .map((account) => summarizeAccount(account, workbook));
+    .map((account) => summarizeAccount(account, workbook, { balances }));
   const categories = collection(workbook, 'categories')
     .filter((category) => includeArchived || category.isActive !== false)
     .map((category) => summarizeCategory(category, workbook));
@@ -946,24 +946,8 @@ export async function listAccounts(environment) {
     .filter((account) => args.includeArchived === true || account.isActive !== false)
     .map((account) => {
       const usage = getAccountUsage(workbook, account.id);
-      const projection = accountBalanceProjection(account, workbook, balances);
       return {
-        id: asText(account.id),
-        name: asText(account.name),
-        group: asText(account.group),
-        subtype: asText(account.subtype),
-        currency: projection.currency,
-        configuredCurrency: projection.configuredCurrency,
-        isActive: account.isActive !== false,
-        isSystem: account.isSystem === true,
-        balance: projection.balance,
-        baseBalance: projection.baseBalance,
-        baseCurrency: projection.baseCurrency,
-        postingCurrencies: projection.postingCurrencies,
-        currencyIntegrityIssue: projection.currencyIntegrityIssue,
-        currencyMismatch: projection.currencyMismatch,
-        mixedCurrency: projection.mixedCurrency,
-        transactionCount: Number(usage.transactionCount) || 0,
+        ...summarizeAccount(account, workbook, { balances, usage }),
         hasReferences: usage.hasReferences === true
       };
     });

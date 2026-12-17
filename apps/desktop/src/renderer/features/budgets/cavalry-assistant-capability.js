@@ -18,6 +18,7 @@ import {
   resolutionFailure,
   resolveArgument
 } from '../assistant/cavalry-assistant-tool-support.js';
+import { buildBudgetPlanningContext } from './budget-planning-context.js';
 import { BUDGET_CATEGORY_TYPES, createBudgetController } from './budget-controller.js';
 
 const CONFIRMATION_COPY =
@@ -212,6 +213,22 @@ function budgetTargets(environment, { allowMissing = false, requireActive = fals
     };
   }
   return { ...period, category };
+}
+
+function readBudgetPlanningContext(environment) {
+  const target = resolveBudgetPeriod(environment, { allowMissing: true });
+  if (!target.ok) return resolutionFailure(environment, target.resolution);
+  return envelope(
+    environment.toolName,
+    environment.toolCallId,
+    buildBudgetPlanningContext(
+      environment.workbook,
+      target.range,
+      target.sheet.value,
+      currentDate(environment.workbook, environment.services),
+      environment.toolCallId
+    )
+  );
 }
 
 async function readBudgetPlans(environment) {
@@ -430,9 +447,22 @@ export default defineCavalryAssistantCapability({
   compatibility: { minimumAppVersion: '2.1.0', workbookSchema: '2' },
   inputValidation: 'structure',
   instructions:
+    'For a monthly budget recommendation, start with read_budget_planning_context for the target month. It covers all accounts together; additional reads are only needed for a specific gap. ' +
     'For mixed requests, resolve each named item separately: category budgets and recurring bills/subscriptions are different records. read_budgets alone cannot establish that a bill or subscription is absent. If a requested name is not a matching budget category or the user asks for charge dates, check list_recurring_bills with every requested month in monthKeys; clarify any remaining ambiguous name. Keep each result labeled by its actual record type. ' +
     'Income plans are supported. When the user asks for expected salary, allowance, or other income, call set_budget with that income category; do not claim the app only supports expense budgets. A budget is one monthly plan for an existing category, not a named sub-line under another category. If the user requests a separately named line, explain this limitation and ask before creating a new category. Never create a category merely to use it as a budget label. Set operation to create for a new plan, update for an existing plan, or upsert only when the user explicitly asks to set a possibly existing plan. Resolve the user’s requested month from the current date and pass YYYY-MM alone when known; the workbook name is not a budget sheet name. Use sheetId only when it comes from read_budgets, and never guess a sheet from the workbook title. For an unspecified period, ask which month before a write; each action affects only that month, never other months or recurring commitments. Read the target month before modifying an existing plan. Budgets are monthly and do not support recurrence.',
   tools: [
+    {
+      definition: () =>
+        defineCavalryAssistantTool(
+          'read_budget_planning_context',
+          'Plan a monthly budget in one read across all accounts. Returns full prior ledger trends, category averages, target-month actuals, saved plans and scheduled bills even if the budget month has no sheet.',
+          { month: assistantStringProperty('Target budget month in YYYY-MM format.') },
+          ['month']
+        ),
+      execute: readBudgetPlanningContext,
+      access: 'read',
+      confirmation: { mode: 'none' }
+    },
     {
       definition: () =>
         defineCavalryAssistantTool(
