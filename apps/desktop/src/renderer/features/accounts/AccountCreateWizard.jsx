@@ -694,7 +694,7 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
             >
               <IconDisc className="mini-icon" name={option.icon} />
               <span>
-                <PrivateValue as="strong">{option.label}</PrivateValue>
+                <PrivateValue as="strong">{option.label}</PrivateValue>{' '}
                 <PrivateValue as="small">{option.description}</PrivateValue>
               </span>
               {option.disabled ? (

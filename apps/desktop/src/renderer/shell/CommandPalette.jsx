@@ -184,8 +184,7 @@ export function CommandPalette({
                     )}
                   </span>
                   <span>
-                    <strong>{item.label}</strong>
-                    <small>{item.description}</small>
+                    <strong>{item.label}</strong> <small>{item.description}</small>
                   </span>
                   {item.id === activeRouteId ? (
                     <span className="command-current">Current</span>
