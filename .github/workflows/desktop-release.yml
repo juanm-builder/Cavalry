@@ -1,12 +1,21 @@
 name: Desktop Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Create a new stable tag on the validated main commit and build its signed draft (vMAJOR.MINOR.PATCH)'
+        required: true
+        type: string
   push:
     tags: ['v*']
 
 concurrency:
-  group: desktop-release-${{ github.ref_name }}
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -14,6 +23,7 @@ permissions:
 jobs:
   validate:
     name: Validate immutable release input
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -35,7 +45,7 @@ jobs:
 
       - name: Validate versions, security, and tests
         run: |
-          node tools/release/validate-release.mjs "$GITHUB_REF_NAME"
+          node tools/release/validate-release.mjs "$RELEASE_TAG"
           npm run release:security
           npm run licenses:runtime
           npm run check
@@ -43,9 +53,38 @@ jobs:
           npm run test:e2e
           git diff --check
 
+  # A tag created by GITHUB_TOKEN does not trigger another push workflow.
+  # Build the frozen dispatch commit in this run. Never move an existing tag.
+  release-ref:
+    name: Confirm release tag
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag from validated main when requested in GitHub
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if ! gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" 2>/dev/null; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$GITHUB_SHA" --silent
+          fi
+      - name: Match tag to exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+
   build:
     name: Build ${{ matrix.label }}
-    needs: validate
+    needs: release-ref
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     permissions:
@@ -204,8 +243,8 @@ jobs:
         with:
           projectPath: apps/desktop
           tauriScript: cargo tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: Cavalry ${{ github.ref_name }}
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: Cavalry ${{ env.RELEASE_TAG }}
           releaseBody: |
             Signed Cavalry desktop release for macOS. Review both architectures, installers, updater assets, and notarization evidence before publishing.
           releaseDraft: true
@@ -319,10 +358,10 @@ jobs:
           shopt -s nullglob
           bundle_dir="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
           for dmg in "$bundle_dir"/dmg/*.dmg; do
-            version="${GITHUB_REF_NAME#v}"
+            version="${RELEASE_TAG#v}"
             release_dmg="$RUNNER_TEMP/Cavalry.for.Mac_${version}_${{ matrix.asset_arch }}.dmg"
             cp "$dmg" "$release_dmg"
-            gh release upload "${{ github.ref_name }}" "$release_dmg" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$RELEASE_TAG" "$release_dmg" --clobber --repo "$GITHUB_REPOSITORY"
           done
 
   verify-release-assets:
@@ -351,5 +390,5 @@ jobs:
         run: |
           node tools/release/verify-release-assets.mjs \
             --repository "$GITHUB_REPOSITORY" \
-            --tag "$GITHUB_REF_NAME" \
+            --tag "$RELEASE_TAG" \
             --commit "$GITHUB_SHA"
