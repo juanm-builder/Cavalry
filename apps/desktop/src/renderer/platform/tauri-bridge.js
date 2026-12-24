@@ -113,6 +113,7 @@ export function createTauriBridge() {
       onCommand: (callback) => subscribe('cavalry-command', callback)
     },
     companion: {
+      confirmReview: async (message) => (await window.confirm(message)) === true,
       chat: (payload) => invoke('cavalry-companion:chat', payload),
       onChatRequest: (callback) => subscribe('cavalry-companion:chat-request', callback),
       publishWorkbook: (payload) => invoke('cavalry-companion:publish-workbook', payload),
@@ -139,6 +140,7 @@ export function createTauriBridge() {
       chooseLocalModel: (payload) => invoke('cavalry-advisor:choose-local-model', payload),
       chooseMmproj: (payload) => invoke('cavalry-advisor:choose-mmproj', payload),
       testConnection: (payload) => invoke('cavalry-advisor:test', payload),
+      confirmReview: async (message) => (await window.confirm(message)) === true,
       chat: (payload) => invoke('cavalry-advisor:chat', payload),
       runAgentTurn: (payload) => invoke('cavalry-advisor:agent', payload),
       getMicrophoneStatus,

@@ -116,7 +116,11 @@ export function listChatActions(workbook, args = {}, { today, services } = {}) {
   return { ok: true, result };
 }
 
-export async function prepareChatPlan(workbook, args, { today, services = {} } = {}) {
+export async function prepareChatPlan(
+  workbook,
+  args,
+  { today, services = {}, confirmReview } = {}
+) {
   if (!workbook?.id || !today || normalizeDateKey(today) !== today)
     return fail('workbook_unavailable', 'Open a valid workbook in Cavalry.');
   if (
@@ -128,6 +132,7 @@ export async function prepareChatPlan(workbook, args, { today, services = {} } =
     return fail('invalid_arguments', 'Supply between 1 and 20 actions.');
   const context = {
     today,
+    confirmReview,
     services: {
       createId: services.createId,
       now: services.now,

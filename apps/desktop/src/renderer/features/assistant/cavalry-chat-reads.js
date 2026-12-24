@@ -15,7 +15,7 @@ import {
   roundMoney,
   TRANSACTION_EVENT_KINDS
 } from '@cavalry/finance-core';
-import { buildBillsRouteBaseModel } from '../recurring/bills-route-model.js';
+import { monthRows } from './cavalry-chat-occurrences.js';
 
 const FIELDS = {
   get_workbook_context: ['as_of_date', 'include_archived', 'offset'],
@@ -401,31 +401,27 @@ function plans(workbook, transactions, months, start, end, today, warnings) {
     const sheet = sheets.get(month);
     if (!sheet) {
       missingSheets++;
-      continue;
+    } else {
+      const summary = buildBudgetSummary({ ...workbook, transactions }, sheet);
+      if (summary.unresolved.manualItems.length || summary.unresolved.commitmentCount) {
+        warnings.add('unpriced_budget_or_commitment');
+      }
+      for (const row of summary.rows) {
+        if (!row.planned && !row.committed) continue;
+        budgets.push({
+          month,
+          category_id: row.categoryId,
+          name: label(row.categoryName),
+          type: row.categoryType,
+          month_plan: row.planned,
+          month_commitments: row.committed,
+          actual_in_range: row.actual
+        });
+      }
     }
-    const summary = buildBudgetSummary({ ...workbook, transactions }, sheet);
-    if (summary.unresolved.manualItems.length || summary.unresolved.commitmentCount) {
-      warnings.add('unpriced_budget_or_commitment');
-    }
-    for (const row of summary.rows) {
-      if (!row.planned && !row.committed) continue;
-      budgets.push({
-        month,
-        category_id: row.categoryId,
-        name: label(row.categoryName),
-        type: row.categoryType,
-        month_plan: row.planned,
-        month_commitments: row.committed,
-        actual_in_range: row.actual
-      });
-    }
+    // A tracker can still be due in a month that has no budget sheet.
     if (!workbook.recurringItems?.length) continue;
-    const { rows } = buildBillsRouteBaseModel(
-      workbook,
-      { sheetId: sheet.id },
-      { currentDate: today }
-    );
-    for (const row of rows) {
+    for (const row of monthRows(workbook, month, today)) {
       if (row.dueDate < start || row.dueDate > end) continue;
       if (row.status === 'Paid') {
         paid++;
@@ -443,7 +439,7 @@ function plans(workbook, transactions, months, start, end, today, warnings) {
       });
     }
   }
-  if (missingSheets) warnings.add('missing_monthly_budget_or_bill_sheets');
+  if (missingSheets) warnings.add('missing_monthly_budget_sheets');
   bills.sort((a, b) => a.due_date.localeCompare(b.due_date));
   return {
     budgets: budgets.slice(0, 80),

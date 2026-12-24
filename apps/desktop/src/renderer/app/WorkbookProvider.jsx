@@ -249,7 +249,7 @@ export function WorkbookProvider({
         return storageResult && storageResult.ok
           ? storageResult
           : cacheResult?.durable
-            ? cacheResult
+            ? { ...cacheResult, fileUpdated: false }
             : { ok: true, cached: true, savedAt };
       } catch (error) {
         saveStatusTracker.set('error');

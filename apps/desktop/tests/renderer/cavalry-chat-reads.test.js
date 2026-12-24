@@ -425,60 +425,65 @@ describe('Cavalry desktop ChatGPT queries', () => {
     expect(read(workbook).warnings).toContain('no_records_in_range');
   });
 
-  it('reconciles posted and partial bill payments before showing unpaid amounts', () => {
-    const workbook = makeBasicSpendingWorkbook();
-    workbook.sheets = [{ id: 'june', monthIndex: 5 }];
-    workbook.recurringItems = [
-      {
-        id: 'subscription',
-        name: 'Streaming',
-        accountId: 'bank',
-        categoryId: 'subscriptions',
-        kind: 'subscription',
-        amount: 499,
-        currency: 'PHP',
-        anchorDate: '2026-06-04',
-        frequency: 'Monthly',
-        isActive: true
-      },
-      {
-        id: 'lunch',
-        name: 'Lunch',
-        accountId: 'cash',
-        categoryId: 'food',
-        kind: 'bill',
-        amount: 500,
-        currency: 'PHP',
-        anchorDate: '2026-06-01',
-        frequency: 'Monthly',
-        isActive: true
-      }
-    ];
-    workbook.recurringReconciliations = [
-      {
-        id: 'match',
-        recurringItemId: 'lunch',
-        occurrenceDate: '2026-06-01',
-        transactionId: 'txn-food-cash',
-        decision: 'matched',
-        method: 'manual',
-        allocatedBaseAmount: 250,
-        confidence: 100
-      }
-    ];
-    const summary = read(workbook, 'analyze_spending', june);
-    expect(summary.paid_bill_count).toBe(1);
-    expect(summary.other_bills).toMatchObject([
-      {
-        category_id: 'food',
-        due_date: '2026-06-01',
-        status: 'Partial',
-        scheduled_amount: 500,
-        remaining_amount: 250
-      }
-    ]);
-    expect(JSON.stringify(summary)).not.toMatch(/Streaming|Lunch|txn-food-cash/);
-  });
+  it.each([true, false])(
+    'reconciles posted and partial bill payments with a budget sheet present = %s',
+    (hasSheet) => {
+      const workbook = makeBasicSpendingWorkbook();
+      workbook.sheets = hasSheet ? [{ id: 'june', monthIndex: 5 }] : [];
+      workbook.recurringItems = [
+        {
+          id: 'subscription',
+          name: 'Streaming',
+          accountId: 'bank',
+          categoryId: 'subscriptions',
+          kind: 'subscription',
+          amount: 499,
+          currency: 'PHP',
+          anchorDate: '2026-06-04',
+          frequency: 'Monthly',
+          isActive: true
+        },
+        {
+          id: 'lunch',
+          name: 'Lunch',
+          accountId: 'cash',
+          categoryId: 'food',
+          kind: 'bill',
+          amount: 500,
+          currency: 'PHP',
+          anchorDate: '2026-06-01',
+          frequency: 'Monthly',
+          isActive: true
+        }
+      ];
+      workbook.recurringReconciliations = [
+        {
+          id: 'match',
+          recurringItemId: 'lunch',
+          occurrenceDate: '2026-06-01',
+          transactionId: 'txn-food-cash',
+          decision: 'matched',
+          method: 'manual',
+          allocatedBaseAmount: 250,
+          confidence: 100
+        }
+      ];
+      const summary = read(workbook, 'analyze_spending', june);
+      expect(summary.warnings.includes('missing_monthly_budget_sheets')).toBe(!hasSheet);
+      expect(workbook.sheets).toHaveLength(hasSheet ? 1 : 0);
+      expect(summary.paid_bill_count).toBe(1);
+      expect(summary.other_bills).toMatchObject([
+        {
+          category_id: 'food',
+          due_date: '2026-06-01',
+          status: 'Partial',
+          scheduled_amount: 500,
+          remaining_amount: 250
+        }
+      ]);
+      expect(JSON.stringify(summary)).not.toMatch(/Streaming|Lunch|txn-food-cash/);
+    }
+  );
 
   it('uses the workbook clock across year boundaries and leap days', () => {
     const workbook = makeMinimalWorkbook();

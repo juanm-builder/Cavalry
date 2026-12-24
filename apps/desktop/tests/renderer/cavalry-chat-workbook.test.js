@@ -12,6 +12,7 @@ import {
 
 const context = {
   today: '2026-07-01',
+  confirmReview: async () => true,
   services: {
     now: () => '2026-07-01T09:00:00.000Z',
     createId: (prefix) => prefix + '-' + crypto.randomUUID()
@@ -86,6 +87,24 @@ describe('Workbook and draft changes', () => {
     expect((await run(rejected.workbook, 'review_draft', { id, decision: 'apply' })).ok).toBe(
       false
     );
+  });
+  it('requires actual local approval, never a model-supplied confirmation', async () => {
+    const book = draftBook();
+    const [{ id }] = details(book, 'review_draft').drafts.items;
+    const args = { id, decision: 'apply' };
+    const confirmReview = vi.fn(async () => false);
+    expect(
+      (
+        await prepareChatPlan(
+          book,
+          { actions: [{ name: 'review_draft', arguments: args }] },
+          { ...context, confirmReview }
+        )
+      ).ok
+    ).toBe(false);
+    expect(confirmReview).toHaveBeenCalledWith(expect.stringContaining('Coffee beans'));
+    expect((await run(book, 'review_draft', { ...args, confirmedByUser: true })).ok).toBe(false);
+    expect(book.transactions).toHaveLength(0);
   });
   it('applies only ready selected proposals and rejects unknown IDs', async () => {
     const book = draftBook();

@@ -49,6 +49,7 @@ export async function runChatRequest(
   const context = {
     today: workbookDate(workbook, services),
     services,
+    confirmReview: companion?.confirmReview,
     revision: revisionOf(workbook),
     requestId,
     desktop,

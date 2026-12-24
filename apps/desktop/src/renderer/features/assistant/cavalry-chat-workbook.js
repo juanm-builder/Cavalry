@@ -28,7 +28,25 @@ function reviewRows(book) {
   );
 }
 
-function reviewDraft(book, args, { services }) {
+// Applying an external draft or rolling back a checkpoint needs a separate,
+// trusted response from the desktop. Model arguments cannot grant it.
+async function confirmed(confirmReview, book, operation, lines) {
+  if (typeof confirmReview !== 'function' || !lines.length) return false;
+  const details = lines.map((line) => line.replace(/[\r\n\u2028\u2029]/g, ' ')).join('\n');
+  if (details.length > 2500) return false;
+  return (
+    (await confirmReview(
+      'ChatGPT requested changes in ' +
+        chatLabel(book.name) +
+        '.\n\n' +
+        details +
+        '\n\n' +
+        operation +
+        '?'
+    )) === true
+  );
+}
+async function reviewDraft(book, args, { services, confirmReview }) {
   const { id, decision, draftId, field, value, selectedDraftIds } = args;
   const items = reviewRows(book).filter((item) => item.id === id);
   if (items.length !== 1) return invalid('Choose one pending draft or group.');
@@ -61,15 +79,29 @@ function reviewDraft(book, args, { services }) {
       : !item.canApply
   )
     return invalid('Review the selected drafts and resolve conflicts first.');
-  return proposal(
-    book,
-    REVIEW.APPLY,
-    { ...payload, selectedDraftIds, confirmedByUser: true },
-    services
+  const selected = item.drafts.filter(
+    (row) => !selectedDraftIds || selectedDraftIds.includes(row.id)
   );
+  const lines = selected.map(
+    (row) =>
+      chatLabel(row.title) +
+      ' · ' +
+      row.proposedRows
+        .map((field) => chatLabel(field.label) + ' ' + chatLabel(String(field.value)))
+        .join(', ')
+  );
+  const confirmedByUser = await confirmed(
+    confirmReview,
+    book,
+    'Apply ' + selected.length + ' draft(s)',
+    lines
+  );
+  if (!confirmedByUser)
+    return invalid('Drafts were not approved. Review the proposals in Cavalry.');
+  return proposal(book, REVIEW.APPLY, { ...payload, selectedDraftIds, confirmedByUser }, services);
 }
 
-function reviewCheckpoint(book, { id, decision, changeIds }, { services }) {
+async function reviewCheckpoint(book, { id, decision, changeIds }, { services, confirmReview }) {
   const checkpoint = book.checkpoints?.find(
     (c) => c.checkpoint_id === id && c.workbook_id === book.id
   );
@@ -88,10 +120,25 @@ function reviewCheckpoint(book, { id, decision, changeIds }, { services }) {
     )
   )
     return invalid('Choose exact reversible change IDs for rollback.');
+  const lines = checkpoint.changes
+    .filter((change) => changeIds.includes(change.change_id))
+    .map((change) =>
+      [change.action_type, change.entity_type, change.entity_id, change.change_id]
+        .map(chatLabel)
+        .join(' · ')
+    );
+  const confirmedByUser = await confirmed(
+    confirmReview,
+    book,
+    'Roll back ' + changeIds.length + ' change(s) in checkpoint ' + chatLabel(id),
+    lines
+  );
+  if (!confirmedByUser)
+    return invalid('Rollback was not approved. Review the checkpoint in Cavalry.');
   return proposal(
     book,
     REVIEW.ROLLBACK_CHECKPOINT,
-    { checkpointId: id, changeIds, confirmedByUser: true },
+    { checkpointId: id, changeIds, confirmedByUser },
     services
   );
 }
@@ -101,7 +148,7 @@ const sections = normalizeDashboardLayout([]).map(({ id }) => id);
 export const workbookActions = {
   review_draft: {
     description:
-      'Review a displayed draft or group. For edit send draftId, field key and value as text. Only apply or reject on explicit user request. Apply and reject affect the entire group unless applying selectedDraftIds.',
+      'Review a displayed draft or group. For edit send draftId, field key and value as text. Only apply or reject on explicit request. Applying requires confirmation on the Mac. Apply and reject affect the entire group unless applying selectedDraftIds.',
     parameters: shape(
       {
         id,
@@ -117,7 +164,7 @@ export const workbookActions = {
   },
   review_checkpoint: {
     description:
-      'Only on explicit request, mark a checkpoint reviewed or roll back exact applied changeIds. For chat recovery use undo_change.',
+      'Only on explicit request, mark a checkpoint reviewed or roll back exact applied changeIds. Rollback requires confirmation on the Mac. For chat recovery use undo_change.',
     parameters: shape({ id, decision: choices('approve', 'rollback'), changeIds: ids }, [
       'id',
       'decision'

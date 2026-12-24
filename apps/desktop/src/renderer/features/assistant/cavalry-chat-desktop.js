@@ -137,5 +137,20 @@ export async function runDesktopAction(workbook, args, context) {
   const result = await desktop.storageIntent({ operation });
   if (!result?.ok || result.canceled)
     return fail('operation_incomplete', 'Check Cavalry. The file operation did not complete.');
+  if (operation === 'save') {
+    if ((result.cached || result.fileUpdated === false) && !result.durable)
+      return fail(
+        'save_uncertain',
+        'Only a temporary cache was updated. Check Cavalry before retrying.'
+      );
+    if (result.fileUpdated === false || result.cached)
+      return success({
+        status: 'saved_locally',
+        operation,
+        fileUpdated: false,
+        message:
+          'Saved to local recovery on this Mac. The workbook file was not updated. Use Save As to choose a file.'
+      });
+  }
   return success({ status: 'completed', operation });
 }
