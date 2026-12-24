@@ -6,7 +6,7 @@
 
 The workspace job installs with `npm ci`, refreshes the runtime dependency inventory, runs the repository gates, integration tests, renderer smoke, architecture checks, and whitespace validation.
 
-A separate macOS job runs `cargo check` against the Rust/Tauri host. Keeping this separate makes native compilation failures visible without mixing them with finance or renderer failures.
+A separate Intel Mac job runs the native Swift fixtures and checks the Rust/Tauri host and Swift bridge for both Apple Silicon and Intel. Each release build also runs its packaged sidecar on a Mac of the matching architecture.
 
 ## Full native build
 
