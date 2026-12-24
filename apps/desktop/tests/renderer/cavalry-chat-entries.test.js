@@ -569,6 +569,47 @@ describe('Cavalry chat entries', () => {
     });
   });
 
+  it('uses stable row numbers when two equal replacements need duplicate approval', () => {
+    const { stage } = setup();
+    const { workbook } = stage([{ ...purchase, amount: 100 }]);
+    const original = structuredClone(workbook);
+    const half = { ...purchase, amount: 50 };
+    const replace = (approval) =>
+      prepareChatEntries(
+        workbook,
+        {
+          replaceTransactionId: workbook.transactions[0].id,
+          entries: [half, { ...half, ...approval }]
+        },
+        { today }
+      );
+    const blocked = replace({});
+    expect(blocked).toMatchObject({
+      ok: false,
+      error: { code: 'possible_duplicate', row: 2, candidateRows: [1] }
+    });
+    expect(blocked.error).not.toHaveProperty('candidateIds');
+    for (const invalid of [
+      { confirmedDuplicateId: workbook.transactions[0].id },
+      { confirmedDuplicateRows: '1' },
+      { confirmedDuplicateRows: [] },
+      { confirmedDuplicateRows: ['1'] },
+      { confirmedDuplicateRows: [1, 1] },
+      { confirmedDuplicateRows: [2] },
+      { confirmedDuplicateRows: [1], confirmedDuplicateIds: [] }
+    ]) {
+      expect(replace(invalid)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_duplicate_confirmation', row: 2 }
+      });
+    }
+    const confirmed = replace({ confirmedDuplicateRows: [1] });
+    expectReversible(confirmed);
+    expect(confirmed.workbook.transactions.map((row) => row.amount)).toEqual([50, 50]);
+    expect(new Set(confirmed.workbook.transactions.map((row) => row.id)).size).toBe(2);
+    expect(workbook).toEqual(original);
+  });
+
   it('round-trips the demo receipt and statement with exactly one coffee and reversible changes', () => {
     const source = readFileSync(
       new URL('../../../../examples/workbooks/chat-demo.html', import.meta.url),
@@ -1068,6 +1109,143 @@ describe('Cavalry chat entries', () => {
       accountId: 'usd',
       baseAmount: 5939.81
     });
+  });
+
+  it('uses the native default description for manual posts, explicit resets and duplicate checks', () => {
+    const { stage } = setup();
+    const rows = [
+      {
+        ...purchase,
+        description: undefined,
+        template: 'transfer',
+        secondaryAccount: 'Cash',
+        category: undefined
+      },
+      { ...purchase, description: '', template: 'merchant_refund' },
+      { ...purchase, description: undefined, payee: 'store' },
+      { ...purchase, description: undefined, template: 'income_received', category: 'Income' }
+    ];
+    const created = stage(rows);
+    const descriptions = [
+      'Transfer: Bank → Cash',
+      'General refund',
+      'General paid to Private Cafe',
+      'Income received'
+    ];
+    expect(created.workbook.transactions.map((row) => row.description)).toEqual(descriptions);
+    expect(stage(rows, undefined, roundTrip(created.workbook)).result.skipped).toHaveLength(4);
+    const before = stage([purchase]).workbook;
+    const reset = stage(
+      [
+        {
+          operation: 'update_transaction',
+          transactionId: before.transactions[0].id,
+          description: ''
+        }
+      ],
+      undefined,
+      before
+    );
+    expectReversible(reset);
+    expect(reset.workbook.transactions[0].description).toBe('General paid');
+    for (const source of ['receipt', 'statement']) {
+      for (const description of [undefined, '']) {
+        expect(stage([{ ...purchase, source, description }])).toMatchObject({
+          ok: false,
+          error: { code: 'invalid_field', field: 'description' }
+        });
+      }
+    }
+  });
+
+  it.each(['expense_paid', 'merchant_refund'])(
+    'asks about conflicting single categories on %s',
+    (template) => {
+      const { stage } = setup();
+      const row = { ...purchase, template };
+      const { workbook } = stage([row]);
+      const id = workbook.transactions[0].id;
+      const other = { ...row, category: 'Fees' };
+      expect(stage([other], undefined, workbook)).toMatchObject({
+        ok: false,
+        error: { code: 'possible_duplicate', candidateIds: [id] }
+      });
+      expect(stage([row, other])).toMatchObject({
+        ok: false,
+        error: { code: 'possible_duplicate', row: 2, candidateRows: [1] }
+      });
+      const recorded = stage([{ ...other, confirmedDuplicateId: id }], undefined, workbook);
+      expectReversible(recorded);
+      expect(recorded.workbook.transactions[1].categoryId).toBe('fees-category');
+      expect(
+        stage([
+          { ...row, reference: 'same' },
+          { ...other, reference: 'same', confirmedDuplicateRows: [1] }
+        ])
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'reference_conflict' }
+      });
+    }
+  );
+
+  it('requires every matching transaction ID when confirming another identical purchase', () => {
+    const { stage } = setup();
+    const { workbook } = stage([purchase, { ...purchase, confirmedDuplicateRows: [1] }]);
+    const ids = workbook.transactions.map((row) => row.id);
+    const retry = (fields) => stage([{ ...purchase, ...fields }], undefined, workbook);
+    expect(retry({})).toMatchObject({
+      ok: false,
+      error: { code: 'possible_duplicate', candidateIds: ids }
+    });
+    for (const fields of [
+      { confirmedDuplicateId: ids[0] },
+      { confirmedDuplicateIds: [ids[0]] },
+      { confirmedDuplicateIds: [ids[0], ids[0]] },
+      { confirmedDuplicateIds: [ids[0], 'stale'] },
+      { confirmedDuplicateIds: [...ids, 'extra'] },
+      { confirmedDuplicateIds: ids, confirmedDuplicateId: ids[0] },
+      { confirmedDuplicateIds: ids, confirmedDuplicateRows: [1] }
+    ])
+      expect(retry(fields)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_duplicate_confirmation' }
+      });
+    const third = retry({ confirmedDuplicateIds: [ids[1], ids[0]] });
+    expectReversible(third);
+    expect(third.workbook.transactions).toHaveLength(3);
+    expect(workbook.transactions).toHaveLength(2);
+    expect(
+      stage([{ ...purchase, confirmedDuplicateIds: ids }], undefined, third.workbook)
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_duplicate_confirmation' }
+    });
+  });
+
+  it('requires both prior row numbers and saved IDs for a mixed batch of identical payments', () => {
+    const { stage } = setup();
+    const { workbook } = stage([payment]);
+    const id = workbook.transactions[0].id;
+    const second = { ...payment, confirmedDuplicateId: id };
+    const batch = (fields) => stage([second, { ...payment, ...fields }], undefined, workbook);
+    for (const incomplete of [{ confirmedDuplicateId: id }, { confirmedDuplicateRows: [1] }]) {
+      const blocked = batch(incomplete);
+      expect(blocked).toMatchObject({
+        ok: false,
+        error: {
+          code: 'invalid_duplicate_confirmation',
+          row: 2,
+          candidateIds: [id],
+          candidateRows: [1]
+        }
+      });
+      expect(blocked).not.toHaveProperty('workbook');
+    }
+    const posted = batch({ confirmedDuplicateId: id, confirmedDuplicateRows: [1] });
+    expect(posted.workbook.transactions).toHaveLength(3);
+    expect(posted.changes).toHaveLength(2);
+    expect(posted.result.skipped).toEqual([]);
   });
 
   it('requires the actual duplicate ID, then allows independent corrections by ID', () => {

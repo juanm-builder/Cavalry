@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { getCategorySplitIssue } from '@cavalry/finance-core/domain/ledger/category-splits.js';
 import {
   deleteLedgerTransactionCommand,
@@ -724,13 +724,53 @@ export function useTransactionController({
   fallbackModel = EMPTY_TRANSACTION_MODEL
 }) {
   const [state, setState] = useState(() => createTransactionControllerState(initialState));
+  // A preview's duplicate checks and resolved IDs belong to this exact workbook.
+  // Clear the reference synchronously on dismissal, even during a chat confirmation.
+  const activeImport = useRef(null);
+  const getImportPreview = useCallback((book) => {
+    const pending = activeImport.current;
+    if (!pending || pending.workbook !== book || pending.saving) return null;
+    const { session, previewId } = pending;
+    const isCurrent = () => activeImport.current === pending && !pending.saving;
+    return {
+      session,
+      previewId,
+      guard: {
+        isCurrent,
+        begin() {
+          if (!isCurrent()) return false;
+          pending.saving = true;
+          return true;
+        },
+        finish() {
+          // Never offer a second apply after a save with an uncertain outcome.
+          if (activeImport.current !== pending) return;
+          activeImport.current = null;
+          setState((old) =>
+            old.importSession === session ? { ...old, importSession: null } : old
+          );
+        }
+      }
+    };
+  }, []);
   const model = useMemo(
     () => (modelEnabled ? modelBuilder(workbook || {}, state) : fallbackModel),
     [fallbackModel, modelBuilder, modelEnabled, state, workbook]
   );
   const onAction = useCallback(
     (action) => {
+      if (action.type === 'apply-csv-import-preview' && activeImport.current?.saving)
+        return controllerOutcome(state);
       const outcome = reduceTransactionControllerAction(workbook || {}, state, action, services);
+      if (action.type === 'csv-import-preview') {
+        activeImport.current = {
+          workbook,
+          session: outcome.state.importSession,
+          previewId: crypto.randomUUID()
+        };
+      } else if (activeImport.current?.session !== outcome.state.importSession) {
+        activeImport.current = null;
+      }
       if (outcome.state !== state) {
         setState(outcome.state);
       }
@@ -751,6 +791,7 @@ export function useTransactionController({
   return {
     state,
     model,
+    getImportPreview,
     onAction
   };
 }

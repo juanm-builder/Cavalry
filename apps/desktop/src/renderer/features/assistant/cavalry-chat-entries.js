@@ -1,6 +1,7 @@
 // Prepare a single reversible batch. File access, authorization and the revision check
 // belong to the caller. Keep each posting and its bill allocations in one undo step.
 import {
+  buildLegacyTransactionFromComposerFields,
   deleteLedgerTransactionCommand,
   getCategorySplitIssue,
   getRecurringOccurrenceDatesForMonth,
@@ -34,6 +35,8 @@ const ENTRY_FIELDS = new Set([
   'recurringItemId',
   'recurringOccurrenceDate',
   'confirmedDuplicateId',
+  'confirmedDuplicateIds',
+  'confirmedDuplicateRows',
   'allowCurrencyConversion',
   'payee',
   'reference',
@@ -189,6 +192,8 @@ function editTarget(workbook, entry, touched) {
           'source',
           'allowCurrencyConversion',
           'confirmedDuplicateId',
+          'confirmedDuplicateIds',
+          'confirmedDuplicateRows',
           'recurringItemId',
           'recurringOccurrenceDate'
         ].includes(name)
@@ -559,7 +564,10 @@ function composerInput(workbook, entry, previous, base, today, source) {
       'invalid_conversion',
       'Confirm only a cross-currency posting with its exact exchange rate.'
     );
-  return {
+  const useDefault =
+    source === 'manual' &&
+    (entry.description === '' || (!previous && entry.description === undefined));
+  const payload = {
     transactionId: previous?.id || '',
     template,
     amount,
@@ -567,8 +575,9 @@ function composerInput(workbook, entry, previous, base, today, source) {
     currency,
     fxRateToBase,
     allowCurrencyConversion: entry.allowCurrencyConversion === true,
-    description:
-      previous && entry.description === undefined
+    description: useDefault
+      ? ''
+      : previous && entry.description === undefined
         ? base.description
         : text(entry.description, 'description', 500),
     primaryAccountId: primary.id,
@@ -577,6 +586,23 @@ function composerInput(workbook, entry, previous, base, today, source) {
     ...payeeFields(workbook, entry, previous, base),
     ...occurrenceFields(workbook, entry, previous)
   };
+  if (useDefault) {
+    // Generate exactly what the native form would post before matching duplicates.
+    // This preview has no persistence or ID service and does not mutate the book.
+    try {
+      payload.description = buildLegacyTransactionFromComposerFields(
+        workbook,
+        payload,
+        previous
+      ).description;
+    } catch {
+      stop(
+        'entry_failed',
+        'Check the transaction type, accounts, category and currency before posting.'
+      );
+    }
+  }
+  return payload;
 }
 
 // A category or memo correction to an existing purchase cannot create a second
@@ -589,7 +615,31 @@ function samePurchase(base, payload) {
   );
 }
 
-function findDuplicate(workbook, payload, source, reference, previous, confirmedDuplicateId) {
+function hasConfirmation(entry) {
+  return (
+    entry.confirmedDuplicateId !== undefined ||
+    entry.confirmedDuplicateIds !== undefined ||
+    entry.confirmedDuplicateRows !== undefined
+  );
+}
+
+function sameMatches(actual, expected, min, max) {
+  if (actual === undefined) return expected.length === 0;
+  return (
+    Array.isArray(actual) &&
+    actual.length >= min &&
+    actual.length <= max &&
+    actual.length === expected.length &&
+    new Set(actual).size === actual.length &&
+    actual.every((item) => expected.includes(item))
+  );
+}
+
+function findDuplicate(
+  workbook,
+  payload,
+  { source, reference, previous, entry, createdRows, replacements }
+) {
   const incoming =
     ['income_received', 'merchant_refund'].includes(payload.template) ||
     (payload.template === 'opening_balance' &&
@@ -646,17 +696,25 @@ function findDuplicate(workbook, payload, source, reference, previous, confirmed
     const differentSplit =
       (row.categorySplits?.length || payload.categorySplits?.length) &&
       !sameCategorySplits(row.categorySplits, payload.categorySplits);
+    const differentCategory =
+      !row.categorySplits?.length &&
+      !payload.categorySplits?.length &&
+      (row.categoryId || '') !== payload.categoryId;
     const differentBill =
       payload.recurringItemId &&
       (payload.recurringItemId !== row.recurringItemId ||
         payload.recurringOccurrenceDate !== row.recurringOccurrenceDate);
-    if (sameReference && (differentBill || (differentSplit && payload.categorySplits?.length)))
+    if (
+      sameReference &&
+      (differentCategory || differentBill || (differentSplit && payload.categorySplits?.length))
+    )
       stop('reference_conflict', 'The reference already identifies a different allocation.', {
         transactionId: row.id
       });
     if (sameReference) exact.push(row);
     else if (sameDay && sameDescription) {
       if (
+        differentCategory ||
         differentBill ||
         differentSplit ||
         (reference && row.reference) ||
@@ -671,27 +729,49 @@ function findDuplicate(workbook, payload, source, reference, previous, confirmed
     )
       possible.push(row);
   }
-  if (confirmedDuplicateId !== undefined) {
-    const candidates = [...exact, ...possible];
+  // Only persisted IDs are stable across retries. Refer to a newly staged
+  // sibling by its one-based input position, including in atomic replacements.
+  const candidates = [...exact, ...possible];
+  const candidateIds = [];
+  const candidateRows = [];
+  for (const row of candidates) {
+    if (createdRows.has(row.id)) candidateRows.push(createdRows.get(row.id));
+    else candidateIds.push(row.id);
+  }
+  replacements?.forEach((prior, index) => {
+    if (samePurchase(prior, payload)) candidateRows.push(index + 1);
+  });
+  const matches = {
+    ...(candidateIds.length ? { candidateIds: candidateIds.slice(0, 100) } : {}),
+    ...(candidateRows.length ? { candidateRows } : {})
+  };
+  if (hasConfirmation(entry)) {
+    const single = entry.confirmedDuplicateId !== undefined;
+    const ids = single ? [entry.confirmedDuplicateId] : entry.confirmedDuplicateIds;
     if (
-      candidates.length !== 1 ||
-      candidates[0].id !== text(confirmedDuplicateId, 'confirmedDuplicateId') ||
-      (reference && candidates[0].reference === reference)
+      (single && entry.confirmedDuplicateIds !== undefined) ||
+      !sameMatches(ids, candidateIds, single ? 1 : 2, 100) ||
+      !sameMatches(entry.confirmedDuplicateRows, candidateRows, 1, 99) ||
+      (reference && candidates.some((row) => row.reference === reference))
     )
       stop(
         'invalid_duplicate_confirmation',
-        'Verify the one matching ID. A source reference cannot be reused.'
+        'Verify all matching IDs and earlier rows. A source reference cannot be reused.',
+        matches
       );
     return null;
   }
   if (
+    (replacements && (candidateIds.length || candidateRows.length)) ||
     exact.length > 1 ||
     (!exact.length && possible.length) ||
     (exact.length && payload.transactionId)
   ) {
-    stop('possible_duplicate', 'Check the matching transaction before posting this batch.', {
-      candidateIds: [...exact, ...possible].slice(0, 10).map((row) => row.id)
-    });
+    stop(
+      'possible_duplicate',
+      'Check the matching transactions before posting this batch.',
+      matches
+    );
   }
   return exact[0];
 }
@@ -792,6 +872,7 @@ export function prepareChatEntries(workbook, args, { today, services = {} } = {}
   const changes = [];
   const result = { transactions: [], skipped: [] };
   const touched = new Set();
+  const createdRows = new Map();
   const statementRows = new Map();
   let staged = workbook;
   let rowNumber = 0;
@@ -802,8 +883,8 @@ export function prepareChatEntries(workbook, args, { today, services = {} } = {}
       if (args.statement !== undefined)
         stop('invalid_replacement', 'Keep replacements separate from statement imports.');
       const target = existingTarget(workbook, args.replaceTransactionId, touched);
-      // Compare possible duplicates against surviving records only. The core
-      // command checks the replacement rows against each other as well.
+      // The original will be replaced, so match against surviving records
+      // and earlier replacement inputs only.
       staged = { ...workbook, transactions: workbook.transactions.filter((row) => row !== target) };
     }
     for (const entry of entries) {
@@ -834,22 +915,26 @@ export function prepareChatEntries(workbook, args, { today, services = {} } = {}
         entry.reference === undefined
           ? previous?.reference || ''
           : text(entry.reference, 'reference');
+      const allowDuplicate = hasConfirmation(entry);
       const duplicate =
         !legacy &&
-        (!previous || entry.confirmedDuplicateId !== undefined || !samePurchase(base, payload)) &&
-        findDuplicate(staged, payload, source, reference, previous, entry.confirmedDuplicateId);
+        (!previous || allowDuplicate || !samePurchase(base, payload)) &&
+        findDuplicate(staged, payload, {
+          source,
+          reference,
+          previous,
+          entry,
+          createdRows,
+          replacements
+        });
       if (duplicate) {
-        if (replacements)
-          stop('possible_duplicate', 'A replacement would duplicate another transaction.', {
-            candidateIds: [duplicate.id]
-          });
         result.skipped.push({ row: rowNumber, reason: 'duplicate', transactionId: duplicate.id });
         if (source === 'statement') statementRows.set(duplicate.id, duplicate);
         continue;
       }
       if (!previous) verifyBillPayment(staged, payload, today);
       if (replacements) {
-        replacements.push({ ...payload, allowDuplicate: entry.confirmedDuplicateId !== undefined });
+        replacements.push({ ...payload, allowDuplicate });
         continue;
       }
       // The core command initializes its transaction container. Give it its
@@ -859,7 +944,7 @@ export function prepareChatEntries(workbook, args, { today, services = {} } = {}
         : submitManualTransactionCommand({ ...chatRecoveryWorkbook(staged) }, payload, {
             createId,
             now: services.now,
-            allowDuplicate: entry.confirmedDuplicateId !== undefined,
+            allowDuplicate,
             transactionBuilderServices: { createId }
           });
       if (!command.ok || !command.transaction) {
@@ -898,6 +983,7 @@ export function prepareChatEntries(workbook, args, { today, services = {} } = {}
       const before = staged;
       staged = applyPosting(before, command, after);
       touched.add(after.id);
+      if (!previous) createdRows.set(after.id, rowNumber);
       if (source === 'statement') statementRows.set(after.id, after);
       changes.push({ before, after: staged, transactionId: after.id });
       result.transactions.push(

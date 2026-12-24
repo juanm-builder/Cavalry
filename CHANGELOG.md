@@ -4,6 +4,7 @@ Notable user-visible and compatibility-relevant changes are recorded here. Relea
 
 ## 2.3.1 - 2026-12-24
 
+- Review selected CSV rows, look up individual record memos and check a statement difference in chat. Confirm separate purchases even when several rows match.
 - Finish pending workbook changes before opening another file or saving a copy. This keeps a slow ChatGPT edit from being overwritten by an older snapshot.
 - Includes the ChatGPT features listed below. Version 2.3.0 was tagged without a signed release. Existing workbooks open without a format migration.
 

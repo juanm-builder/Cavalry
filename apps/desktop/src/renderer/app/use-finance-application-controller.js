@@ -303,8 +303,11 @@ export function useFinanceApplicationController({
       const payload = asObject(source.payload);
       if (source.type === 'import/file-requested') {
         try {
+          const sourceWorkbook = workbookRef.current;
           const result = await ports.filePicker.openText(payload);
           if (result && result.ok) {
+            if (workbookRef.current !== sourceWorkbook)
+              return { ok: false, error: 'The open workbook changed. Select the CSV again.' };
             transactionActionRef.current?.({
               type: 'csv-import-preview',
               payload: {
@@ -577,6 +580,7 @@ export function useFinanceApplicationController({
       visibility,
       activeRouteId,
       storageIntent: executeStorageIntent,
+      getImportPreview: transaction.getImportPreview,
       show(page, recordId) {
         if (recordId) {
           const target = {
@@ -598,7 +602,15 @@ export function useFinanceApplicationController({
         } else navigate(page);
       }
     }),
-    [appearance, visibility, activeRouteId, executeStorageIntent, openAssistantReference, navigate]
+    [
+      appearance,
+      visibility,
+      activeRouteId,
+      executeStorageIntent,
+      openAssistantReference,
+      navigate,
+      transaction.getImportPreview
+    ]
   );
   const chat = useCavalryChat({
     desktop: chatDesktop,

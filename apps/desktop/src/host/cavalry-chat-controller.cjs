@@ -20,6 +20,7 @@ const launchChat = (url) =>
 const READ = new Set([
   'get_workbook_context',
   'read_notes',
+  'read_record_memo',
   'get_desktop_context',
   'find_transactions',
   'analyze_spending',

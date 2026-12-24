@@ -75,6 +75,7 @@ function validInput(value, schema = {}, depth = 0) {
     return (
       (!schema.type || schema.type === 'array') &&
       !(value.length < schema.minItems || value.length > schema.maxItems) &&
+      (!schema.uniqueItems || new Set(value).size === value.length) &&
       value.every((item) => validInput(item, schema.items, depth + 1))
     );
   }

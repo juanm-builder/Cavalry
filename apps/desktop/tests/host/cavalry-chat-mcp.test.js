@@ -458,6 +458,7 @@ describe.skipIf(process.platform === 'win32')('Cavalry local MCP subprocess', ()
       expect((await call('record_transactions', args)).result.replayed).toBe(true);
       const found = await call('find_transactions', { workbook_id, query: 'Lunch' });
       const transactionId = found.result.transactions[0].id;
+      expect(JSON.stringify(found)).not.toContain('Only on this Mac');
       const correction = await call('update_transaction', {
         workbook_id,
         revision: found.result.revision,
@@ -549,6 +550,15 @@ describe.skipIf(process.platform === 'win32')('Cavalry local MCP subprocess', ()
       expect((await getBook()).transactions[0]).toMatchObject({ id: transactionId, amount: 125 });
       expect((await call(overview.name)).result.position_at_end.net_worth).toBe(-125);
       expect(output).not.toContain('Only on this Mac');
+      const memo = await call('read_record_memo', {
+        workbook_id,
+        kind: 'transaction',
+        recordId: transactionId
+      });
+      expect(memo).toMatchObject({
+        ok: true,
+        result: { memo: 'Only on this Mac', revision: await revision(), masked: false }
+      });
     });
   });
 
@@ -689,6 +699,58 @@ describe.skipIf(process.platform === 'win32')('Cavalry local MCP subprocess', ()
     });
   });
 
+  it('accepts confirmed duplicate row numbers and saved IDs across a workbook reopen', async () => {
+    await withDisposableDesktop(async ({ today, mutate, getBook, reopen }) => {
+      const row = {
+        template: 'expense_paid',
+        primaryAccount: 'Cash',
+        category: 'General',
+        amount: 100,
+        date: today
+      };
+      const half = { ...row, amount: 50 };
+      const write = (id, entries, extra = {}) =>
+        mutate('record_transactions', id, { entries, ...extra });
+      const initial = await write('manual', [row]);
+      expect(initial).toMatchObject({ ok: true, result: { status: 'saved' } });
+      const original = await getBook();
+      expect(original.transactions[0].description).toBe('General paid');
+      const replace = { replaceTransactionId: original.transactions[0].id };
+      const warning = await write('review-halves', [half, half], replace);
+      expect(warning).toMatchObject({
+        ok: false,
+        error: { code: 'possible_duplicate', row: 2, candidateRows: [1] }
+      });
+      expect(await getBook()).toEqual(original);
+      const saved = await write(
+        'separate-halves',
+        [half, { ...half, confirmedDuplicateRows: warning.error.candidateRows }],
+        replace
+      );
+      expect(saved).toMatchObject({ ok: true, result: { status: 'saved' } });
+      expect(saved.result.revision_ids).toHaveLength(1);
+      await reopen();
+      const ids = (await getBook()).transactions.map((tx) => tx.id);
+      expect(ids).toHaveLength(2);
+      const review = await write('review-third', [half]);
+      expect(review).toMatchObject({
+        ok: false,
+        error: { code: 'possible_duplicate', candidateIds: ids }
+      });
+      const third = await write('third', [
+        { ...half, confirmedDuplicateIds: review.error.candidateIds }
+      ]);
+      expect(third).toMatchObject({ ok: true, result: { status: 'saved' } });
+      await reopen();
+      expect((await getBook()).transactions.map((tx) => tx.amount)).toEqual([50, 50, 50]);
+      const undo = await mutate('undo_change', 'undo-third', {
+        revision_id: third.result.revision_ids[0]
+      });
+      expect(undo.result.status).toBe('saved');
+      expect((await getBook()).transactions.map((tx) => tx.id)).toEqual(ids);
+    });
+  });
+
   it('uses one recovery point across an entire one-to-many replacement', async () => {
     await withDisposableDesktop(async ({ today, mutate, getBook, reopen }) => {
       const row = {
@@ -818,6 +880,20 @@ describe.skipIf(process.platform === 'win32')('Cavalry local MCP subprocess', ()
     expect((await request('tools/call', { ...context, arguments: [] })).error.code).toBe(-32602);
     for (const params of [
       { name: 'find_transactions', arguments: { workbook_id: 'demo', limit: 101 } },
+      { name: 'read_record_memo', arguments: { workbook_id: 'demo', kind: 'transaction' } },
+      ...[
+        { confirmedDuplicateIds: ['x', 'x'] },
+        { confirmedDuplicateRows: [0] },
+        { confirmedDuplicateRows: [1, 1] }
+      ].map((fields) => ({
+        name: 'record_transactions',
+        arguments: {
+          workbook_id: 'demo',
+          revision: 'rev',
+          request_id: 'invalid',
+          entries: [fields]
+        }
+      })),
       {
         name: 'delete_transactions',
         arguments: { workbook_id: 'demo', revision: 'rev', request_id: 'x', transactionIds: [''] }
