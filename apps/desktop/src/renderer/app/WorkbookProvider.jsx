@@ -217,6 +217,11 @@ export function WorkbookProvider({
           storageAttempt.status === 'fulfilled'
             ? storageAttempt.value
             : { ok: false, error: storageAttempt.reason?.message || String(storageAttempt.reason) };
+        if (storageResult?.fileSyncPending && !(cacheResult?.ok && cacheResult.durable)) {
+          throw new Error(
+            'The linked file sync is pending and Cavalry could not verify local recovery.'
+          );
+        }
         if ((storageResult && storageResult.ok) || (cacheResult?.ok && cacheResult.durable)) {
           saveStatusTracker.set('saved');
           dispatch({
@@ -246,6 +251,14 @@ export function WorkbookProvider({
           );
         }
         resolvedPorts.companion.publish({ workbook }).catch(() => {});
+        if (storageResult?.fileSyncPending) {
+          return {
+            ok: true,
+            durable: true,
+            fileSyncPending: true,
+            savedAt: cacheResult.savedAt || savedAt
+          };
+        }
         return storageResult && storageResult.ok
           ? storageResult
           : cacheResult?.durable

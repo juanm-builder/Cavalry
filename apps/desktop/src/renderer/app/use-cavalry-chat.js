@@ -119,7 +119,8 @@ export async function runChatRequest(
       !result.persistence?.durable
     )
       return uncertain();
-    return { ok: true, result: { changed: true } };
+    const { storage } = result.persistence;
+    return { ok: true, result: { changed: true, ...(storage ? { storage } : {}) } };
   } catch {
     return uncertain();
   }

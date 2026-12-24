@@ -72,6 +72,11 @@ export async function commitAssistantCommandResultDurably({
     persistence = {
       status: saved.cached === true ? 'cached' : 'saved',
       savedAt: asText(saved.savedAt),
+      ...(saved.fileSyncPending === true
+        ? { storage: 'file_sync_pending' }
+        : saved.fileUpdated === false
+          ? { storage: 'local_recovery' }
+          : {}),
       durable: true
     };
   }

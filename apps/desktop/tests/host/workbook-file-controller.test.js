@@ -385,6 +385,29 @@ describe('workbook file controller', () => {
     await invokeFileHandler(ipcMain, 'cavalry-files:save-active', {
       html: '<html>Recovered workbook</html>'
     });
-    expect(writeOptions).toEqual([{ skipBackup: true }]);
+    expect(writeOptions).toEqual([{ skipBackup: true, directorySyncTimeoutMs: 8000 }]);
+  });
+
+  it('bounds directory sync only for linked saves and forwards the pending state', async () => {
+    const options = [];
+    const { controller, ipcMain } = makeController({
+      persistenceService: {
+        async safeWriteWorkbookFile(_path, _html, opts) {
+          options.push(opts);
+          return opts.directorySyncTimeoutMs ? { ok: false, fileSyncPending: true } : { ok: true };
+        }
+      }
+    });
+    controller.setActiveWorkbookPath('/tmp/workbook.html');
+    const payload = { html: '<html>New</html>' };
+    expect(await invokeFileHandler(ipcMain, 'cavalry-files:save-active', payload)).toMatchObject({
+      ok: false,
+      fileSyncPending: true
+    });
+    expect(await invokeFileHandler(ipcMain, 'cavalry-files:save-as', payload)).toMatchObject({
+      ok: true
+    });
+    expect(options[0].directorySyncTimeoutMs).toBe(8000);
+    expect(options[1].directorySyncTimeoutMs).toBeUndefined();
   });
 });

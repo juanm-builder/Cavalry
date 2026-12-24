@@ -8,6 +8,59 @@ import {
 } from '@cavalry/finance-core/application/workbook/workbook-persistence-service.js';
 
 const pendingWritesByFileSystem = new WeakMap();
+const pendingDirectorySyncs = new WeakMap();
+
+async function syncDirectory(fileSystem, directoryPath) {
+  const directory = await fileSystem.open(directoryPath, 'r');
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
+  return true;
+}
+
+// macOS can stall opening a protected folder even after the file was synced
+// and renamed. Only the directory flush can outlive a linked-file save. It
+// never writes or removes a file, and it always closes a late directory handle.
+async function syncLinkedDirectory(fileSystem, directoryPath, timeoutMs) {
+  let pending = pendingDirectorySyncs.get(fileSystem);
+  if (!pending) {
+    pending = new Map();
+    pendingDirectorySyncs.set(fileSystem, pending);
+  }
+  const previous = pending.get(directoryPath);
+  if (previous) {
+    // Don't occupy another filesystem worker for each subsequent save. The
+    // existing flush started before this rename, so schedule one fresh flush.
+    previous.again = true;
+    return false;
+  }
+  const task = { again: false };
+  pending.set(directoryPath, task);
+  async function flush() {
+    try {
+      do {
+        task.again = false;
+        await syncDirectory(fileSystem, directoryPath);
+      } while (task.again);
+      return true;
+    } finally {
+      pending.delete(directoryPath);
+    }
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      flush(),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function getWorkbookIdentityFromText(text) {
   return deserializeWorkbookFromFile(text, { rejectInvalid: true }).workbook.id;
@@ -151,12 +204,6 @@ async function writeWorkbookFile(filePath, text, options) {
       });
     }
     await fileSystem.rename(tempPath, targetPath);
-    const directory = await fileSystem.open(pathApi.dirname(targetPath), 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
   } catch (error) {
     try {
       await fileSystem.rm(tempPath, { force: true });
@@ -166,9 +213,17 @@ async function writeWorkbookFile(filePath, text, options) {
     throw error;
   }
 
+  // Never time out the temporary file sync, backup, or rename. Save As and
+  // direct persistence callers still require full directory durability.
+  const directoryPath = pathApi.dirname(targetPath);
+  const synced =
+    options.directorySyncTimeoutMs > 0
+      ? await syncLinkedDirectory(fileSystem, directoryPath, options.directorySyncTimeoutMs)
+      : await syncDirectory(fileSystem, directoryPath);
   const stats = await fileSystem.stat(targetPath);
   return {
-    ok: true,
+    ok: synced,
+    ...(!synced ? { fileSyncPending: true } : {}),
     filePath: targetPath,
     savedAt: stats.mtime.toISOString(),
     backupPath: backup.created ? backup.backupPath : '',

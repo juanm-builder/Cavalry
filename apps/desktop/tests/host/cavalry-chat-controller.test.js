@@ -120,6 +120,29 @@ describe.skipIf(process.platform === 'win32')('Cavalry chat Unix socket and desk
     await rm(userDataDir, { recursive: true, force: true });
   });
 
+  it('preserves local recovery warnings on identical retries', async () => {
+    await bind();
+    const pending = await startRequest(write);
+    expect(await pending.dispatch({ action: 'prepare', delta, receipt })).toEqual({ ok: true });
+    await pending.dispatch({
+      action: 'respond',
+      response: { ok: true, result: { changed: true, storage: 'file_sync_pending' } }
+    });
+    const original = await pending.reply;
+    expect(original).toMatchObject({
+      ok: true,
+      result: {
+        status: 'saved',
+        storage: 'file_sync_pending',
+        message: expect.stringMatching(/Do not repeat/)
+      }
+    });
+    expect(await send(session, write)).toMatchObject({
+      ok: true,
+      result: { ...original.result, replayed: true }
+    });
+  });
+
   it('pins the original app after pairing even when a preview is running', async () => {
     await bind();
     const preview = controller;

@@ -41,6 +41,10 @@ function secretKey(key) {
 }
 
 // Persist finance data only. Do not journal HTTP envelopes, file attachments or provider credentials.
+function storageState(value) {
+  return ['file_sync_pending', 'local_recovery'].includes(value) ? { storage: value } : {};
+}
+
 function safeReceipt(receipt) {
   const text = JSON.stringify(receipt ?? null, (key, value) => {
     if (
@@ -162,9 +166,10 @@ function createCavalryChatJournal({ userDataDir } = {}) {
     );
     const marker = await readFile(directory, runId + '.commit', 1024, true);
     if (marker) {
-      const { recordHash, committedAt } = decode(marker);
+      const { recordHash, committedAt, storage } = decode(marker);
       requireValid(recordHash === hash(bytes), 'journal_corrupt');
       record.committedAt = committedAt;
+      Object.assign(record, storageState(storage));
     }
     return record;
   }
@@ -180,6 +185,7 @@ function createCavalryChatJournal({ userDataDir } = {}) {
       committedAt,
       transactionIds,
       undoOf,
+      ...storageState(record.storage),
       status: committedAt ? 'committed' : prepared ? 'prepared' : 'uncertain'
     };
   }
@@ -272,12 +278,16 @@ function createCavalryChatJournal({ userDataDir } = {}) {
     return result(record, true);
   }
 
-  async function commit({ workbookId, runId }) {
+  async function commit({ workbookId, runId, storage }) {
     const directory = await directoryFor(workbookId);
     const record = await readRun(directory, runId);
     requireValid(record, 'journal_missing');
     if (record.committedAt) return result(record);
-    const marker = { recordHash: hash(encode(record)), committedAt: new Date().toISOString() };
+    const marker = {
+      recordHash: hash(encode(record)),
+      committedAt: new Date().toISOString(),
+      ...storageState(storage)
+    };
     try {
       await publish(directory, runId + '.commit', encode(marker));
     } catch (error) {

@@ -234,6 +234,15 @@ function createCavalryChatController({
         ...record.receipt,
         changed: true,
         status: 'saved',
+        ...(record.storage
+          ? {
+              storage: record.storage,
+              message:
+                record.storage === 'file_sync_pending'
+                  ? 'Saved in Cavalry on this Mac. The linked file sync was still pending. Do not repeat this edit.'
+                  : 'Saved in Cavalry on this Mac. No linked file update was verified. Do not repeat this edit.'
+            }
+          : {}),
         run_id: record.runId,
         revision_ids: record.revisionIds,
         replayed
@@ -361,7 +370,13 @@ function createCavalryChatController({
         if (!task.prepared) result = uncertain();
         else {
           try {
-            result = saved(await journal.commit({ workbookId, runId: task.prepared.runId }));
+            result = saved(
+              await journal.commit({
+                workbookId,
+                runId: task.prepared.runId,
+                storage: result.result.storage
+              })
+            );
           } catch {
             result = uncertain();
           }

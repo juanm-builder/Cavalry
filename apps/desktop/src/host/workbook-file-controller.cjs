@@ -248,16 +248,18 @@ function createWorkbookFileController({
     return { ...result, recentWorkbooks: getRecentWorkbooks() };
   }
 
-  async function writeWorkbookFile(filePath, html) {
+  async function writeWorkbookFile(filePath, html, { activeSave = false } = {}) {
     const persistence = await loadWorkbookPersistenceService();
     const result = await persistence.safeWriteWorkbookFile(filePath, html, {
-      skipBackup: activeWorkbookRecoveredFromBackup && filePath === activeWorkbookPath
+      skipBackup: activeWorkbookRecoveredFromBackup && filePath === activeWorkbookPath,
+      ...(activeSave ? { directorySyncTimeoutMs: 8000 } : {})
     });
     if (filePath === activeWorkbookPath) {
       activeWorkbookRecoveredFromBackup = false;
     }
     return {
-      ok: true,
+      ok: result.ok !== false && !result.fileSyncPending,
+      ...(result.fileSyncPending ? { fileSyncPending: true } : {}),
       fileName: getFileName(filePath),
       savedAt: result.savedAt,
       backupFileName: result.backupPath ? getFileName(result.backupPath) : ''
@@ -374,7 +376,9 @@ function createWorkbookFileController({
             };
           }
         }
-        const writeResult = await writeWorkbookFile(targetPath, payload && payload.html);
+        const writeResult = await writeWorkbookFile(targetPath, payload && payload.html, {
+          activeSave: true
+        });
         touchRecentWorkbook(targetPath, { savedAt: writeResult.savedAt });
         await saveFileState();
         return { ...writeResult, recentWorkbooks: getRecentWorkbooks() };

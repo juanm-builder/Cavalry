@@ -43,6 +43,25 @@ async function chatSave(fileResult, cacheResult) {
 }
 
 describe('Chat desktop save receipts', () => {
+  it('reports a pending directory sync separately from an unwritten file', async () => {
+    expect(
+      await chatSave(
+        { ok: false, fileSyncPending: true, fileName: 'private.html' },
+        { ok: true, durable: true }
+      )
+    ).toMatchObject({
+      ok: true,
+      result: { status: 'saved_locally', fileSyncPending: true }
+    });
+  });
+  it.each([{ ok: false }, { ok: true }, { ok: false, durable: true }])(
+    'requires independently durable recovery while the linked file is still syncing',
+    async (cache) => {
+      expect(await chatSave({ ok: false, fileSyncPending: true }, cache)).toMatchObject({
+        ok: false
+      });
+    }
+  );
   it('only reports completion when the selected file was saved', async () => {
     expect(await chatSave({ ok: true, fileName: 'private.html' }, { ok: false })).toEqual({
       ok: true,

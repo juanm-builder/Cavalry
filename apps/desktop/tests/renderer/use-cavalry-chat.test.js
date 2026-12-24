@@ -82,6 +82,18 @@ function harness() {
 afterEach(cleanup);
 
 describe('Cavalry chat request orchestration', () => {
+  it.each([
+    [{ fileSyncPending: true }, 'file_sync_pending'],
+    [{ fileUpdated: false }, 'local_recovery']
+  ])(
+    'preserves storage limitations following a verified local save (%o)',
+    async (flags, storage) => {
+      const h = harness();
+      h.save.mockResolvedValueOnce({ ok: true, durable: true, ...flags });
+      expect(await h.post()).toEqual({ ok: true, result: { changed: true, storage } });
+    }
+  );
+
   it('answers in workbook time with the same revision until the workbook changes, without saving or journaling reads', async () => {
     const h = harness();
     const first = await h.context();

@@ -138,11 +138,22 @@ export async function runDesktopAction(workbook, args, context) {
   if (!result?.ok || result.canceled)
     return fail('operation_incomplete', 'Check Cavalry. The file operation did not complete.');
   if (operation === 'save') {
-    if ((result.cached || result.fileUpdated === false) && !result.durable)
+    if (
+      (result.cached || result.fileUpdated === false || result.fileSyncPending) &&
+      !result.durable
+    )
       return fail(
         'save_uncertain',
-        'Only a temporary cache was updated. Check Cavalry before retrying.'
+        'Could not verify a durable save. Check Cavalry before retrying.'
       );
+    if (result.fileSyncPending)
+      return success({
+        status: 'saved_locally',
+        operation,
+        fileSyncPending: true,
+        message:
+          'Saved to local recovery on this Mac. Cavalry is still waiting for the linked file’s directory sync.'
+      });
     if (result.fileUpdated === false || result.cached)
       return success({
         status: 'saved_locally',
