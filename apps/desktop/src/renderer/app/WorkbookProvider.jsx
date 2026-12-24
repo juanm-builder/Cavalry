@@ -12,6 +12,7 @@ import React, {
 } from 'react';
 
 import { createNullRendererPorts } from '../platform/ports.js';
+import { commitAssistantCommandResultDurably } from './assistant-command-commit.js';
 import {
   createWorkbookSessionState,
   hydrateWorkbookFromPorts,
@@ -20,6 +21,20 @@ import {
 import { createLatestWorkbookSaveScheduler } from './workbook-save-scheduler.js';
 
 const WorkbookContext = createContext(null);
+
+function useFileTransition(activeRef, operation) {
+  return useCallback(
+    async (...args) => {
+      activeRef.current += 1;
+      try {
+        return await operation(...args);
+      } finally {
+        activeRef.current -= 1;
+      }
+    },
+    [activeRef, operation]
+  );
+}
 
 function createSaveStatusTracker(initialStatus) {
   let status = initialStatus;
@@ -46,6 +61,8 @@ export function WorkbookProvider({
     createWorkbookSessionState
   );
   const currentWorkbookRef = useRef(state.workbook);
+  const pendingAssistantCommit = useRef(null);
+  const fileTransitions = useRef(0);
   const saveStatusTracker = useMemo(
     () => createSaveStatusTracker(initialSaveStatus),
     [initialSaveStatus]
@@ -67,6 +84,7 @@ export function WorkbookProvider({
 
   const applyHydrationResult = useCallback((result) => {
     if (result && result.status === 'loaded') {
+      currentWorkbookRef.current = result.workbook;
       dispatch({
         type: 'hydration/succeeded',
         workbook: result.workbook,
@@ -313,62 +331,103 @@ export function WorkbookProvider({
     () => createLatestWorkbookSaveScheduler({ performSave: performWorkbookSave }),
     [performWorkbookSave]
   );
-  const saveWorkbook = useCallback(
-    (workbook = currentWorkbookRef.current) => {
-      if (!workbook) return Promise.resolve({ ok: false, error: 'Workbook is required.' });
-      return saveScheduler.enqueue(workbook);
+  // The Assistant persists a candidate before applying it to the view. File actions
+  // must wait for both steps, or they can queue the old snapshot over the new one.
+  const commitAssistantWorkbook = useCallback(
+    async (options) => {
+      const base = options.currentWorkbook;
+      if (
+        fileTransitions.current ||
+        pendingAssistantCommit.current ||
+        base !== currentWorkbookRef.current
+      ) {
+        throw new Error('The workbook is changing. Check the current workbook and retry.');
+      }
+      const pending = { base };
+      pending.commit = commitAssistantCommandResultDurably({
+        ...options,
+        saveWorkbook(candidate) {
+          pending.candidate = candidate;
+          pending.saved = saveScheduler.enqueue(candidate);
+          return pending.saved;
+        }
+      });
+      pendingAssistantCommit.current = pending;
+      try {
+        return await pending.commit;
+      } finally {
+        pendingAssistantCommit.current = null;
+      }
     },
     [saveScheduler]
+  );
+  const enqueueWorkbookSave = useCallback(
+    async (workbook, options) => {
+      if (!workbook) return { ok: false, error: 'Workbook is required.' };
+      const pending = pendingAssistantCommit.current;
+      if (pending && (pending.base === workbook || pending.candidate === workbook)) {
+        try {
+          await pending.commit;
+        } catch {
+          return { ok: false, error: 'The pending workbook change could not be verified.' };
+        }
+        workbook = currentWorkbookRef.current;
+        if (!workbook || workbook.id !== pending.base.id) {
+          return { ok: false, error: 'The current workbook changed. Retry the save.' };
+        }
+        // A matching Save can share the verified write. Save As still needs its picker.
+        if (workbook === pending.candidate && !options?.perform) return pending.saved;
+      }
+      return saveScheduler.enqueue(workbook, options);
+    },
+    [saveScheduler]
+  );
+  const saveWorkbook = useCallback(
+    (workbook = currentWorkbookRef.current) => enqueueWorkbookSave(workbook),
+    [enqueueWorkbookSave]
   );
   const scheduleWorkbookSave = useCallback(
-    (workbook = currentWorkbookRef.current) => {
-      if (!workbook) return Promise.resolve({ ok: false, error: 'Workbook is required.' });
-      return saveScheduler.enqueue(workbook, { automatic: true });
-    },
-    [saveScheduler]
+    (workbook = currentWorkbookRef.current) => enqueueWorkbookSave(workbook, { automatic: true }),
+    [enqueueWorkbookSave]
   );
-  const saveWorkbookAs = useCallback(
-    (
-      workbook = state.workbook,
-      suggestedName = workbook && workbook.name ? `${workbook.name}.html` : 'cavalry-workbook.html'
-    ) => {
-      if (!workbook) return Promise.resolve({ ok: false, error: 'Workbook is required.' });
-      return saveScheduler.enqueue(workbook, {
+  const requestSaveAs = useCallback(
+    (workbook = currentWorkbookRef.current, suggestedName) =>
+      enqueueWorkbookSave(workbook, {
         perform: async (latestWorkbook, { hasAutomatic }) => {
-          const result = await performWorkbookSaveAs(latestWorkbook, suggestedName);
+          const name = suggestedName ?? `${latestWorkbook.name || 'cavalry-workbook'}.html`;
+          const result = await performWorkbookSaveAs(latestWorkbook, name);
           if (hasAutomatic && (!result || result.ok === false)) {
             await performWorkbookSave(latestWorkbook);
           }
           return result;
         }
-      });
-    },
-    [performWorkbookSave, performWorkbookSaveAs, saveScheduler, state.workbook]
-  );
-
-  useEffect(
-    () =>
-      resolvedPorts.lifecycle.onBeforeExit(async () => {
-        if (['idle', 'loading'].includes(state.hydration.status)) {
-          return {
-            ok: false,
-            error: 'Wait for your workbook to finish opening before closing Cavalry.'
-          };
-        }
-        // Await the latest snapshot, including changes made while an earlier save ran.
-        let result = await saveScheduler.flush();
-        let workbook = currentWorkbookRef.current;
-        while (workbook) {
-          result = await saveScheduler.enqueue(workbook);
-          if (!result?.ok)
-            return result || { ok: false, error: 'The workbook could not be saved.' };
-          if (workbook === currentWorkbookRef.current) break;
-          workbook = currentWorkbookRef.current;
-        }
-        return result;
       }),
-    [resolvedPorts, saveScheduler, state.hydration.status]
+    [enqueueWorkbookSave, performWorkbookSave, performWorkbookSaveAs]
   );
+  const saveWorkbookAs = useFileTransition(fileTransitions, requestSaveAs);
+
+  const saveBeforeExit = useCallback(async () => {
+    if (['idle', 'loading'].includes(state.hydration.status)) {
+      return {
+        ok: false,
+        error: 'Wait for your workbook to finish opening before closing Cavalry.'
+      };
+    }
+    // Await the latest snapshot, including changes made while an earlier save ran.
+    const pending = pendingAssistantCommit.current;
+    let result = pending ? await saveWorkbook(pending.base) : await saveScheduler.flush();
+    if (pending && (!result?.ok || pending.candidate === currentWorkbookRef.current)) return result;
+    let workbook = currentWorkbookRef.current;
+    while (workbook) {
+      result = await saveWorkbook(workbook);
+      if (!result?.ok) return result || { ok: false, error: 'The workbook could not be saved.' };
+      if (workbook === currentWorkbookRef.current) break;
+      workbook = currentWorkbookRef.current;
+    }
+    return result;
+  }, [saveScheduler, saveWorkbook, state.hydration.status]);
+  const beforeExit = useFileTransition(fileTransitions, saveBeforeExit);
+  useEffect(() => resolvedPorts.lifecycle.onBeforeExit(beforeExit), [beforeExit, resolvedPorts]);
 
   useEffect(() => {
     const flushPendingSave = () => {
@@ -415,7 +474,7 @@ export function WorkbookProvider({
     [applyHydrationResult, resolvedPorts]
   );
 
-  const openWorkbook = useCallback(async () => {
+  const requestOpen = useCallback(async () => {
     if (currentWorkbookRef.current) {
       const saved = await saveWorkbook(currentWorkbookRef.current);
       if (!saved?.ok)
@@ -463,7 +522,9 @@ export function WorkbookProvider({
     saveWorkbook
   ]);
 
-  const openRecentWorkbook = useCallback(
+  const openWorkbook = useFileTransition(fileTransitions, requestOpen);
+
+  const requestOpenRecent = useCallback(
     async (id) => {
       const recentId = String(id || '');
       if (!recentId || recentWorkbooks.openingId) {
@@ -505,6 +566,8 @@ export function WorkbookProvider({
       saveWorkbook
     ]
   );
+
+  const openRecentWorkbook = useFileTransition(fileTransitions, requestOpenRecent);
 
   useEffect(
     () =>
@@ -568,6 +631,7 @@ export function WorkbookProvider({
       setWorkbook,
       saveStatus: state.save.status,
       setSaveStatus,
+      commitAssistantWorkbook,
       saveWorkbook,
       scheduleWorkbookSave,
       saveWorkbookAs,
@@ -583,6 +647,7 @@ export function WorkbookProvider({
       closeOverlay: (id) => dispatch({ type: 'overlay/closed', id })
     }),
     [
+      commitAssistantWorkbook,
       openRecentWorkbook,
       openWorkbook,
       recentWorkbooks,

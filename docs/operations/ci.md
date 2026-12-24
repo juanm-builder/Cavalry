@@ -19,7 +19,9 @@ These artifacts are for certification and do not publish an update.
 
 ## Release
 
-`.github/workflows/desktop-release.yml` runs only for `v*` tags. It validates version agreement,
+Starting `.github/workflows/desktop-release.yml` from GitHub on `main` validates the source,
+creates an immutable tag and dispatches a separate run on that tag. Pushing a `v*` tag also
+starts a tag run. Only the tag run can sign a build. It validates version agreement,
 security rules, iCloud entitlements, tests, and generated notices before entering the credential-bearing
 signing environment. The production channel builds macOS Apple Silicon and Intel from the same
 immutable tag and uploads a draft release through the pinned Tauri action.

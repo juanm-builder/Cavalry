@@ -24,7 +24,6 @@ import {
 } from './advisor-application-adapter.js';
 import { useCommandExecutor } from './CommandExecutor.jsx';
 import { useWorkbookSession } from './WorkbookProvider.jsx';
-import { commitAssistantCommandResultDurably } from './assistant-command-commit.js';
 import { useAdvisorRuntimeState } from './use-advisor-runtime-state.js';
 import { useCategoryAwareRouteActions } from './use-category-aware-route-actions.js';
 import {
@@ -67,6 +66,7 @@ export function useFinanceApplicationController({
     openRecentWorkbook,
     recentWorkbooks,
     refreshRecentWorkbooks,
+    commitAssistantWorkbook,
     saveWorkbook,
     saveWorkbookAs,
     setWorkbook
@@ -541,12 +541,11 @@ export function useFinanceApplicationController({
       }
       setApplicationErrors([]);
       try {
-        return await commitAssistantCommandResultDurably({
+        return await commitAssistantWorkbook({
           result,
           currentWorkbook: workbookRef.current,
           getCurrentWorkbook:
             options.reason === 'chatgpt_changed' ? () => workbookRef.current : undefined,
-          saveWorkbook,
           now: () => ports.clock.now(),
           isSaveEvent: (event) => hasSaveEvent([translatedEvent(event)]),
           applyCommandResult: (committedResult) =>
@@ -567,7 +566,7 @@ export function useFinanceApplicationController({
         throw error;
       }
     },
-    [applyCommandResult, ports.clock, reportError, saveWorkbook]
+    [applyCommandResult, commitAssistantWorkbook, ports.clock, reportError]
   );
 
   const appearance = useAppearance();

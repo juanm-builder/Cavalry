@@ -290,6 +290,68 @@ describe('Tauri desktop release tooling', () => {
     expect(() => verifyGitHubReleaseSnapshot(published)).toThrow(/must remain a draft/i);
   });
 
+  it('dispatches the validated tag from main and reserves signing for the matching tag', () => {
+    const workflow = readFileSync(resolve('.github/workflows/desktop-release.yml'), 'utf8');
+    const step = (name) =>
+      workflow
+        .split(`      - name: ${name}\n`)[1]
+        .split('        run: |\n')[1]
+        .split(/\n(?= {0,9}\S)/)[0]
+        .replace(/^ {10}/gm, '');
+    const tag = `v${currentVersion}`;
+    const sha = 'a'.repeat(40);
+    const run = (name, overrides = {}, stub = '') =>
+      spawnSync('bash', ['-c', `${stub}\n${step(name)}`], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          RELEASE_TAG: tag,
+          GITHUB_EVENT_NAME: 'workflow_dispatch',
+          GITHUB_REF_TYPE: 'tag',
+          GITHUB_REF: `refs/tags/${tag}`,
+          GITHUB_SHA: sha,
+          EXPECTED_SOURCE: sha,
+          GITHUB_REPOSITORY: 'example/Cavalry',
+          ...overrides
+        }
+      });
+    const guard = 'Require the exact release ref';
+    expect(run(guard).status).toBe(0);
+    expect(
+      run(guard, { GITHUB_REF: 'refs/heads/main', GITHUB_REF_TYPE: 'branch', EXPECTED_SOURCE: '' })
+        .status
+    ).toBe(0);
+    expect(run(guard, { GITHUB_EVENT_NAME: 'push', EXPECTED_SOURCE: '' }).status).toBe(0);
+    expect(run(guard, { GITHUB_REF: 'refs/tags/v0.0.1' }).status).not.toBe(0);
+    expect(run(guard, { GITHUB_REF: 'refs/heads/other' }).status).not.toBe(0);
+    expect(run(guard, { EXPECTED_SOURCE: 'stale' }).status).not.toBe(0);
+    expect(run(guard, { RELEASE_TAG: 'v1.0.0-beta' }).status).not.toBe(0);
+    const dispatch = run(
+      'Dispatch the tag run',
+      {},
+      'gh() { test "$*" = "api --method POST --input - repos/example/Cavalry/actions/workflows/desktop-release.yml/dispatches" || return 1; cat; }'
+    );
+    expect(dispatch.status).toBe(0);
+    expect(JSON.parse(dispatch.stdout)).toEqual({ ref: tag, inputs: { tag, source: sha } });
+    const check = 'Match tag to exact source commit';
+    const stub = `gh() {
+      case "$*" in
+        *git/ref/tags/*) echo '{"type":"commit","sha":"${sha}"}' ;;
+        *releases?per_page=*) echo "$PUBLISHED" ;;
+        *) return 1 ;;
+      esac
+    }`;
+    expect(run(check, { PUBLISHED: 'v0.0.1' }, stub).status).toBe(0);
+    expect(run(check, { PUBLISHED: tag }, stub).status).not.toBe(0);
+    expect(run(check, { GITHUB_SHA: 'mismatch', PUBLISHED: '' }, stub).status).not.toBe(0);
+    expect(workflow.split('\n  dispatch-tag:')[1].split('\n  build:')[0]).toContain(
+      "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    );
+    expect(workflow.split('\n  build:')[1].split('    steps:')[0]).toContain(
+      "if: github.ref_type == 'tag'"
+    );
+  });
+
   it('pins native ARM and Intel runners and verifies the uploaded draft after both builds', () => {
     const workflow = readFileSync(resolve('.github/workflows/desktop-release.yml'), 'utf8');
 

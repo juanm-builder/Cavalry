@@ -7,11 +7,15 @@ on:
         description: 'Create a new stable tag on the validated main commit and build its signed draft (vMAJOR.MINOR.PATCH)'
         required: true
         type: string
+      source:
+        description: 'Leave blank when starting from main. The tag run receives the validated commit automatically.'
+        required: false
+        type: string
   push:
     tags: ['v*']
 
 concurrency:
-  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  group: desktop-release-${{ github.ref_type }}-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -23,10 +27,24 @@ permissions:
 jobs:
   validate:
     name: Validate immutable release input
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Require the exact release ref
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$EXPECTED_SOURCE" = "$GITHUB_SHA"
+          fi
+
       - name: Check out tagged source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -53,8 +71,7 @@ jobs:
           npm run test:e2e
           git diff --check
 
-  # A tag created by GITHUB_TOKEN does not trigger another push workflow.
-  # Build the frozen dispatch commit in this run. Never move an existing tag.
+  # Never move an existing tag. Both runs must resolve it to the tested commit.
   release-ref:
     name: Confirm release tag
     needs: validate
@@ -80,11 +97,43 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          target="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object')"
+          while [[ "$(jq -r .type <<<"$target")" == tag ]]; do
+            target="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .sha <<<"$target")" --jq '.object')"
+          done
+          test "$(jq -r .type <<<"$target")" = commit
+          test "$(jq -r .sha <<<"$target")" = "$GITHUB_SHA"
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name')"
+          if grep -Fxq "$RELEASE_TAG" <<<"$published"; then
+            echo "::error::This release was already published. Choose a new version."
+            exit 1
+          fi
+
+  # GITHUB_TOKEN tag creation does not trigger a push workflow. Explicitly
+  # dispatch from the verified tag so release-signing stays restricted to tags.
+  dispatch-tag:
+    name: Start protected build from release tag
+    needs: release-ref
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the tag run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -nc --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" \
+            '{ref:$tag,inputs:{tag:$tag,source:$sha}}' | \
+            gh api --method POST --input - "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-release.yml/dispatches"
 
   build:
     name: Build ${{ matrix.label }}
     needs: release-ref
+    if: github.ref_type == 'tag'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     permissions:
@@ -246,7 +295,9 @@ jobs:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: Cavalry ${{ env.RELEASE_TAG }}
           releaseBody: |
-            Signed Cavalry desktop release for macOS. Review both architectures, installers, updater assets, and notarization evidence before publishing.
+            Pair an open Cavalry workbook with ChatGPT to review your finances, correct split purchases, edit linked payments and undo changes. Existing workbooks open without a format migration.
+
+            Source commit `${{ github.sha }}`. Check the [build and notarization results](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for Apple Silicon and Intel before publishing.
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
