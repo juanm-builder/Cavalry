@@ -457,7 +457,7 @@ function AppearancePanel({ feedback }) {
   );
 }
 
-function AssistantPanel({ advisor, feedback, onAction }) {
+function AssistantPanel({ advisor, feedback, onAction, chat }) {
   const actions = useActionBindings();
   const advisorSettings = advisor.settings || {};
   const advisorToggle = advisor.toggle || {};
@@ -529,6 +529,63 @@ function AssistantPanel({ advisor, feedback, onAction }) {
           notice: statusLines.length ? '' : feedback?.notice || ''
         }}
       />
+      {chat ? (
+        <SettingsCard
+          headingId="settings-chatgpt-heading"
+          icon="hub"
+          title="ChatGPT Desktop"
+          trailing={
+            <StatusPill
+              icon={chat.connected ? 'check_circle' : 'link_off'}
+              tone={chat.connected ? 'good' : 'neutral'}
+            >
+              {chat.connected ? 'Connected' : 'Off'}
+            </StatusPill>
+          }
+        >
+          <div className="advisor-settings-form">
+            <p>
+              Allow connected chats to read and edit {chat.name} while it’s open, including
+              transactions, budgets, bills and Notes. ChatGPT receives the details it requests.
+              Cavalry saves a recovery point before each workbook change.
+            </p>
+            {chat.connected ? (
+              <p role="status">
+                {chat.lastRead ? (
+                  <>
+                    Last live read · {chat.lastRead.kind} ·{' '}
+                    {new Date(chat.lastRead.at).toLocaleString()} ·{' '}
+                    <strong>{chat.lastRead.code}</strong>
+                  </>
+                ) : (
+                  'Waiting for the first live read since connecting. Match the code here to the one in your answer.'
+                )}
+              </p>
+            ) : null}
+            <div className="advisor-settings-actions">
+              {chat.connected ? (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={chat.busy}
+                  onClick={chat.openChat}
+                >
+                  Ask in ChatGPT
+                </button>
+              ) : null}
+              <button
+                className={chat.connected ? 'btn' : 'btn btn-primary'}
+                type="button"
+                disabled={chat.busy}
+                onClick={chat.toggle}
+              >
+                {chat.connected ? 'Disconnect ChatGPT' : 'Connect ChatGPT'}
+              </button>
+              {chat.message ? <span role="status">{chat.message}</span> : null}
+            </div>
+          </div>
+        </SettingsCard>
+      ) : null}
       <SettingsCard
         headingId="settings-assistant-connection-heading"
         icon="hub"
@@ -930,7 +987,7 @@ function FilesPanel({ feedback, files, summaryItems }) {
   );
 }
 
-function SettingsRouteView({ model, onAction }) {
+function SettingsRouteView({ model, onAction, chat }) {
   const data = model || {};
   const requestedSection = SETTINGS_SECTIONS.some((section) => section.id === data.activeSection)
     ? data.activeSection
@@ -970,6 +1027,7 @@ function SettingsRouteView({ model, onAction }) {
           </SettingsTabPanel>
           <SettingsTabPanel activeSection={activeSection} id="settings-advisor">
             <AssistantPanel
+              chat={chat}
               advisor={advisor}
               feedback={feedbackFor('settings-advisor')}
               onAction={onAction}
@@ -998,10 +1056,10 @@ function SettingsRouteView({ model, onAction }) {
   );
 }
 
-export function SettingsRoute({ model, onAction }) {
+export function SettingsRoute({ model, onAction, chat }) {
   return (
     <ActionBindingProvider onAction={onAction}>
-      <SettingsRouteView model={model} onAction={onAction} />
+      <SettingsRouteView model={model} onAction={onAction} chat={chat} />
     </ActionBindingProvider>
   );
 }

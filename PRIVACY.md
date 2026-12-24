@@ -1,6 +1,6 @@
 # Privacy and data handling
 
-Last updated: 2026-08-28
+Last updated: 2026-12-24
 
 Cavalry is local-first, but optional features can send selected data to external services. This document describes the current repository behavior; it does not replace the privacy terms of Apple, GitHub, OpenAI, a configured model provider, or a tunnel provider.
 
@@ -18,6 +18,14 @@ note text or reviewed entries from the open workbook. The configured provider
 receives those pages, including any personal details written into the notes.
 
 The current code does not configure a general product-analytics or advertising service. A packaged app still makes ordinary network requests for update checks and the Material Symbols font stylesheet, and optional features add the requests described below.
+
+## ChatGPT workbook connection
+
+Connecting a workbook in Settings grants local clients running as the same Mac user access to its chat tools while the paired workbook ID is open. A copy with the same ID shares that grant. The optional private tunnel also lets the connected ChatGPT client call these tools. Keep tunnel access personal. Review app permissions and disconnect in Cavalry to revoke access.
+
+A client can request balances, transactions, counterparties, budget details, bill schedules, draft proposals, Notes text and device preferences. Tool results and files you attach in chat may reach the chat provider. The tools can modify records and settings, open native dialogs and access local change history. Edits can sync through iCloud when enabled. File paths, account credentials and the complete workbook file are outside the chat tool interface.
+
+Cavalry stores compressed workbook recovery data and receipts in **Chat Recovery** in local Application Support. Recovery excludes saved Advisor conversations. Notes and appearance have separate local recovery data. These records can contain personal information and have no separate encryption or automatic expiry. Disconnecting retains recovery history.
 
 ## iCloud workbook sync
 

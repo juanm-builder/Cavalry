@@ -454,10 +454,10 @@ function BudgetCategoryTable({
                         </PrivateValue>
                       ) : null}
                     </span>
-                  </span>
+                  </span>{' '}
                   <PrivateValue as="span" className="amount neutral">
                     {formatMoney(row.planned, currency)}
-                  </PrivateValue>
+                  </PrivateValue>{' '}
                   <PrivateValue
                     as="span"
                     className={`amount ${

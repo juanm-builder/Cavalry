@@ -80,8 +80,12 @@ async function openMicrophoneSettings() {
 }
 
 export function createTauriBridge() {
+  const chatPreview = import.meta.env.VITE_CAVALRY_CHAT_PREVIEW === '1';
   const lifecycle = createTauriLifecycleBridge();
-  const updates = createTauriUpdateBridge({ beforeExit: lifecycle.prepareToExit });
+  const updates = createTauriUpdateBridge({
+    beforeExit: lifecycle.prepareToExit,
+    enabled: !chatPreview && !import.meta.env.DEV
+  });
   const broker = getCavalryHostBroker();
   broker.subscribe('cavalry-command', (command) => {
     if (command === 'check-for-updates') void updates.checkForUpdates();
@@ -109,6 +113,9 @@ export function createTauriBridge() {
       onCommand: (callback) => subscribe('cavalry-command', callback)
     },
     companion: {
+      confirmReview: async (message) => (await window.confirm(message)) === true,
+      chat: (payload) => invoke('cavalry-companion:chat', payload),
+      onChatRequest: (callback) => subscribe('cavalry-companion:chat-request', callback),
       publishWorkbook: (payload) => invoke('cavalry-companion:publish-workbook', payload),
       getStatus: () => invoke('cavalry-companion:get-status'),
       onWorkbookUpdated: (callback) => subscribe('cavalry-companion:workbook-updated', callback),
@@ -133,6 +140,7 @@ export function createTauriBridge() {
       chooseLocalModel: (payload) => invoke('cavalry-advisor:choose-local-model', payload),
       chooseMmproj: (payload) => invoke('cavalry-advisor:choose-mmproj', payload),
       testConnection: (payload) => invoke('cavalry-advisor:test', payload),
+      confirmReview: async (message) => (await window.confirm(message)) === true,
       chat: (payload) => invoke('cavalry-advisor:chat', payload),
       runAgentTurn: (payload) => invoke('cavalry-advisor:agent', payload),
       getMicrophoneStatus,
@@ -142,25 +150,28 @@ export function createTauriBridge() {
       cancel: (payload) => invoke('cavalry-advisor:cancel', payload),
       onStatus: (callback) => subscribe('cavalry-advisor:status', callback)
     },
-    cloud: {
-      getState: () => invoke('cavalry-cloud:get-state'),
-      setConnection: (payload) => invoke('cavalry-cloud:set-connection', payload),
-      selectAccount: (payload) => invoke('cavalry-cloud:select-account', payload),
-      signOut: () => invoke('cavalry-cloud:sign-out'),
-      cancelAccountSignIn: () => invoke('cavalry-cloud:cancel-account-sign-in'),
-      listWorkbooks: () => invoke('cavalry-cloud:list-workbooks'),
-      uploadWorkbook: (payload) => invoke('cavalry-cloud:upload-workbook', payload),
-      downloadWorkbook: (payload) => invoke('cavalry-cloud:download-workbook', payload),
-      downloadConflictPackage: (payload) =>
-        invoke('cavalry-cloud:download-conflict-package', payload),
-      deleteWorkbook: (payload) => invoke('cavalry-cloud:delete-workbook', payload),
-      publishConflictNotice: (payload) => invoke('cavalry-cloud:publish-conflict-notice', payload),
-      clearConflictNotice: (payload) => invoke('cavalry-cloud:clear-conflict-notice', payload),
-      loadSyncState: (payload) => invoke('cavalry-cloud:load-sync-state', payload),
-      saveSyncState: (payload) => invoke('cavalry-cloud:save-sync-state', payload),
-      removeSyncState: (payload) => invoke('cavalry-cloud:remove-sync-state', payload),
-      onStateChanged: (callback) => subscribe('cavalry-cloud:state-changed', callback)
-    },
+    cloud: chatPreview
+      ? undefined
+      : {
+          getState: () => invoke('cavalry-cloud:get-state'),
+          setConnection: (payload) => invoke('cavalry-cloud:set-connection', payload),
+          selectAccount: (payload) => invoke('cavalry-cloud:select-account', payload),
+          signOut: () => invoke('cavalry-cloud:sign-out'),
+          cancelAccountSignIn: () => invoke('cavalry-cloud:cancel-account-sign-in'),
+          listWorkbooks: () => invoke('cavalry-cloud:list-workbooks'),
+          uploadWorkbook: (payload) => invoke('cavalry-cloud:upload-workbook', payload),
+          downloadWorkbook: (payload) => invoke('cavalry-cloud:download-workbook', payload),
+          downloadConflictPackage: (payload) =>
+            invoke('cavalry-cloud:download-conflict-package', payload),
+          deleteWorkbook: (payload) => invoke('cavalry-cloud:delete-workbook', payload),
+          publishConflictNotice: (payload) =>
+            invoke('cavalry-cloud:publish-conflict-notice', payload),
+          clearConflictNotice: (payload) => invoke('cavalry-cloud:clear-conflict-notice', payload),
+          loadSyncState: (payload) => invoke('cavalry-cloud:load-sync-state', payload),
+          saveSyncState: (payload) => invoke('cavalry-cloud:save-sync-state', payload),
+          removeSyncState: (payload) => invoke('cavalry-cloud:remove-sync-state', payload),
+          onStateChanged: (callback) => subscribe('cavalry-cloud:state-changed', callback)
+        },
     updates,
     lifecycle
   });

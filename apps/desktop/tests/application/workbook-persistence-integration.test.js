@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -29,6 +29,92 @@ afterEach(async () => {
 });
 
 describe('workbook persistence integration', () => {
+  it('keeps linked saves ordered while a protected directory open is stalled', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'linked.html');
+    const gate = Promise.withResolvers();
+    const flushed = Promise.withResolvers();
+    let opens = 0,
+      closes = 0;
+    const options = {
+      directorySyncTimeoutMs: 10,
+      fs: {
+        ...fs,
+        async open(target, ...args) {
+          if (target !== dir) return fs.open(target, ...args);
+          opens++;
+          await gate.promise;
+          return {
+            async sync() {},
+            async close() {
+              if (++closes === 2) flushed.resolve();
+            }
+          };
+        }
+      }
+    };
+    const first = safeWriteWorkbookFile(filePath, 'first', options);
+    const second = safeWriteWorkbookFile(filePath, 'second', options);
+    const third = safeWriteWorkbookFile(filePath, 'third', options);
+    const receipts = await Promise.all([first, second, third]);
+    for (const receipt of receipts)
+      expect(receipt).toMatchObject({ ok: false, fileSyncPending: true });
+    expect(opens).toBe(1);
+    expect(await readFile(filePath, 'utf8')).toBe('third');
+    expect(await readFile(filePath + '.bak', 'utf8')).toBe('second');
+    // A late close followed by one coalesced sync cannot overwrite the new file.
+    gate.resolve();
+    await flushed.promise;
+    expect(opens).toBe(2);
+    expect(await readFile(filePath, 'utf8')).toBe('third');
+    expect(await readFile(filePath + '.bak', 'utf8')).toBe('second');
+  });
+
+  it('does not time out or downgrade any failure before the linked file rename', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'original.html');
+    await writeFile(filePath, 'original');
+    await expect(
+      safeWriteWorkbookFile(filePath, 'invalid', {
+        directorySyncTimeoutMs: 5,
+        async beforeRename() {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error('rename blocked');
+        }
+      })
+    ).rejects.toThrow('rename blocked');
+    expect(await readFile(filePath, 'utf8')).toBe('original');
+    await expect(readFile(filePath + '.tmp', 'utf8')).rejects.toThrow();
+  });
+
+  it('keeps strict writes waiting for a directory flush and surfaces sync errors', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'strict.html');
+    let closed = false;
+    const fileSystem = {
+      ...fs,
+      async open(target, ...args) {
+        if (target !== dir) return fs.open(target, ...args);
+        return {
+          async sync() {
+            throw new Error('flush failed');
+          },
+          async close() {
+            closed = true;
+          }
+        };
+      }
+    };
+    await expect(safeWriteWorkbookFile(filePath, 'strict', { fs: fileSystem })).rejects.toThrow(
+      'flush failed'
+    );
+    expect(closed).toBe(true);
+    closed = false;
+    await expect(
+      safeWriteWorkbookFile(filePath, 'strict', { fs: fileSystem, directorySyncTimeoutMs: 8000 })
+    ).rejects.toThrow('flush failed');
+    expect(closed).toBe(true);
+  });
   it('serializes overlapping saves to one workbook while preserving its rolling backup', async () => {
     const dir = await makeTempDir();
     const filePath = path.join(dir, 'overlapping.html');

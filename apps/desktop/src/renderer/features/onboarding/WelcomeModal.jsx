@@ -16,7 +16,10 @@ const WELCOME_POINTS = Object.freeze([
     id: 'private',
     icon: 'lock',
     title: 'Choose where to save',
-    body: 'Keep your workbook on this Mac or turn on iCloud sync in Settings.'
+    body:
+      import.meta.env.VITE_CAVALRY_CHAT_PREVIEW === '1'
+        ? 'Cavalry Chat saves locally on this Mac. Open a copy to keep your original file untouched.'
+        : 'Keep your workbook on this Mac or turn on iCloud sync in Settings.'
   },
   {
     id: 'assistant',

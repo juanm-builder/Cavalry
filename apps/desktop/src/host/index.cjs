@@ -13,6 +13,7 @@ const { createCloudController } = require('./cloud-controller.cjs');
 const { createCloudKitAccountRouter } = require('./cloudkit-account-router.cjs');
 const { createCloudSyncStateStorage } = require('./cloud-sync-state-storage.cjs');
 const { createCompanionApiController } = require('./companion-api-controller.cjs');
+const { createCavalryChatController } = require('./cavalry-chat-controller.cjs');
 const deepLink = require('./deep-link.cjs');
 const { createDeepLinkController } = require('./deep-link-controller.cjs');
 const { createSafeStorage } = require('./safe-storage.cjs');
@@ -66,6 +67,7 @@ function appTitleForPlatform() {
 let shuttingDown = false;
 let advisorController = null;
 let companionApiController = null;
+let chatController = null;
 let cloudController = null;
 let nativeBridge = null;
 
@@ -86,6 +88,7 @@ async function shutdown(reason = 'shutdown') {
     // Best-effort process cleanup continues below.
   }
   try {
+    if (chatController) await chatController.stop();
     if (companionApiController) await companionApiController.stop();
   } catch (_error) {
     // Best effort.
@@ -194,6 +197,14 @@ async function start() {
   await workbookFileController.loadFileState();
   workbookFileController.registerFileHandlers();
   companionApiController.registerHandlers();
+  chatController = createCavalryChatController({
+    production: appTitleForPlatform() === 'Cavalry for Mac',
+    userDataDir,
+    ipcMain: router.ipcMain,
+    emit: router.sender.send,
+    assertTrustedSender
+  });
+  chatController.register();
   advisorController.registerHandlers();
   cloudController.registerHandlers();
   deepLinkController.register();

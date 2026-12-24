@@ -4,6 +4,10 @@ Cavalry is a local-first personal finance application for iPhone and Mac. The Ma
 
 > Cavalry organizes financial information. It does not provide financial, tax, legal, or investment advice.
 
+## Connect ChatGPT on Mac
+
+Choose **Settings → Assistant → ChatGPT Desktop** to pair one workbook. The [setup guide](docs/integrations/personal-advisor-plan.md) covers the local plugin, optional private tunnel, live read codes and undo. This feature is off until you connect.
+
 ## Repository map
 
 - `apps/desktop/` — Tauri desktop application, React renderer, isolated host sidecar, native configuration, and app tests.

@@ -19,6 +19,8 @@ Validate a tag with:
 npm run release:validate -- v2.1.0
 ```
 
+To create a tag from GitHub, open **Actions → Desktop Release → Run workflow** on `main` and enter the exact stable tag. The workflow validates that commit, checks that main has not moved, creates the tag and verifies its target before starting the two signed draft builds. Rerun failed jobs for the same commit. The tag push trigger also remains available.
+
 Tags are immutable. Never replace public files under an existing version; publish a higher fix-forward release.
 
 ## Release configuration and signing inputs

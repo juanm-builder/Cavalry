@@ -16,6 +16,7 @@ const DEFAULT_CONTEXT = Object.freeze({
   preferences: DEFAULT_APPEARANCE_PREFERENCES,
   themes: APPEARANCE_THEMES,
   densities: APPEARANCE_DENSITIES,
+  updatePreferences: noop,
   setTheme: noop,
   setCustomPalette: noop,
   resetCustomPalette: noop,
@@ -112,6 +113,7 @@ export function AppearanceProvider({ children, storage }) {
   const value = useMemo(
     () => ({
       preferences,
+      updatePreferences,
       themes,
       densities: APPEARANCE_DENSITIES,
       setTheme,
@@ -123,6 +125,7 @@ export function AppearanceProvider({ children, storage }) {
     }),
     [
       preferences,
+      updatePreferences,
       resetCustomPalette,
       setCustomPalette,
       setDensity,

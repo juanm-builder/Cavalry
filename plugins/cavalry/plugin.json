@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cavalry",
+  "version": "2.0.0",
+  "description": "Use the live Cavalry workbook on this Mac for finance questions, year-end reviews, spending, budgets and receipts. Check live data before answering. If unavailable, report the connection issue and stop.",
+  "license": "Apache-2.0",
+  "keywords": [
+    "cavalry",
+    "finance",
+    "annual review",
+    "bank statements",
+    "spending",
+    "budgets",
+    "receipts"
+  ],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Cavalry",
+        "shortDescription": "Review and update your live Cavalry workbook",
+        "longDescription": "Explore your ledger and balances, review the year, add, edit or remove transactions, organize budgets and undo changes. Match the read code in your answer to Cavalry on this Mac.",
+        "developerName": "Cavalry",
+        "category": "Productivity",
+        "logo": "./assets/icon.png",
+        "brandColor": "#2F6454",
+        "defaultPrompt": [
+          "How did I do financially this year?",
+          "Import this statement and skip purchases I already recorded.",
+          "What could I spend less on?"
+        ],
+        "capabilities": ["Read", "Write"]
+      }
+    }
+  }
+}

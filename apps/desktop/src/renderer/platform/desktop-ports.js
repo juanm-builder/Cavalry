@@ -225,6 +225,9 @@ function createCompanionPort(bridge) {
   }
 
   return {
+    chat: bridge?.chat,
+    confirmReview: bridge?.confirmReview,
+    onChatRequest: bridge?.onChatRequest,
     async publish(payload) {
       if (!(bridge && typeof bridge.publishWorkbook === 'function')) {
         return { ok: false, unavailable: true };

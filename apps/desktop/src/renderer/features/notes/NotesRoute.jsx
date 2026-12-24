@@ -4,16 +4,15 @@ import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { submitNotesBatchCommand } from './notes-controller.js';
 import { parseNotesWithAi } from './notes-ai-parser.js';
 import { parseNotesText, resolveNotesEntry } from './notes-parser.js';
-import {
-  withNotesBatchDuplicateReview,
-  withNotesDuplicateReview
-} from './notes-duplicate-review.js';
+import { withNotesDuplicateReview } from './notes-duplicate-review.js';
 import { ReviewEntry } from './NotesReviewEntry.jsx';
 import {
+  NOTES_BEFORE_CHANGE,
+  NOTES_DRAFT_CHANGED,
   readNotesDraft,
   writeNotesDraft,
   reconcileNotesDraft,
-  sourceKeys,
+  prepareNotesDraftEntries,
   transactionFingerprint
 } from './notes-draft-storage.js';
 
@@ -42,7 +41,7 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
   useLayoutEffect(() => {
     latestWorkbook.current = workbook;
   }, [workbook]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (entriesWorkbookId.current !== workbookId) {
       processRequest.current += 1;
       entriesWorkbookId.current = workbookId;
@@ -57,6 +56,26 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
     }
     setStorageFailed(draft.loadFailed || !writeNotesDraft(workbookId, draft));
   }, [draft, workbook, workbookId]);
+  useLayoutEffect(() => {
+    const beforeChange = (event) => {
+      if (event.detail?.workbookId !== workbookId) return;
+      if (processing || storageFailed || editingEntry || commitLock.current) event.preventDefault();
+    };
+    const changed = (event) => {
+      if (event.detail?.workbookId !== workbookId) return;
+      setDraft(readNotesDraft(latestWorkbook.current));
+      setNotice('Notes updated by ChatGPT.');
+      setError('');
+      setCanConfigureAi(false);
+      setUndoDraft(null);
+    };
+    window.addEventListener(NOTES_BEFORE_CHANGE, beforeChange);
+    window.addEventListener(NOTES_DRAFT_CHANGED, changed);
+    return () => {
+      window.removeEventListener(NOTES_BEFORE_CHANGE, beforeChange);
+      window.removeEventListener(NOTES_DRAFT_CHANGED, changed);
+    };
+  }, [processing, storageFailed, editingEntry, workbookId]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -118,20 +137,11 @@ export function NotesRoute({ advisor, workbook = {}, services = {}, onAction, on
         typeof services.createId === 'function'
           ? services.createId('notes_batch')
           : `notes-batch-${Date.now()}-${request}`;
-      const added = entries.filter((entry) => entry.transactionId);
-      const savedSources = new Set(added.map((entry) => entry.sourceKey).filter(Boolean));
-      const candidates = sourceKeys(result.entries).filter(
-        (entry) => !savedSources.has(entry.sourceKey)
-      );
-      const prepared = withNotesBatchDuplicateReview(
-        candidates.map((entry, index) => ({
-          ...withNotesDuplicateReview(
-            workbook,
-            resolveNotesEntry(workbook, entry, { keepInferenceIssues: true })
-          ),
-          id: `${batchId}-${index + 1}`,
-          transactionId: ''
-        }))
+      const { added, savedSources, prepared } = prepareNotesDraftEntries(
+        workbook,
+        entries,
+        result.entries,
+        batchId
       );
       setDraft((current) => ({
         ...current,

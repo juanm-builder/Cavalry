@@ -2,6 +2,12 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.0 - 2026-12-24
+
+- Pair an open workbook in Cavalry for Mac with the optional ChatGPT plugin. Check a live read code in Settings and undo a saved change or batch.
+- Search and edit split purchases, correct linked payments and reconcile bill schedules. Manage accounts, categories, budgets, draft reviews and Notes from chat.
+- Keep saved Advisor conversations out of chat recovery records. Protect later dependent changes during undo and prevent accidental switching to a preview workbook.
+
 ## 2.2.21 - 2026-12-15
 
 - Open chat history directly in Ask Cavalry. Resume a conversation, switch between workbooks and use the menu with a mouse or keyboard. The app warns you if local storage cannot save the conversation.

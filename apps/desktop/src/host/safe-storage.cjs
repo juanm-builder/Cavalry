@@ -10,7 +10,10 @@ const ENVELOPE_PREFIX = Buffer.from('CAVALRY1', 'ascii');
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
-const KEYCHAIN_SERVICE = 'com.juanmbuilder.cavalry.mac.credentials';
+const KEYCHAIN_SERVICE =
+  process.env.CAVALRY_APP_NAME === 'Cavalry Chat'
+    ? 'com.juanmbuilder.cavalry.chatpreview.credentials'
+    : 'com.juanmbuilder.cavalry.mac.credentials';
 // `security` reports errSecItemNotFound (-25300) through an 8-bit process exit status.
 const KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44;
 

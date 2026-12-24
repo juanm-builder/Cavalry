@@ -318,6 +318,18 @@ export async function commitCommand(environment, result, reason, dataFactory) {
       ]
     });
   }
+  // An explicit local staging adapter lets a batch validate each proposal before
+  // the host journals and commits the group. A proposal is never a save receipt.
+  if (changed && typeof environment.context.stageCommandResult === 'function') {
+    await environment.context.stageCommandResult(result, { reason });
+    return envelope(environment.toolName, environment.toolCallId, {
+      status: 'proposal_ready',
+      data,
+      warnings: asArray(result.warnings),
+      commitStatus: 'not_attempted',
+      verificationStatus: 'not_attempted'
+    });
+  }
   if (changed) {
     if (typeof environment.context.commitCommandResult !== 'function') {
       return failure(
