@@ -185,7 +185,9 @@ function accountCommand(type) {
       if (!check.ok || !check.matches)
         return fail(
           'statement_mismatch',
-          check.message || 'The statement differs from the ledger. No check was saved.'
+          check.ok
+            ? `${check.currency} ledger ${check.ledgerBalance}, statement ${check.statementBalance}, difference ${check.difference}. No check was saved.`
+            : check.message || 'The statement could not be verified.'
         );
       Object.assign(payload, { date: args.date, balance: args.balance });
       extra = { statement: check };

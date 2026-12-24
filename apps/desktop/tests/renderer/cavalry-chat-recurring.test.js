@@ -126,6 +126,63 @@ describe('Cavalry Chat tracker commands', () => {
     expect(discover(undo.workbook).occurrences.items[0].remaining).toBe(180);
   });
 
+  it('requires all matching IDs for a third identical partial payment on the same day', async () => {
+    const context = clock();
+    const payment = (extra = {}) =>
+      action('pay_bill', { ...due, date: today, amount: 100, ...extra });
+    const first = await staged(
+      context,
+      makeBasicSpendingWorkbook(),
+      action('create_bill', bill),
+      payment()
+    );
+    const firstId = first.workbook.transactions.at(-1).id;
+    expect(await run(context, first.workbook, payment())).toMatchObject({
+      ok: false,
+      error: { code: 'possible_duplicate', candidateIds: [firstId] }
+    });
+    const pending = await run(
+      context,
+      first.workbook,
+      payment({ confirmedDuplicateId: firstId }),
+      payment()
+    );
+    expect(pending.error.candidateIds).toEqual([firstId]);
+    expect(pending).not.toHaveProperty('changes');
+    const second = await staged(
+      context,
+      first.workbook,
+      payment({ confirmedDuplicateId: firstId })
+    );
+    const saved = reload(second.workbook);
+    expect(discover(saved).occurrences.items[0]).toMatchObject({
+      status: 'Partial',
+      remaining: 100
+    });
+    const ids = saved.recurringReconciliations.map((record) => record.transactionId);
+    expect(ids).toHaveLength(2);
+    expect(await run(context, saved, payment())).toMatchObject({
+      ok: false,
+      error: { code: 'possible_duplicate', candidateIds: ids }
+    });
+    for (const incomplete of [
+      { confirmedDuplicateId: firstId },
+      { confirmedDuplicateIds: [firstId, 'missing'] }
+    ])
+      expect(await run(context, saved, payment(incomplete))).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_duplicate_confirmation', candidateIds: ids }
+      });
+    const third = await staged(context, saved, payment({ confirmedDuplicateIds: ids }));
+    const completed = reload(third.workbook);
+    expect(completed.recurringReconciliations).toHaveLength(3);
+    expect(discover(completed).occurrences.items[0]).toMatchObject({
+      status: 'Paid',
+      remaining: 0
+    });
+    expect((await staged(context, completed, payment())).changes).toEqual([]);
+  });
+
   it.each([
     ['credit-card', 'subscriptions', 'expense_charged'],
     ['credit-card', 'credit-card-payment', 'debt_payment']

@@ -6,10 +6,17 @@ import { ledgerActions, ledgerDetails } from './cavalry-chat-ledger.js';
 import { budgetActions, budgetDetails } from './cavalry-chat-budgets.js';
 import { recurringActions, recurringDetails } from './cavalry-chat-recurring.js';
 import { workbookActions, workbookDetails } from './cavalry-chat-workbook.js';
+import { csvActions, csvDetails } from './cavalry-chat-csv.js';
 
 // Chat only sees the explicitly registered contracts. A new assistant or host command
 // cannot become available to a remote caller through the desktop's internal registry.
-const actions = { ...ledgerActions, ...budgetActions, ...recurringActions, ...workbookActions };
+const actions = {
+  ...ledgerActions,
+  ...budgetActions,
+  ...recurringActions,
+  ...workbookActions,
+  ...csvActions
+};
 const fail = (code, message) => ({ ok: false, error: { code, message } });
 
 function fieldsOnly(value, names) {
@@ -71,7 +78,7 @@ function valid(value, schema) {
   }
 }
 
-export function listChatActions(workbook, args = {}, { today, services } = {}) {
+export function listChatActions(workbook, args = {}, { today, services, desktop } = {}) {
   if (!workbook?.id) return fail('workbook_unavailable', 'Open a valid workbook in Cavalry.');
   const names = args?.names;
   if (
@@ -104,12 +111,19 @@ export function listChatActions(workbook, args = {}, { today, services } = {}) {
     const context = {
       today,
       services,
+      desktop,
       month: args.month,
       offset: args.offset ?? 0,
       query: args.query?.trim() ?? '',
       include_archived: args.include_archived ?? false
     };
-    for (const details of [ledgerDetails, budgetDetails, recurringDetails, workbookDetails]) {
+    for (const details of [
+      ledgerDetails,
+      budgetDetails,
+      recurringDetails,
+      workbookDetails,
+      csvDetails
+    ]) {
       Object.assign(result, details(workbook, requested, context));
     }
   }
@@ -119,7 +133,7 @@ export function listChatActions(workbook, args = {}, { today, services } = {}) {
 export async function prepareChatPlan(
   workbook,
   args,
-  { today, services = {}, confirmReview } = {}
+  { today, services = {}, confirmReview, desktop, isCurrent = () => true } = {}
 ) {
   if (!workbook?.id || !today || normalizeDateKey(today) !== today)
     return fail('workbook_unavailable', 'Open a valid workbook in Cavalry.');
@@ -130,9 +144,16 @@ export async function prepareChatPlan(
     args.actions.length > 20
   )
     return fail('invalid_arguments', 'Supply between 1 and 20 actions.');
+  if (
+    args.actions.length !== 1 &&
+    args.actions.some((action) => action?.name === 'apply_csv_import')
+  )
+    return fail('invalid_batch', 'Apply a CSV preview in a separate request.');
   const context = {
     today,
     confirmReview,
+    desktop,
+    isCurrent,
     services: {
       createId: services.createId,
       now: services.now,
@@ -141,6 +162,7 @@ export async function prepareChatPlan(
     }
   };
   let staged = workbook;
+  let csvGuard;
   const changes = [];
   const summaries = [];
   for (const [index, action] of args.actions.entries()) {
@@ -162,13 +184,23 @@ export async function prepareChatPlan(
       );
     const proposal = await run(staged, action.arguments, context);
     if (!proposal?.ok || proposal.workbook?.id !== workbook.id) {
-      return fail(
+      const failure = fail(
         proposal?.error?.code || 'action_failed',
         prefix +
           (chatLabel(proposal?.error?.message) || 'The requested action could not be staged.')
       );
+      const candidates = proposal?.error?.candidateIds;
+      if (action.name === 'pay_bill' && Array.isArray(candidates)) {
+        const existing = new Set(workbook.transactions.map((row) => row.id));
+        const ids = candidates
+          .filter((id) => typeof id === 'string' && existing.has(id))
+          .slice(0, 100);
+        if (ids.length) failure.error.candidateIds = ids;
+      }
+      return failure;
     }
     const next = proposal.workbook;
+    csvGuard = proposal.csvGuard;
     const changed = !equalChatValues(staged, next);
     summaries.push({
       name: action.name,
@@ -196,5 +228,11 @@ export async function prepareChatPlan(
         'The requested changes would break a workbook reference or payment match. Check related records and try again.'
       );
   }
-  return { ok: true, workbook: staged, changes, result: { actions: summaries } };
+  return {
+    ok: true,
+    workbook: staged,
+    changes,
+    result: { actions: summaries },
+    ...(csvGuard ? { csvGuard } : {})
+  };
 }

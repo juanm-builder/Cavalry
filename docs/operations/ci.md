@@ -6,7 +6,7 @@
 
 The workspace job installs with `npm ci`, refreshes the runtime dependency inventory, runs the repository gates, integration tests, renderer smoke, architecture checks, and whitespace validation.
 
-A separate macOS job runs `cargo check` against the Rust/Tauri host. Keeping this separate makes native compilation failures visible without mixing them with finance or renderer failures.
+A separate Intel Mac job runs the native Swift fixtures and checks the Rust/Tauri host and Swift bridge for both Apple Silicon and Intel. Each release build also runs its packaged sidecar on a Mac of the matching architecture.
 
 ## Full native build
 
@@ -19,7 +19,9 @@ These artifacts are for certification and do not publish an update.
 
 ## Release
 
-`.github/workflows/desktop-release.yml` runs only for `v*` tags. It validates version agreement,
+Starting `.github/workflows/desktop-release.yml` from GitHub on `main` validates the source,
+creates an immutable tag and dispatches a separate run on that tag. Pushing a `v*` tag also
+starts a tag run. Only the tag run can sign a build. It validates version agreement,
 security rules, iCloud entitlements, tests, and generated notices before entering the credential-bearing
 signing environment. The production channel builds macOS Apple Silicon and Intel from the same
 immutable tag and uploads a draft release through the pinned Tauri action.

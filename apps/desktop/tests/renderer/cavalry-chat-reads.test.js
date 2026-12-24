@@ -50,6 +50,68 @@ function compareAccountsScreen(workbook, args = {}) {
   return result;
 }
 
+describe('explicit record memo access', () => {
+  it('reads only a selected record and excludes account details, payee markers and long numbers', () => {
+    const book = makeBasicSpendingWorkbook();
+    const account = book.accounts.find((a) => a.group === 'asset');
+    account.note = 'Deposit 1234-5678';
+    account.details = { branch: 'never return' };
+    const tx = book.transactions[0];
+    tx.note = 'Paid in full\nCavalry payee: Shop';
+    book.counterparties = [{ id: 'c1', note: 'vendor' }];
+    book.recurringItems = [
+      { id: 'r1', note: 'usual', monthOverrides: { '2026-08': { note: 'special' } } }
+    ];
+    book.sheets = [
+      {
+        id: 's1',
+        monthKey: '2026-08',
+        budgets: [{ categoryId: 'food', note: 'limit' }],
+        budgetLineItems: [{ id: 'b1', note: 'item' }]
+      }
+    ];
+    const lookup = (kind, recordId, params) =>
+      read(book, 'read_record_memo', { kind, recordId, ...params });
+    const result = lookup('account', account.id);
+    expect(result).toMatchObject({ memo: 'Deposit ••••', masked: true, truncated: false });
+    expect(JSON.stringify(result)).not.toMatch(/never return|1234|Paid in full/);
+    expect(lookup('transaction', tx.id)).toMatchObject({ memo: 'Paid in full', masked: false });
+    expect(lookup('counterparty', 'c1').memo).toBe('vendor');
+    expect(lookup('bill', 'r1').memo).toBe('special');
+    expect(lookup('bill', 'r1', { month: '2026-07' }).memo).toBe('usual');
+    expect(lookup('budget', 'budget:s1:food').memo).toBe('limit');
+    expect(lookup('budget_item', 'b1', { month: '2026-08' }).memo).toBe('item');
+    account.note = 'n'.repeat(2001);
+    expect(lookup('account', account.id)).toMatchObject({
+      truncated: true,
+      memo: 'n'.repeat(2000)
+    });
+  });
+  it('rejects broad, ambiguous and cross-month requests', () => {
+    const book = makeMinimalWorkbook();
+    book.counterparties = [
+      { id: 'same', note: 'private' },
+      { id: 'same', note: 'other' }
+    ];
+    book.sheets = [
+      { id: 's1', monthKey: '2026-08', budgetLineItems: [{ id: 'item', note: 'private' }] }
+    ];
+    for (const args of [
+      {},
+      { kind: 'account', recordId: '' },
+      { kind: 'transaction', query: '*' },
+      { kind: 'counterparty', recordId: 'same' },
+      { kind: 'budget_item', recordId: 'item', month: '2026-07' },
+      { kind: 'bill', recordId: 'x', month: '2026-13' },
+      { kind: 'settings', recordId: 'password' }
+    ]) {
+      const result = readChatTool(book, 'read_record_memo', args, clock);
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).not.toContain('private');
+    }
+  });
+});
+
 describe('Cavalry desktop ChatGPT queries', () => {
   it('searches linked and fallback payees without searching unrelated memos or account numbers', () => {
     const workbook = makeBasicSpendingWorkbook();

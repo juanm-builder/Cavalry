@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { introducesBrokenLinks } from '../features/assistant/cavalry-chat-dependencies.js';
+import { csvStale } from '../features/assistant/cavalry-chat-csv.js';
 import { chatRecoveryWorkbook, encodeChatChanges } from '../../shared/cavalry-chat-delta.js';
 import {
   prepareChatDeletions,
@@ -58,7 +59,11 @@ export async function runChatRequest(
   if (name === 'get_desktop_context') return desktopContext(desktop);
   if (name === 'read_notes') return readChatNotes(workbook, args);
   if (name === 'list_financial_actions') return listChatActions(workbook, args, context);
-  if (['get_workbook_context', 'find_transactions', 'analyze_spending'].includes(name)) {
+  if (
+    ['get_workbook_context', 'find_transactions', 'analyze_spending', 'read_record_memo'].includes(
+      name
+    )
+  ) {
     return readChatTool(workbook, name, args, context);
   }
   if (revision !== context.revision) return stale();
@@ -68,7 +73,7 @@ export async function runChatRequest(
     workbook,
     name === 'apply_financial_actions' ? args.actions : null
   );
-  let next, recovery;
+  let next, recovery, csvGuard;
   if (name === 'undo_change') {
     const undo = await companion.chat({
       action: 'undo',
@@ -101,13 +106,16 @@ export async function runChatRequest(
     if (!staged.ok) return staged;
     if (!staged.changes.length) return { ok: true, result: { ...staged.result, changed: false } };
     next = staged.workbook;
+    csvGuard = staged.csvGuard;
     recovery = { receipt: staged.result, delta: encodeChatChanges(staged.changes) };
   }
   if (workbookRef.current !== workbook) return stale();
+  if (csvGuard && !csvGuard.isCurrent()) return csvStale();
   const prepared = await companion.chat({ action: 'prepare', id, ...recovery });
   if (!prepared.ok) return prepared;
   if (!draftCurrent()) return failure('notes_changed', 'Read Notes again before posting.');
   if (workbookRef.current !== workbook) return stale();
+  if (csvGuard && !csvGuard.begin()) return csvStale();
   try {
     const result = await commit(
       { ok: true, workbook: next, events: [] },
@@ -123,6 +131,8 @@ export async function runChatRequest(
     return { ok: true, result: { changed: true, ...(storage ? { storage } : {}) } };
   } catch {
     return uncertain();
+  } finally {
+    csvGuard?.finish();
   }
 }
 
@@ -130,6 +140,7 @@ const readLabels = {
   get_workbook_context: 'Accounts',
   get_desktop_context: 'Desktop settings',
   read_notes: 'Notes',
+  read_record_memo: 'Record memo',
   analyze_spending: 'Financial report',
   find_transactions: 'Transactions',
   list_financial_actions: 'Planning options'

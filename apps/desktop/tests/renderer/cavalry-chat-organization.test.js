@@ -107,7 +107,13 @@ describe('Chat organization and manual editor parity', () => {
     expect(JSON.stringify([plan.result, details])).not.toMatch(/Private|1234/);
     expect(
       await run(plan.workbook, ['check_statement', { account: row.id, date: today, balance: 202 }])
-    ).toMatchObject({ ok: false, error: { code: 'statement_mismatch' } });
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: 'statement_mismatch',
+        message: expect.stringContaining('PHP ledger 200, statement 202, difference 2')
+      }
+    });
     verifyUndo(book, plan);
   });
 

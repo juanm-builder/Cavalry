@@ -219,18 +219,30 @@ function payBill(workbook, args, context) {
     ...(debt ? { secondaryAccount: row.accountId } : {}),
     ...(row.recurringItem?.counterpartyId ? { payee: row.recurringItem.counterpartyId } : {}),
     ...Object.fromEntries(
-      ['note', 'fxRateToBase', 'allowCurrencyConversion', 'confirmedDuplicateId']
+      [
+        'note',
+        'fxRateToBase',
+        'allowCurrencyConversion',
+        'confirmedDuplicateId',
+        'confirmedDuplicateIds'
+      ]
         .filter((k) => Object.hasOwn(args, k))
         .map((k) => [k, args[k]])
     )
   };
   const staged = prepareChatEntries(workbook, { entries: [entry] }, context);
   if (!staged.ok) return staged;
-  if (!staged.changes.length)
-    return fail(
-      'possible_duplicate',
-      'An existing posting matches this payment. Inspect it before linking or recording another.'
-    );
+  if (!staged.changes.length) {
+    return {
+      ok: false,
+      error: {
+        code: 'possible_duplicate',
+        message:
+          'An existing posting matches this payment. Inspect it before linking or recording another.',
+        candidateIds: staged.result.skipped.map((entry) => entry.transactionId)
+      }
+    };
+  }
   const id = staged.changes[0].transactionId;
   if (
     !staged.workbook.recurringReconciliations?.some(
@@ -420,7 +432,16 @@ export const recurringActions = {
         },
         confirmedDuplicateId: string(
           'Only for an explicitly confirmed additional payment matching this ID.'
-        )
+        ),
+        confirmedDuplicateIds: {
+          type: 'array',
+          minItems: 2,
+          maxItems: 100,
+          uniqueItems: true,
+          items: string('Exact matching payment ID.', { minLength: 1, maxLength: 256 }),
+          description:
+            'All matching IDs, only after explicit confirmation of another separate payment.'
+        }
       },
       ['bill', 'occurrenceDate', 'date']
     ),

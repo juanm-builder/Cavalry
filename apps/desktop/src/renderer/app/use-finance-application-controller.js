@@ -24,7 +24,6 @@ import {
 } from './advisor-application-adapter.js';
 import { useCommandExecutor } from './CommandExecutor.jsx';
 import { useWorkbookSession } from './WorkbookProvider.jsx';
-import { commitAssistantCommandResultDurably } from './assistant-command-commit.js';
 import { useAdvisorRuntimeState } from './use-advisor-runtime-state.js';
 import { useCategoryAwareRouteActions } from './use-category-aware-route-actions.js';
 import {
@@ -67,6 +66,7 @@ export function useFinanceApplicationController({
     openRecentWorkbook,
     recentWorkbooks,
     refreshRecentWorkbooks,
+    commitAssistantWorkbook,
     saveWorkbook,
     saveWorkbookAs,
     setWorkbook
@@ -303,8 +303,11 @@ export function useFinanceApplicationController({
       const payload = asObject(source.payload);
       if (source.type === 'import/file-requested') {
         try {
+          const sourceWorkbook = workbookRef.current;
           const result = await ports.filePicker.openText(payload);
           if (result && result.ok) {
+            if (workbookRef.current !== sourceWorkbook)
+              return { ok: false, error: 'The open workbook changed. Select the CSV again.' };
             transactionActionRef.current?.({
               type: 'csv-import-preview',
               payload: {
@@ -541,12 +544,11 @@ export function useFinanceApplicationController({
       }
       setApplicationErrors([]);
       try {
-        return await commitAssistantCommandResultDurably({
+        return await commitAssistantWorkbook({
           result,
           currentWorkbook: workbookRef.current,
           getCurrentWorkbook:
             options.reason === 'chatgpt_changed' ? () => workbookRef.current : undefined,
-          saveWorkbook,
           now: () => ports.clock.now(),
           isSaveEvent: (event) => hasSaveEvent([translatedEvent(event)]),
           applyCommandResult: (committedResult) =>
@@ -567,7 +569,7 @@ export function useFinanceApplicationController({
         throw error;
       }
     },
-    [applyCommandResult, ports.clock, reportError, saveWorkbook]
+    [applyCommandResult, commitAssistantWorkbook, ports.clock, reportError]
   );
 
   const appearance = useAppearance();
@@ -578,6 +580,7 @@ export function useFinanceApplicationController({
       visibility,
       activeRouteId,
       storageIntent: executeStorageIntent,
+      getImportPreview: transaction.getImportPreview,
       show(page, recordId) {
         if (recordId) {
           const target = {
@@ -599,7 +602,15 @@ export function useFinanceApplicationController({
         } else navigate(page);
       }
     }),
-    [appearance, visibility, activeRouteId, executeStorageIntent, openAssistantReference, navigate]
+    [
+      appearance,
+      visibility,
+      activeRouteId,
+      executeStorageIntent,
+      openAssistantReference,
+      navigate,
+      transaction.getImportPreview
+    ]
   );
   const chat = useCavalryChat({
     desktop: chatDesktop,

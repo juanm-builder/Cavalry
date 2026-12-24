@@ -19,7 +19,9 @@ Validate a tag with:
 npm run release:validate -- v2.1.0
 ```
 
-To create a tag from GitHub, open **Actions → Desktop Release → Run workflow** on `main` and enter the exact stable tag. The workflow validates that commit, checks that main has not moved, creates the tag and verifies its target before starting the two signed draft builds. Rerun failed jobs for the same commit. The tag push trigger also remains available.
+Open **Actions → Desktop Release → Run workflow** on `main`. Enter the exact stable tag and leave the source field blank. The first run validates the commit, checks that main has not moved, creates the tag and verifies its target. It then starts a second run on that tag with the validated commit ID. Only the tag run can enter the signing environment.
+
+Follow the tag run through both Mac builds and the final draft asset check. The first run skips signing by design. To recover from a build failure, rerun the failed jobs on the tag run. Pushing a new release tag directly also starts a tag run.
 
 Tags are immutable. Never replace public files under an existing version; publish a higher fix-forward release.
 

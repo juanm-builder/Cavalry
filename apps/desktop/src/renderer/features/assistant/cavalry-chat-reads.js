@@ -1,5 +1,5 @@
-// Public projections for the local Cavalry plugin. Never return the workbook, postings,
-// notes, bank references, attachments, or the unfiltered output of an internal view model.
+// Public projections for the local Cavalry plugin. Only the dedicated exact-record
+// lookup can include a memo. Never return entire records or raw view models.
 import {
   buildBudgetSummary,
   buildCategorySpendingReport,
@@ -15,10 +15,12 @@ import {
   roundMoney,
   TRANSACTION_EVENT_KINDS
 } from '@cavalry/finance-core';
+import { getRecurringItemForMonth } from '@cavalry/finance-core/application/recurring/recurring-schedule.js';
 import { monthRows } from './cavalry-chat-occurrences.js';
 
 const FIELDS = {
   get_workbook_context: ['as_of_date', 'include_archived', 'offset'],
+  read_record_memo: ['kind', 'recordId', 'month'],
   analyze_spending: ['start_date', 'end_date'],
   find_transactions: [
     'start_date',
@@ -54,7 +56,7 @@ function label(value) {
 export { label as chatLabel };
 
 // When no counterparty exists, the chat composer stores a single generated
-// payee line at the end of the memo. Never search or return the memo itself.
+// payee line at the end of the memo. Ledger search only exposes that line.
 // Older chat postings used the shorter prefix. A manually entered "Payee:"
 // in a non-chat transaction is private text.
 export function chatPayeeSuffix(tx) {
@@ -68,6 +70,69 @@ export function chatPayeeSuffix(tx) {
 
 function iso(value) {
   return typeof value === 'string' && value !== '' && value === normalizeDateKey(value);
+}
+
+function recordMemo(workbook, { kind, recordId, month }, today) {
+  if (
+    typeof recordId !== 'string' ||
+    !recordId.trim() ||
+    recordId.length > 512 ||
+    (month !== undefined &&
+      (!['bill', 'budget', 'budget_item'].includes(kind) ||
+        typeof month !== 'string' ||
+        !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)))
+  )
+    return error('invalid_arguments', 'Choose one record by exact ID and a valid month if needed.');
+
+  let records;
+  switch (kind) {
+    case 'transaction':
+      records = workbook.transactions;
+      break;
+    case 'account':
+      records = workbook.accounts.filter((a) => ['asset', 'liability'].includes(a.group));
+      break;
+    case 'counterparty':
+      records = workbook.counterparties || [];
+      break;
+    case 'bill':
+      records = workbook.recurringItems || [];
+      break;
+    case 'budget':
+    case 'budget_item':
+      records = (workbook.sheets || []).flatMap((sheet) => {
+        const period =
+          sheet.monthKey || workbook.year + '-' + String(sheet.monthIndex + 1).padStart(2, '0');
+        if (month && period !== month) return [];
+        if (kind === 'budget_item')
+          return (sheet.budgetLineItems || []).filter(
+            (item) => !item.recurringItemId && !item.isRecurringBill && item.kind !== 'subscription'
+          );
+        return (sheet.budgets || []).map((b) => ({
+          id: 'budget:' + sheet.id + ':' + b.categoryId,
+          note: b.note
+        }));
+      });
+      break;
+    default:
+      return error('invalid_arguments', 'Choose a supported record kind.');
+  }
+  const matches = records.filter((record) => record.id === recordId);
+  if (matches.length !== 1)
+    return error('record_unavailable', 'Choose a single record from a fresh lookup.');
+  const record =
+    kind === 'bill' ? getRecurringItemForMonth(matches[0], month || today.slice(0, 7)) : matches[0];
+  const suffix = kind === 'transaction' ? chatPayeeSuffix(record) : null;
+  const original = typeof record.note === 'string' ? record.note.slice(0, suffix?.start) : '';
+  const masked = original.replace(/\d(?:[\s-]?\d){7,}/g, '••••');
+  return {
+    kind,
+    recordId,
+    ...(kind === 'bill' ? { month: month || today.slice(0, 7) } : {}),
+    memo: masked.slice(0, 2000),
+    masked: masked !== original,
+    truncated: masked.length > 2000
+  };
 }
 
 function monthIndex(date) {
@@ -587,9 +652,11 @@ export function readChatTool(workbook, name, args = {}, { today, revision } = {}
   const data =
     name === 'get_workbook_context'
       ? context(workbook, args, today)
-      : name === 'find_transactions'
-        ? findTransactions(workbook, args, today)
-        : analyzeSpending(workbook, args, today);
+      : name === 'read_record_memo'
+        ? recordMemo(workbook, args, today)
+        : name === 'find_transactions'
+          ? findTransactions(workbook, args, today)
+          : analyzeSpending(workbook, args, today);
   if (data.ok === false) return data;
   return {
     ok: true,

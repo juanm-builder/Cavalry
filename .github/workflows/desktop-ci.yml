@@ -46,7 +46,9 @@ jobs:
 
   rust-host:
     name: Rust and Swift Mac host
-    runs-on: macos-latest
+    # Run the Swift fixtures natively on Intel and compile both hosts. Signed
+    # releases additionally execute each packaged sidecar on its own architecture.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -67,6 +69,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Cache Cargo artifacts
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -75,7 +78,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/src-tauri/target
-          key: cargo-macos-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/src/cloudkit/*.swift') }}
+          key: cargo-macos-${{ runner.arch }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/src/cloudkit/*.swift') }}
 
-      - name: Check Rust host
-        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Check Rust and Swift hosts for Apple Silicon and Intel
+        run: |
+          cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
