@@ -14,6 +14,7 @@ function asText(value) {
 export async function commitAssistantCommandResultDurably({
   result,
   currentWorkbook,
+  getCurrentWorkbook,
   saveWorkbook,
   now,
   applyCommandResult,
@@ -54,6 +55,18 @@ export async function commitAssistantCommandResultDurably({
       const error = new Error(asText(saved?.error) || 'The workbook change could not be saved.');
       error.code = 'assistant_persistence_failed';
       error.persistence = saved || { ok: false, error: error.message };
+      throw error;
+    }
+    // A newer manual edit or another open workbook must never be replaced by
+    // a deferred save. The scheduler can coalesce writes during an active save.
+    if (
+      getCurrentWorkbook &&
+      (getCurrentWorkbook() !== currentWorkbook || (saved.cached && !saved.durable))
+    ) {
+      const error = new Error(
+        'Could not verify this save. Check the current workbook before retrying.'
+      );
+      error.code = 'assistant_save_uncertain';
       throw error;
     }
     persistence = {

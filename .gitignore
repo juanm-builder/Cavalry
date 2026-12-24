@@ -98,7 +98,10 @@ tools/llama-cpp-launcher/scripts/config.env
 cavalry-advisor-settings.json
 
 # Local AI/editor agent state. Repository-owned guidance belongs in tracked docs or .github.
-.agents/
+.agents/*
+!.agents/plugins/
+.agents/plugins/*
+!.agents/plugins/marketplace.json
 .aider*
 .claude/
 .codex/

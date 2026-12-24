@@ -3,6 +3,28 @@ import { describe, expect, it, vi } from 'vitest';
 import { commitAssistantCommandResultDurably } from '../../src/renderer/app/assistant-command-commit.js';
 
 describe('Assistant durable command commit', () => {
+  it.each(['manual edit', 'cache only'])(
+    'does not overwrite the view after an uncertain save (%s)',
+    async (scenario) => {
+      const original = { id: 'same' };
+      const applyCommandResult = vi.fn();
+      const updateCurrentWorkbook = vi.fn();
+      await expect(
+        commitAssistantCommandResultDurably({
+          result: { ok: true, workbook: { ...original, name: 'candidate' } },
+          currentWorkbook: original,
+          getCurrentWorkbook: () =>
+            scenario === 'manual edit' ? { ...original, name: 'newer' } : original,
+          saveWorkbook: async () => ({ ok: true, cached: scenario === 'cache only' }),
+          applyCommandResult,
+          updateCurrentWorkbook
+        })
+      ).rejects.toMatchObject({ code: 'assistant_save_uncertain' });
+      expect(applyCommandResult).not.toHaveBeenCalled();
+      expect(updateCurrentWorkbook).not.toHaveBeenCalled();
+    }
+  );
+
   it('persists the complete candidate before exposing it and removes redundant save effects', async () => {
     const order = [];
     const original = { id: 'workbook', transactions: [{ id: 'old' }] };

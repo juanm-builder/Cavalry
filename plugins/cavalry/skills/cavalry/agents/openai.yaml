@@ -1,0 +1,6 @@
+dependencies:
+  tools:
+    - type: 'mcp'
+      value: 'cavalry'
+      description: 'The live workbook paired in Cavalry on this Mac'
+      transport: 'stdio'

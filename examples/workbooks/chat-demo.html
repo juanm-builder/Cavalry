@@ -1,0 +1,1860 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cavalry Workbook Export</title>
+    <style>
+      body {
+        font-family: 'Courier New', monospace;
+        background: #0b0b0b;
+        color: #f3f3f3;
+        padding: 32px;
+        line-height: 1.6;
+      }
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+      }
+      pre {
+        background: #151515;
+        border: 1px solid #2a2a2a;
+        border-radius: 12px;
+        padding: 12px;
+        white-space: pre-wrap;
+      }
+      p {
+        color: #b9b9b9;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Cavalry Workbook Export</h1>
+      <p>Import this file back into Cavalry from Settings.</p>
+      <pre>
+Workbook: Cavalry Chat Demo
+Year: 2026
+Accounts: 15
+Transactions: 36</pre>
+      <script id="ledger-grove-export" type="application/json">
+        {
+          "id": "demo_chat_2026",
+          "version": 2,
+          "name": "Cavalry Chat Demo",
+          "year": 2026,
+          "currency": "PHP",
+          "createdAt": "2026-09-01T00:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "settings": {
+            "usdToBaseRate": 0,
+            "fileAutosave": {
+              "enabled": false,
+              "fileName": "",
+              "lastSavedAt": "",
+              "lastError": ""
+            },
+            "dashboardLayout": [],
+            "hiddenMonthlyMetrics": {},
+            "activeAdvisorThreadId": "",
+            "subscriptionReviewDecisions": {}
+          },
+          "plannerBuckets": [
+            {
+              "id": "demo_bucket_income",
+              "key": "income",
+              "name": "Income"
+            },
+            {
+              "id": "demo_bucket_expense",
+              "key": "other",
+              "name": "Other"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "demo_cash",
+              "name": "Cash",
+              "group": "asset",
+              "subtype": "cash",
+              "currency": "PHP",
+              "openedDate": "2026-09-01",
+              "isActive": true
+            },
+            {
+              "id": "demo_account_opening_equity",
+              "name": "Opening Balance Equity",
+              "group": "equity",
+              "subtype": "opening_balance",
+              "currency": "PHP",
+              "isSystem": true,
+              "isActive": true
+            },
+            {
+              "id": "demo_account_income",
+              "name": "Income",
+              "group": "income",
+              "subtype": "income",
+              "currency": "PHP",
+              "isActive": true
+            },
+            {
+              "id": "demo_account_expense",
+              "name": "General Expense",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "isActive": true
+            },
+            {
+              "id": "demo_checking",
+              "name": "Checking",
+              "group": "asset",
+              "subtype": "bank",
+              "currency": "PHP",
+              "isActive": true,
+              "openedDate": "2026-09-01"
+            },
+            {
+              "id": "demo_gcash",
+              "name": "GCash",
+              "group": "asset",
+              "subtype": "wallet",
+              "currency": "PHP",
+              "isActive": true,
+              "openedDate": "2026-09-01"
+            },
+            {
+              "id": "demo_card",
+              "name": "Demo Card",
+              "group": "liability",
+              "subtype": "credit_card",
+              "currency": "PHP",
+              "isActive": true,
+              "openedDate": "2026-09-01"
+            },
+            {
+              "id": "demo_posting_salary",
+              "name": "Salary",
+              "group": "income",
+              "subtype": "income",
+              "currency": "PHP",
+              "note": "Linked posting account for Salary",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_freelance",
+              "name": "Freelance",
+              "group": "income",
+              "subtype": "income",
+              "currency": "PHP",
+              "note": "Linked posting account for Freelance",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_groceries",
+              "name": "Groceries",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "note": "Linked posting account for Groceries",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_dining",
+              "name": "Dining",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "note": "Linked posting account for Dining",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_rent",
+              "name": "Rent",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "note": "Linked posting account for Rent",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_transport",
+              "name": "Transport",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "note": "Linked posting account for Transport",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_utilities",
+              "name": "Utilities",
+              "group": "expense",
+              "subtype": "expense",
+              "currency": "PHP",
+              "note": "Linked posting account for Utilities",
+              "isActive": true
+            },
+            {
+              "id": "demo_posting_card_payment",
+              "name": "Card Payment",
+              "group": "expense",
+              "subtype": "debt",
+              "currency": "PHP",
+              "note": "Linked posting account for Card Payment",
+              "isActive": true
+            }
+          ],
+          "categories": [
+            {
+              "id": "demo_category_income",
+              "name": "Income",
+              "type": "income",
+              "color": "#53d18f",
+              "currency": "PHP",
+              "linkedAccountId": "demo_account_income",
+              "plannerBucketId": "demo_bucket_income",
+              "isActive": true,
+              "icon": "",
+              "description": ""
+            },
+            {
+              "id": "demo_category_expense",
+              "name": "General",
+              "type": "expense",
+              "color": "#ef7f7f",
+              "currency": "PHP",
+              "linkedAccountId": "demo_account_expense",
+              "plannerBucketId": "demo_bucket_expense",
+              "isActive": true,
+              "icon": "",
+              "description": ""
+            },
+            {
+              "id": "demo_category_salary",
+              "name": "Salary",
+              "type": "income",
+              "color": "#267E69",
+              "icon": "payments",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_income",
+              "linkedAccountId": "demo_posting_salary"
+            },
+            {
+              "id": "demo_category_freelance",
+              "name": "Freelance",
+              "type": "income",
+              "color": "#477752",
+              "icon": "business_center",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_income",
+              "linkedAccountId": "demo_posting_freelance"
+            },
+            {
+              "id": "demo_category_groceries",
+              "name": "Groceries",
+              "type": "expense",
+              "color": "#4772B1",
+              "icon": "shopping_cart",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_groceries"
+            },
+            {
+              "id": "demo_category_dining",
+              "name": "Dining",
+              "type": "expense",
+              "color": "#BC7032",
+              "icon": "restaurant",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_dining"
+            },
+            {
+              "id": "demo_category_rent",
+              "name": "Rent",
+              "type": "expense",
+              "color": "#65539C",
+              "icon": "home",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_rent"
+            },
+            {
+              "id": "demo_category_transport",
+              "name": "Transport",
+              "type": "expense",
+              "color": "#197D85",
+              "icon": "directions_bus",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_transport"
+            },
+            {
+              "id": "demo_category_utilities",
+              "name": "Utilities",
+              "type": "expense",
+              "color": "#B44764",
+              "icon": "receipt_long",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_utilities"
+            },
+            {
+              "id": "demo_category_card_payment",
+              "name": "Card Payment",
+              "type": "debt",
+              "color": "#786496",
+              "icon": "credit_card",
+              "description": "",
+              "autoCategorizeRules": [],
+              "currency": "PHP",
+              "isActive": true,
+              "plannerBucketId": "demo_bucket_expense",
+              "linkedAccountId": "demo_posting_card_payment"
+            }
+          ],
+          "counterparties": [
+            {
+              "id": "demo_payee_1",
+              "name": "Demo Coffee",
+              "kind": "merchant",
+              "isActive": true
+            },
+            {
+              "id": "demo_payee_2",
+              "name": "Demo Market",
+              "kind": "merchant",
+              "isActive": true
+            },
+            {
+              "id": "demo_payee_3",
+              "name": "Demo Freelance",
+              "kind": "client",
+              "isActive": true
+            }
+          ],
+          "transactions": [
+            {
+              "id": "demo_txn_1_1",
+              "date": "2026-09-01",
+              "monthKey": "2026-09",
+              "template": "opening_balance",
+              "eventKind": "opening_balance",
+              "description": "Opening cash",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 5000,
+              "baseAmount": 5000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_1_0",
+                  "accountId": "demo_cash",
+                  "direction": "debit",
+                  "amount": 5000,
+                  "currency": "PHP",
+                  "baseAmount": 5000,
+                  "note": "Opening asset"
+                },
+                {
+                  "id": "demo_line_1_1",
+                  "accountId": "demo_account_opening_equity",
+                  "direction": "credit",
+                  "amount": 5000,
+                  "currency": "PHP",
+                  "baseAmount": 5000,
+                  "note": "Opening balance equity"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_2_2",
+              "date": "2026-09-01",
+              "monthKey": "2026-09",
+              "template": "opening_balance",
+              "eventKind": "opening_balance",
+              "description": "Opening checking balance",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 25000,
+              "baseAmount": 25000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_2_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 25000,
+                  "currency": "PHP",
+                  "baseAmount": 25000,
+                  "note": "Opening asset"
+                },
+                {
+                  "id": "demo_line_2_1",
+                  "accountId": "demo_account_opening_equity",
+                  "direction": "credit",
+                  "amount": 25000,
+                  "currency": "PHP",
+                  "baseAmount": 25000,
+                  "note": "Opening balance equity"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_3_3",
+              "date": "2026-09-01",
+              "monthKey": "2026-09",
+              "template": "opening_balance",
+              "eventKind": "opening_balance",
+              "description": "Opening GCash balance",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 10000,
+              "baseAmount": 10000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_3_0",
+                  "accountId": "demo_gcash",
+                  "direction": "debit",
+                  "amount": 10000,
+                  "currency": "PHP",
+                  "baseAmount": 10000,
+                  "note": "Opening asset"
+                },
+                {
+                  "id": "demo_line_3_1",
+                  "accountId": "demo_account_opening_equity",
+                  "direction": "credit",
+                  "amount": 10000,
+                  "currency": "PHP",
+                  "baseAmount": 10000,
+                  "note": "Opening balance equity"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_4_4",
+              "date": "2026-09-01",
+              "monthKey": "2026-09",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Studio payroll",
+              "reference": "",
+              "categoryId": "demo_category_salary",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 45000,
+              "baseAmount": 45000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_4_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_4_1",
+                  "accountId": "demo_posting_salary",
+                  "direction": "credit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_5_5",
+              "date": "2026-09-02",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Apartments",
+              "reference": "",
+              "categoryId": "demo_category_rent",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 14000,
+              "baseAmount": 14000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_5_0",
+                  "accountId": "demo_posting_rent",
+                  "direction": "debit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_5_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_6_6",
+              "date": "2026-09-04",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Market",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2680,
+              "baseAmount": 2680,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_6_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 2680,
+                  "currency": "PHP",
+                  "baseAmount": 2680,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_6_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2680,
+                  "currency": "PHP",
+                  "baseAmount": 2680,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_7_7",
+              "date": "2026-09-06",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Transit",
+              "reference": "",
+              "categoryId": "demo_category_transport",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 560,
+              "baseAmount": 560,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_7_0",
+                  "accountId": "demo_posting_transport",
+                  "direction": "debit",
+                  "amount": 560,
+                  "currency": "PHP",
+                  "baseAmount": 560,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_7_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 560,
+                  "currency": "PHP",
+                  "baseAmount": 560,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_8_8",
+              "date": "2026-09-10",
+              "monthKey": "2026-09",
+              "template": "expense_charged",
+              "eventKind": "purchase",
+              "description": "Demo Bistro",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 1090,
+              "baseAmount": 1090,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_8_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 1090,
+                  "currency": "PHP",
+                  "baseAmount": 1090,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_8_1",
+                  "accountId": "demo_card",
+                  "direction": "credit",
+                  "amount": 1090,
+                  "currency": "PHP",
+                  "baseAmount": 1090,
+                  "note": "Liability funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_9_9",
+              "date": "2026-09-13",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Utilities",
+              "reference": "",
+              "categoryId": "demo_category_utilities",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2200,
+              "baseAmount": 2200,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_9_0",
+                  "accountId": "demo_posting_utilities",
+                  "direction": "debit",
+                  "amount": 2200,
+                  "currency": "PHP",
+                  "baseAmount": 2200,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_9_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2200,
+                  "currency": "PHP",
+                  "baseAmount": 2200,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_10_10",
+              "date": "2026-09-16",
+              "monthKey": "2026-09",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Freelance",
+              "reference": "",
+              "categoryId": "demo_category_freelance",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2000,
+              "baseAmount": 2000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_10_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 2000,
+                  "currency": "PHP",
+                  "baseAmount": 2000,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_10_1",
+                  "accountId": "demo_posting_freelance",
+                  "direction": "credit",
+                  "amount": 2000,
+                  "currency": "PHP",
+                  "baseAmount": 2000,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_11_11",
+              "date": "2026-09-17",
+              "monthKey": "2026-09",
+              "template": "transfer",
+              "eventKind": "transfer",
+              "description": "Cash withdrawal",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2500,
+              "baseAmount": 2500,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_11_0",
+                  "accountId": "demo_cash",
+                  "direction": "debit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer destination"
+                },
+                {
+                  "id": "demo_line_11_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer source"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_12_12",
+              "date": "2026-09-20",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Pantry",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 1800,
+              "baseAmount": 1800,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_12_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 1800,
+                  "currency": "PHP",
+                  "baseAmount": 1800,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_12_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 1800,
+                  "currency": "PHP",
+                  "baseAmount": 1800,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_13_13",
+              "date": "2026-09-23",
+              "monthKey": "2026-09",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Coffee",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 450,
+              "baseAmount": 450,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_13_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 450,
+                  "currency": "PHP",
+                  "baseAmount": 450,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_13_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 450,
+                  "currency": "PHP",
+                  "baseAmount": 450,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_14_14",
+              "date": "2026-09-27",
+              "monthKey": "2026-09",
+              "template": "debt_payment",
+              "eventKind": "debt_principal_payment",
+              "description": "Demo Card repayment",
+              "reference": "",
+              "categoryId": "demo_category_card_payment",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 1090,
+              "baseAmount": 1090,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_14_0",
+                  "accountId": "demo_card",
+                  "direction": "debit",
+                  "amount": 1090,
+                  "currency": "PHP",
+                  "baseAmount": 1090,
+                  "note": "Liability reduction"
+                },
+                {
+                  "id": "demo_line_14_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 1090,
+                  "currency": "PHP",
+                  "baseAmount": 1090,
+                  "note": "Asset payment"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_15_15",
+              "date": "2026-10-01",
+              "monthKey": "2026-10",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Studio payroll",
+              "reference": "",
+              "categoryId": "demo_category_salary",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 45000,
+              "baseAmount": 45000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_15_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_15_1",
+                  "accountId": "demo_posting_salary",
+                  "direction": "credit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_16_16",
+              "date": "2026-10-02",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Apartments",
+              "reference": "",
+              "categoryId": "demo_category_rent",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 14000,
+              "baseAmount": 14000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_16_0",
+                  "accountId": "demo_posting_rent",
+                  "direction": "debit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_16_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_17_17",
+              "date": "2026-10-04",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Market",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2350,
+              "baseAmount": 2350,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_17_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 2350,
+                  "currency": "PHP",
+                  "baseAmount": 2350,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_17_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2350,
+                  "currency": "PHP",
+                  "baseAmount": 2350,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_18_18",
+              "date": "2026-10-06",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Transit",
+              "reference": "",
+              "categoryId": "demo_category_transport",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 750,
+              "baseAmount": 750,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_18_0",
+                  "accountId": "demo_posting_transport",
+                  "direction": "debit",
+                  "amount": 750,
+                  "currency": "PHP",
+                  "baseAmount": 750,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_18_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 750,
+                  "currency": "PHP",
+                  "baseAmount": 750,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_19_19",
+              "date": "2026-10-10",
+              "monthKey": "2026-10",
+              "template": "expense_charged",
+              "eventKind": "purchase",
+              "description": "Demo Bistro",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 1550,
+              "baseAmount": 1550,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_19_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 1550,
+                  "currency": "PHP",
+                  "baseAmount": 1550,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_19_1",
+                  "accountId": "demo_card",
+                  "direction": "credit",
+                  "amount": 1550,
+                  "currency": "PHP",
+                  "baseAmount": 1550,
+                  "note": "Liability funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_20_20",
+              "date": "2026-10-13",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Utilities",
+              "reference": "",
+              "categoryId": "demo_category_utilities",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2350,
+              "baseAmount": 2350,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_20_0",
+                  "accountId": "demo_posting_utilities",
+                  "direction": "debit",
+                  "amount": 2350,
+                  "currency": "PHP",
+                  "baseAmount": 2350,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_20_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2350,
+                  "currency": "PHP",
+                  "baseAmount": 2350,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_21_21",
+              "date": "2026-10-16",
+              "monthKey": "2026-10",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Freelance",
+              "reference": "",
+              "categoryId": "demo_category_freelance",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 3500,
+              "baseAmount": 3500,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_21_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 3500,
+                  "currency": "PHP",
+                  "baseAmount": 3500,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_21_1",
+                  "accountId": "demo_posting_freelance",
+                  "direction": "credit",
+                  "amount": 3500,
+                  "currency": "PHP",
+                  "baseAmount": 3500,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_22_22",
+              "date": "2026-10-17",
+              "monthKey": "2026-10",
+              "template": "transfer",
+              "eventKind": "transfer",
+              "description": "Cash withdrawal",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2500,
+              "baseAmount": 2500,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_22_0",
+                  "accountId": "demo_cash",
+                  "direction": "debit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer destination"
+                },
+                {
+                  "id": "demo_line_22_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer source"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_23_23",
+              "date": "2026-10-20",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Pantry",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2130,
+              "baseAmount": 2130,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_23_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 2130,
+                  "currency": "PHP",
+                  "baseAmount": 2130,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_23_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2130,
+                  "currency": "PHP",
+                  "baseAmount": 2130,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_24_24",
+              "date": "2026-10-23",
+              "monthKey": "2026-10",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Coffee",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 670,
+              "baseAmount": 670,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_24_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 670,
+                  "currency": "PHP",
+                  "baseAmount": 670,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_24_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 670,
+                  "currency": "PHP",
+                  "baseAmount": 670,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_25_25",
+              "date": "2026-10-27",
+              "monthKey": "2026-10",
+              "template": "debt_payment",
+              "eventKind": "debt_principal_payment",
+              "description": "Demo Card repayment",
+              "reference": "",
+              "categoryId": "demo_category_card_payment",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 1550,
+              "baseAmount": 1550,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_25_0",
+                  "accountId": "demo_card",
+                  "direction": "debit",
+                  "amount": 1550,
+                  "currency": "PHP",
+                  "baseAmount": 1550,
+                  "note": "Liability reduction"
+                },
+                {
+                  "id": "demo_line_25_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 1550,
+                  "currency": "PHP",
+                  "baseAmount": 1550,
+                  "note": "Asset payment"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_26_26",
+              "date": "2026-11-01",
+              "monthKey": "2026-11",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Studio payroll",
+              "reference": "",
+              "categoryId": "demo_category_salary",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 45000,
+              "baseAmount": 45000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_26_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_26_1",
+                  "accountId": "demo_posting_salary",
+                  "direction": "credit",
+                  "amount": 45000,
+                  "currency": "PHP",
+                  "baseAmount": 45000,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_27_27",
+              "date": "2026-11-02",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Apartments",
+              "reference": "",
+              "categoryId": "demo_category_rent",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 14000,
+              "baseAmount": 14000,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_27_0",
+                  "accountId": "demo_posting_rent",
+                  "direction": "debit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_27_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 14000,
+                  "currency": "PHP",
+                  "baseAmount": 14000,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_28_28",
+              "date": "2026-11-04",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Market",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2950,
+              "baseAmount": 2950,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_28_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 2950,
+                  "currency": "PHP",
+                  "baseAmount": 2950,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_28_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2950,
+                  "currency": "PHP",
+                  "baseAmount": 2950,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_29_29",
+              "date": "2026-11-06",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Transit",
+              "reference": "",
+              "categoryId": "demo_category_transport",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 840,
+              "baseAmount": 840,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_29_0",
+                  "accountId": "demo_posting_transport",
+                  "direction": "debit",
+                  "amount": 840,
+                  "currency": "PHP",
+                  "baseAmount": 840,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_29_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 840,
+                  "currency": "PHP",
+                  "baseAmount": 840,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_30_30",
+              "date": "2026-11-10",
+              "monthKey": "2026-11",
+              "template": "expense_charged",
+              "eventKind": "purchase",
+              "description": "Demo Bistro",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2220,
+              "baseAmount": 2220,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_30_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 2220,
+                  "currency": "PHP",
+                  "baseAmount": 2220,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_30_1",
+                  "accountId": "demo_card",
+                  "direction": "credit",
+                  "amount": 2220,
+                  "currency": "PHP",
+                  "baseAmount": 2220,
+                  "note": "Liability funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_31_31",
+              "date": "2026-11-13",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Utilities",
+              "reference": "",
+              "categoryId": "demo_category_utilities",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2475,
+              "baseAmount": 2475,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_31_0",
+                  "accountId": "demo_posting_utilities",
+                  "direction": "debit",
+                  "amount": 2475,
+                  "currency": "PHP",
+                  "baseAmount": 2475,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_31_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2475,
+                  "currency": "PHP",
+                  "baseAmount": 2475,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_32_32",
+              "date": "2026-11-16",
+              "monthKey": "2026-11",
+              "template": "income_received",
+              "eventKind": "income_received",
+              "description": "Demo Freelance",
+              "reference": "",
+              "categoryId": "demo_category_freelance",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2500,
+              "baseAmount": 2500,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_32_0",
+                  "accountId": "demo_checking",
+                  "direction": "debit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Income received"
+                },
+                {
+                  "id": "demo_line_32_1",
+                  "accountId": "demo_posting_freelance",
+                  "direction": "credit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Income category"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_33_33",
+              "date": "2026-11-17",
+              "monthKey": "2026-11",
+              "template": "transfer",
+              "eventKind": "transfer",
+              "description": "Cash withdrawal",
+              "reference": "",
+              "categoryId": "",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2500,
+              "baseAmount": 2500,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_33_0",
+                  "accountId": "demo_cash",
+                  "direction": "debit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer destination"
+                },
+                {
+                  "id": "demo_line_33_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2500,
+                  "currency": "PHP",
+                  "baseAmount": 2500,
+                  "note": "Transfer source"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_34_34",
+              "date": "2026-11-20",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Pantry",
+              "reference": "",
+              "categoryId": "demo_category_groceries",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2270,
+              "baseAmount": 2270,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_34_0",
+                  "accountId": "demo_posting_groceries",
+                  "direction": "debit",
+                  "amount": 2270,
+                  "currency": "PHP",
+                  "baseAmount": 2270,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_34_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2270,
+                  "currency": "PHP",
+                  "baseAmount": 2270,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_35_35",
+              "date": "2026-11-23",
+              "monthKey": "2026-11",
+              "template": "expense_paid",
+              "eventKind": "purchase",
+              "description": "Demo Coffee",
+              "reference": "",
+              "categoryId": "demo_category_dining",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 830,
+              "baseAmount": 830,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_35_0",
+                  "accountId": "demo_posting_dining",
+                  "direction": "debit",
+                  "amount": 830,
+                  "currency": "PHP",
+                  "baseAmount": 830,
+                  "note": "Category debit"
+                },
+                {
+                  "id": "demo_line_35_1",
+                  "accountId": "demo_cash",
+                  "direction": "credit",
+                  "amount": 830,
+                  "currency": "PHP",
+                  "baseAmount": 830,
+                  "note": "Asset funding"
+                }
+              ]
+            },
+            {
+              "id": "demo_txn_36_36",
+              "date": "2026-11-27",
+              "monthKey": "2026-11",
+              "template": "debt_payment",
+              "eventKind": "debt_principal_payment",
+              "description": "Demo Card repayment",
+              "reference": "",
+              "categoryId": "demo_category_card_payment",
+              "counterpartyId": "",
+              "recurringItemId": "",
+              "originalCurrency": "PHP",
+              "amount": 2220,
+              "baseAmount": 2220,
+              "fxRateToBase": 0,
+              "note": "",
+              "source": "manual",
+              "lines": [
+                {
+                  "id": "demo_line_36_0",
+                  "accountId": "demo_card",
+                  "direction": "debit",
+                  "amount": 2220,
+                  "currency": "PHP",
+                  "baseAmount": 2220,
+                  "note": "Liability reduction"
+                },
+                {
+                  "id": "demo_line_36_1",
+                  "accountId": "demo_checking",
+                  "direction": "credit",
+                  "amount": 2220,
+                  "currency": "PHP",
+                  "baseAmount": 2220,
+                  "note": "Asset payment"
+                }
+              ]
+            }
+          ],
+          "recurringItems": [],
+          "recurringReconciliations": [],
+          "sheets": [
+            {
+              "id": "demo_sheet_09",
+              "monthKey": "2026-09",
+              "monthIndex": 8,
+              "name": "2026-09",
+              "entries": [],
+              "budgetLineItems": [],
+              "budgets": [
+                {
+                  "categoryId": "demo_category_salary",
+                  "planned": 45000
+                },
+                {
+                  "categoryId": "demo_category_freelance",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_rent",
+                  "planned": 14000
+                },
+                {
+                  "categoryId": "demo_category_groceries",
+                  "planned": 5000
+                },
+                {
+                  "categoryId": "demo_category_dining",
+                  "planned": 2000
+                },
+                {
+                  "categoryId": "demo_category_utilities",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_transport",
+                  "planned": 1800
+                }
+              ]
+            },
+            {
+              "id": "demo_sheet_10",
+              "monthKey": "2026-10",
+              "monthIndex": 9,
+              "name": "2026-10",
+              "entries": [],
+              "budgetLineItems": [],
+              "budgets": [
+                {
+                  "categoryId": "demo_category_salary",
+                  "planned": 45000
+                },
+                {
+                  "categoryId": "demo_category_freelance",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_rent",
+                  "planned": 14000
+                },
+                {
+                  "categoryId": "demo_category_groceries",
+                  "planned": 5000
+                },
+                {
+                  "categoryId": "demo_category_dining",
+                  "planned": 2000
+                },
+                {
+                  "categoryId": "demo_category_utilities",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_transport",
+                  "planned": 1800
+                }
+              ]
+            },
+            {
+              "id": "demo_sheet_11",
+              "monthKey": "2026-11",
+              "monthIndex": 10,
+              "name": "2026-11",
+              "entries": [],
+              "budgetLineItems": [],
+              "budgets": [
+                {
+                  "categoryId": "demo_category_salary",
+                  "planned": 45000
+                },
+                {
+                  "categoryId": "demo_category_freelance",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_rent",
+                  "planned": 14000
+                },
+                {
+                  "categoryId": "demo_category_groceries",
+                  "planned": 5000
+                },
+                {
+                  "categoryId": "demo_category_dining",
+                  "planned": 2000
+                },
+                {
+                  "categoryId": "demo_category_utilities",
+                  "planned": 3000
+                },
+                {
+                  "categoryId": "demo_category_transport",
+                  "planned": 1800
+                }
+              ]
+            }
+          ],
+          "fxRates": [],
+          "assets": [],
+          "aiDrafts": [],
+          "externalDraftGroups": [],
+          "advisorDraftGroups": [],
+          "advisorThreads": [],
+          "checkpoints": [],
+          "migrationNotes": [],
+          "timezone": "Asia/Manila"
+        }
+      </script>
+    </main>
+  </body>
+</html>

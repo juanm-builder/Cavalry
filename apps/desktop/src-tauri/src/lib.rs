@@ -198,7 +198,10 @@ fn cloudkit_request_blocking(request: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn cloudkit_request(request: Value) -> Result<Value, String> {
+async fn cloudkit_request(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
+    if app.config().identifier == CHAT_PREVIEW_ID {
+        return Err("The standalone Cavalry Chat build uses local workbooks only.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || cloudkit_request_blocking(request))
         .await
         .map_err(|error| format!("The native CloudKit task stopped unexpectedly: {error}"))?
@@ -251,6 +254,8 @@ fn complete_exit(app: tauri::AppHandle, state: tauri::State<'_, ExitState>, allo
         app.exit(0);
     }
 }
+
+const CHAT_PREVIEW_ID: &str = "com.juanmbuilder.cavalry.chatpreview";
 
 fn legacy_user_data_dir() -> String {
     let home = env::var("HOME").unwrap_or_else(|_| ".".into());
@@ -342,6 +347,11 @@ fn spawn_host<R: Runtime>(
     state: Arc<HostState>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let package = app.package_info();
+    let user_data_dir = if app.config().identifier == CHAT_PREVIEW_ID {
+        app.path().app_data_dir()?.to_string_lossy().into_owned()
+    } else {
+        legacy_user_data_dir()
+    };
     let command = if cfg!(debug_assertions) {
         let host_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../dist/host/index.cjs");
         if !host_path.is_file() {
@@ -355,13 +365,20 @@ fn spawn_host<R: Runtime>(
     } else {
         app.shell().sidecar("cavalry-host")?
     }
-    .env("CAVALRY_APP_NAME", app_display_name())
+    .env(
+        "CAVALRY_APP_NAME",
+        if app.config().identifier == CHAT_PREVIEW_ID {
+            "Cavalry Chat"
+        } else {
+            app_display_name()
+        },
+    )
     .env("CAVALRY_APP_VERSION", package.version.to_string())
     .env(
         "CAVALRY_IS_PACKAGED",
         if cfg!(debug_assertions) { "0" } else { "1" },
     )
-    .env("CAVALRY_USER_DATA_DIR", legacy_user_data_dir());
+    .env("CAVALRY_USER_DATA_DIR", user_data_dir);
     let (mut events, child) = command.spawn()?;
     *state
         .child
@@ -479,10 +496,15 @@ fn handle_menu<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    let cloud_enabled = context.config().identifier != CHAT_PREVIEW_ID;
     let host_state = Arc::new(HostState::default());
     let managed_state = host_state.clone();
-    let _ = CLOUDKIT_HOST_STATE.set(host_state.clone());
-    unsafe { cavalry_cloudkit_set_event_callback(Some(handle_cloudkit_event)) };
+    // Even registering a nil callback initializes the native CloudKit store.
+    if cloud_enabled {
+        let _ = CLOUDKIT_HOST_STATE.set(host_state.clone());
+        unsafe { cavalry_cloudkit_set_event_callback(Some(handle_cloudkit_event)) };
+    }
 
     let app = tauri::Builder::default()
         // Register first so deep-link launches reach the already-running Mac app.
@@ -541,7 +563,7 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Cavalry");
 
     app.run(|app_handle, event| match event {
@@ -570,7 +592,9 @@ pub fn run() {
         }
         _ => {}
     });
-    unsafe { cavalry_cloudkit_set_event_callback(None) };
+    if cloud_enabled {
+        unsafe { cavalry_cloudkit_set_event_callback(None) };
+    }
 }
 
 #[cfg(test)]

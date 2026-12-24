@@ -1,9 +1,20 @@
 import { resolveNotesEntry } from './notes-parser.js';
-import { withNotesDuplicateReview } from './notes-duplicate-review.js';
+import {
+  withNotesBatchDuplicateReview,
+  withNotesDuplicateReview
+} from './notes-duplicate-review.js';
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
 const asString = (value) => String(value == null ? '' : value);
-const draftKey = (id) => `cavalry.notes.draft.${id || 'workbook'}`;
+export const draftKey = (id) => `cavalry.notes.draft.${id || 'workbook'}`;
+export const NOTES_BEFORE_CHANGE = 'cavalry:notes-before-change';
+export const NOTES_DRAFT_CHANGED = 'cavalry:notes-draft-changed';
+
+// A chat post and its undo change only the ledger. The stable ID lets Notes
+// project the posted row (or the original draft) even after closing the app.
+export function noteTransactionId(entry) {
+  return /^[A-Za-z0-9_.:-]{1,180}$/.test(entry.id) ? `txn_notes_${entry.id}` : '';
+}
 
 export function readNotesDraft(workbook) {
   try {
@@ -30,7 +41,17 @@ export function readNotesDraft(workbook) {
 
 export function writeNotesDraft(workbookId, draft) {
   try {
-    window.localStorage.setItem(draftKey(workbookId), JSON.stringify(draft));
+    const key = draftKey(workbookId);
+    const previous = window.localStorage.getItem(key);
+    let chatRecovery;
+    if (previous) {
+      try {
+        chatRecovery = JSON.parse(previous)?.chatRecovery;
+      } catch {
+        // A user can replace an unreadable draft by typing a new one.
+      }
+    }
+    window.localStorage.setItem(key, JSON.stringify({ ...draft, chatRecovery }));
     return true;
   } catch {
     return false;
@@ -49,6 +70,23 @@ export function sourceKeys(entries) {
     occurrences.set(source, occurrence);
     return { ...entry, sourceKey: `${source}:${occurrence}` };
   });
+}
+
+export function prepareNotesDraftEntries(workbook, entries, parsed, batchId) {
+  const added = entries.filter((entry) => entry.transactionId);
+  const savedSources = new Set(added.map((entry) => entry.sourceKey).filter(Boolean));
+  const candidates = sourceKeys(parsed).filter((entry) => !savedSources.has(entry.sourceKey));
+  const prepared = withNotesBatchDuplicateReview(
+    candidates.map((entry, index) => ({
+      ...withNotesDuplicateReview(
+        workbook,
+        resolveNotesEntry(workbook, entry, { keepInferenceIssues: true })
+      ),
+      id: `${batchId}-${index + 1}`,
+      transactionId: ''
+    }))
+  );
+  return { added, savedSources, prepared };
 }
 
 export function transactionFingerprint(transaction) {
@@ -116,8 +154,19 @@ export function reconcileEntries(workbook, entries) {
     ])
   );
   return asArray(entries)
-    .map((entry) => {
+    .map((stored) => {
+      let entry = stored;
       if (!entry || typeof entry !== 'object' || !asString(entry.id)) return null;
+      const linkedId = noteTransactionId(entry);
+      if (
+        linkedId &&
+        (!entry.transactionId || (entry.transactionId === linkedId && entry.chatPendingEntry))
+      ) {
+        entry = entry.chatPendingEntry || entry;
+        const posted = transactionsById.get(linkedId);
+        if (posted)
+          return entryFromTransaction(workbook, posted, { ...entry, chatPendingEntry: entry });
+      }
       const transactionId = asString(entry.transactionId);
       if (transactionId) {
         const transaction = transactionsById.get(transactionId);
@@ -130,7 +179,7 @@ export function reconcileEntries(workbook, entries) {
 }
 
 export function reconcileNotesDraft(workbook, draft) {
-  const entries = reconcileEntries(workbook, draft.entries);
+  const entries = withNotesBatchDuplicateReview(reconcileEntries(workbook, draft.entries));
   const editingEntry =
     draft.editingEntry && entries.some((entry) => entry.id === draft.editingEntry.id)
       ? draft.editingEntry

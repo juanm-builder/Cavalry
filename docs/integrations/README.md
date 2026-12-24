@@ -3,6 +3,7 @@
 Advisor, Companion API, Custom GPT, checkpointed apply, cloud/sync, and local-model support are optional or experimental unless a feature document says otherwise.
 
 - [`beta-integrations.md`](beta-integrations.md) — integration index and support status.
+- [@Cavalry in ChatGPT Desktop](personal-advisor-plan.md) — Mac connection for receipts, statements, spending reviews and reversible edits.
 - [`companion-api-overview.md`](companion-api-overview.md) — Companion API entry point.
 - [`companion-api-local-dev.md`](companion-api-local-dev.md) — local server operation.
 - [`companion-api-gpt-actions.md`](companion-api-gpt-actions.md) — Custom GPT action contract.

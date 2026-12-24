@@ -85,6 +85,8 @@ export function shouldMigrateLegacyRecurringLineItem(item, category) {
   if (!(item && category && category.type === 'expense') || item.isActive === false) {
     return false;
   }
+  // A dated, explicitly one-off plan must survive reopening even if its label looks like a bill.
+  if (item.kind === 'manual' && !item.isRecurringBill && !item.recurringItemId) return false;
   const name = asString(item.name).toLowerCase();
   const note = asString(item.note).toLowerCase();
   if (name === 'general plan' && note === 'created from category planned amount') {

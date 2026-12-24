@@ -1,0 +1,21 @@
+{
+  "productName": "Cavalry Chat",
+  "identifier": "com.juanmbuilder.cavalry.chatpreview",
+  "build": { "beforeBuildCommand": "VITE_CAVALRY_CHAT_PREVIEW=1 npm run build:renderer" },
+  "bundle": {
+    "targets": ["app"],
+    "resources": [
+      "../packaging/RUNTIME-DEPENDENCY-INVENTORY.txt",
+      "../../../LICENSE",
+      "../../../THIRD_PARTY_NOTICES.md"
+    ],
+    "externalBin": ["binaries/cavalry-host"],
+    "macOS": {
+      "entitlements": "entitlements.chat.plist",
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["cavalry-preview"] } }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "@cavalry/desktop",
-  "version": "2.2.21",
+  "version": "2.3.0",
   "description": "Cavalry local-first desktop finance app powered by Tauri.",
   "author": "Cavalry",
   "license": "Apache-2.0",
@@ -28,6 +28,7 @@
     "recovery:smoke": "node scripts/workbook-recovery-smoke.mjs",
     "licenses:runtime": "node ../../tools/release/generate-runtime-licenses.mjs",
     "release:config": "node scripts/write-release-config.mjs",
+    "tauri:build:chat": "npm run licenses:runtime && npm run sidecar:prepare && PATH=\"$PWD/scripts/macos-codesign-shim:$PATH\" cargo tauri build --config src-tauri/tauri.chat.conf.json --bundles app",
     "tauri:build": "npm run licenses:runtime && npm run sidecar:prepare && PATH=\"$PWD/scripts/macos-codesign-shim:$PATH\" cargo tauri build --config src-tauri/tauri.bundle.conf.json",
     "tauri:build:mac": "npm run licenses:runtime && npm run sidecar:prepare:mac && PATH=\"$PWD/scripts/macos-codesign-shim:$PATH\" cargo tauri build --target aarch64-apple-darwin --config src-tauri/tauri.bundle.conf.json",
     "tauri:build:mac:intel": "npm run licenses:runtime && npm run sidecar:prepare:mac:intel && PATH=\"$PWD/scripts/macos-codesign-shim:$PATH\" cargo tauri build --target x86_64-apple-darwin --config src-tauri/tauri.bundle.conf.json",

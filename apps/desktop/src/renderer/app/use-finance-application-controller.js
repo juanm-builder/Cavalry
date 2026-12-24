@@ -45,6 +45,9 @@ import {
   withoutUnchangedWorkbook
 } from './finance-application-controller-helpers.js';
 import { useRouteModels } from './use-active-finance-route-models.js';
+import { useAppearance } from './AppearanceProvider.jsx';
+import { useAmountVisibility } from './AmountVisibilityProvider.jsx';
+import { useCavalryChat } from './use-cavalry-chat.js';
 
 const EMPTY_ROUTE_MODELS = Object.freeze({});
 
@@ -541,6 +544,8 @@ export function useFinanceApplicationController({
         return await commitAssistantCommandResultDurably({
           result,
           currentWorkbook: workbookRef.current,
+          getCurrentWorkbook:
+            options.reason === 'chatgpt_changed' ? () => workbookRef.current : undefined,
           saveWorkbook,
           now: () => ports.clock.now(),
           isSaveEvent: (event) => hasSaveEvent([translatedEvent(event)]),
@@ -564,6 +569,46 @@ export function useFinanceApplicationController({
     },
     [applyCommandResult, ports.clock, reportError, saveWorkbook]
   );
+
+  const appearance = useAppearance();
+  const visibility = useAmountVisibility();
+  const chatDesktop = useMemo(
+    () => ({
+      appearance,
+      visibility,
+      activeRouteId,
+      storageIntent: executeStorageIntent,
+      show(page, recordId) {
+        if (recordId) {
+          const target = {
+            accounts: 'account',
+            ledger: 'transaction',
+            budgets: 'sheet',
+            categories: 'category',
+            bills: 'recurringItem'
+          }[page];
+          return openAssistantReference(target + ':' + encodeURIComponent(recordId));
+        }
+        if (page.startsWith('settings-')) {
+          setSettingsViewState((current) => ({
+            ...current,
+            activeSection: page,
+            activeSectionKey: Number(current.activeSectionKey || 0) + 1
+          }));
+          navigate('settings');
+        } else navigate(page);
+      }
+    }),
+    [appearance, visibility, activeRouteId, executeStorageIntent, openAssistantReference, navigate]
+  );
+  const chat = useCavalryChat({
+    desktop: chatDesktop,
+    companion: ports.companion,
+    workbook,
+    workbookRef,
+    services: featureServices,
+    commit: commitAssistantCommandResult
+  });
 
   const executeAssistantTool = useCallback(
     (name, args = {}, metadata = {}) => {
@@ -916,6 +961,7 @@ export function useFinanceApplicationController({
       },
       settings: {
         instanceKey: settingsModel.activeSectionKey || 'settings',
+        chat,
         model: settingsModel,
         onAction: handleSettingsAction
       },
@@ -969,6 +1015,7 @@ export function useFinanceApplicationController({
     [
       budgetModel,
       budgetReferenceTarget,
+      chat,
       billsModel,
       recurringReferenceTarget,
       categoryReferenceTarget,

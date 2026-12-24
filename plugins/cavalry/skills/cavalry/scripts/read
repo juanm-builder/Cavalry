@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+exec "$here/../../../bin/cavalry" --read-only "${1:-get_financial_overview}"

@@ -1,0 +1,12 @@
+{
+  "name": "cavalry-local",
+  "interface": { "displayName": "Cavalry Local" },
+  "plugins": [
+    {
+      "name": "cavalry",
+      "source": { "source": "local", "path": "./plugins/cavalry" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}
