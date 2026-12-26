@@ -1,8 +1,10 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { makeIncomeAndExpenseWorkbook } from '@cavalry/finance-core/test-fixtures/core-workbook-fixtures.js';
+import { buildDashboardRouteModel } from '../../src/renderer/features/dashboard/dashboard-route-model.js';
 import { AppRouter } from '../../src/renderer/app/AppRouter.jsx';
 import { AppShell } from '../../src/renderer/app/AppShell.jsx';
 import { AccountRoute } from '../../src/renderer/features/accounts/AccountRoute.jsx';
@@ -25,6 +27,10 @@ function makeWorkbook() {
     transactions: [],
     sheets: []
   };
+}
+
+function makeDashboardModel(currentDate = '2026-06-15') {
+  return buildDashboardRouteModel(makeIncomeAndExpenseWorkbook(), {}, { currentDate });
 }
 
 function makeBudgetModel() {
@@ -157,158 +163,51 @@ describe('feature action callbacks', () => {
     });
   });
 
-  it('captures composite dashboard drilldown payloads', async () => {
+  it.each([
+    [/^Money in\b/i, /Salary/, 'txn-salary'],
+    [/^Money out\b/i, /Lunch/, 'txn-food-cash'],
+    [/^Food/, /Lunch/, 'txn-food-cash'],
+    [/^Bank/, /Salary/, 'txn-salary']
+  ])(
+    'opens full transaction details from the dashboard via %s',
+    async (entry, row, transactionId) => {
+      const user = userEvent.setup();
+      const onAction = vi.fn();
+      render(<DashboardRoute model={makeDashboardModel()} onAction={onAction} />);
+
+      await user.click(screen.getByRole('button', { name: entry }));
+      const activity = within(screen.getByRole('dialog'));
+      await user.click(activity.getByRole('button', { name: row }));
+      const receipt = within(screen.getByRole('dialog'));
+      await user.click(receipt.getByRole('button', { name: 'View full details' }));
+      expect(onAction).toHaveBeenCalledWith({
+        type: 'open-transaction-detail',
+        payload: { transactionId }
+      });
+    }
+  );
+
+  it('changes the cash flow timeline and category activity with the dashboard period', async () => {
     const user = userEvent.setup();
-    const onAction = vi.fn();
-    render(
-      <DashboardRoute
-        onAction={onAction}
-        model={{
-          currency: 'PHP',
-          periodLabel: 'June 2026',
-          range: { start: '2026-06-01', end: '2026-06-30' },
-          layout: [{ id: 'flows', visible: true }],
-          monthlyFlow: {
-            maxFlowAmount: 1000,
-            rows: [
-              {
-                id: 'sheet-june',
-                monthKey: '2026-06',
-                monthLabel: 'June',
-                range: { start: '2026-06-01', end: '2026-06-30' },
-                totals: { income: 1000, outflow: 250 },
-                transactions: [
-                  {
-                    id: 'salary-transaction',
-                    date: '2026-06-15',
-                    description: 'Salary',
-                    categoryId: 'salary',
-                    baseAmount: 1000,
-                    flowKind: 'inflow'
-                  }
-                ]
-              }
-            ]
-          },
-          spendingSummary: {
-            rows: [
-              {
-                category: { id: 'food', name: 'Food' },
-                total: 250,
-                transactions: [
-                  {
-                    id: 'food-transaction',
-                    date: '2026-06-16',
-                    description: 'Lunch',
-                    categoryId: 'food',
-                    baseAmount: 250,
-                    flowKind: 'expense'
-                  }
-                ]
-              }
-            ]
-          },
-          categoryLookup: {
-            food: { id: 'food', name: 'Food', type: 'expense' },
-            salary: { id: 'salary', name: 'Salary', type: 'income' }
-          }
-        }}
-      />
-    );
+    render(<DashboardRoute model={makeDashboardModel('2026-07-08')} />);
 
-    const juneInflows = screen.getByRole('button', { name: 'June inflows, ₱1,000.00' });
-    await user.hover(juneInflows);
-    expect(screen.getByText('Salary')).not.toBeNull();
-    await user.click(juneInflows);
-    expect(screen.getByRole('dialog', { name: 'June inflows transaction summary' })).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'View full details' }));
-    expect(onAction).toHaveBeenLastCalledWith({
-      type: 'open-transaction-detail',
-      payload: { transactionId: 'salary-transaction' }
-    });
-    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    const switchTo = async (period, details, count) => {
+      await user.click(screen.getByRole('button', { name: period }));
+      expect(screen.getByRole('button', { name: period }).getAttribute('aria-pressed')).toBe(
+        'true'
+      );
+      expect(screen.getByRole('button', { name: details })).not.toBeNull();
+      expect(Number(screen.getByRole('slider').max) + 1).toBe(count);
+    };
+    expect(screen.getByRole('button', { name: 'Year' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Food/ })).not.toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Outflows' }));
-    expect(juneInflows.style.height).toBe('0%');
-    expect(screen.getByRole('button', { name: /June outflows/ }).style.height).toBe('100%');
-    expect(screen.queryByRole('img', { name: 'Net movement trend' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'All flows' }));
-    expect(screen.getByRole('img', { name: 'Net movement trend' })).not.toBeNull();
-
-    await user.click(screen.getByRole('button', { name: /Food/ }));
-    expect(
-      screen.getByRole('dialog', { name: 'Food spending transaction summary' })
-    ).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'View full details' }));
-    expect(onAction).toHaveBeenLastCalledWith({
-      type: 'open-transaction-detail',
-      payload: { transactionId: 'food-transaction' }
-    });
-
-    expect(screen.getByText('Yearly')).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Next average period' }));
-    expect(screen.getByText('Monthly')).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Next average period' }));
-    expect(screen.getByText('Weekly')).not.toBeNull();
-    expect(screen.getByText('Average spending per year')).not.toBeNull();
-    expect(screen.getByText('Average spending per month')).not.toBeNull();
-    expect(screen.getByText('Average spending per week')).not.toBeNull();
-  });
-
-  it('changes Money Timeline points with the dashboard average period', async () => {
-    const user = userEvent.setup();
-    const makeRow = (id, label, shortLabel, range, monthKey = '') => ({
-      id,
-      periodKey: id,
-      label,
-      shortLabel,
-      monthKey,
-      range,
-      totals: { income: 100, outflow: 40, actualNet: 60 }
-    });
-    render(
-      <DashboardRoute
-        model={{
-          currency: 'PHP',
-          periodLabel: 'July 2026',
-          layout: [{ id: 'flows', visible: true }],
-          timeline: {
-            series: {
-              weekly: [
-                makeRow('week-mon', 'Monday, Jul 6', 'Mon', {
-                  start: '2026-07-06',
-                  end: '2026-07-06'
-                })
-              ],
-              monthly: [
-                makeRow('month-day-1', 'Wednesday, Jul 1', '1', {
-                  start: '2026-07-01',
-                  end: '2026-07-01'
-                })
-              ],
-              yearly: [
-                makeRow(
-                  'year-jan',
-                  'January',
-                  'Jan',
-                  { start: '2026-01-01', end: '2026-01-31' },
-                  '2026-01'
-                )
-              ]
-            }
-          },
-          spendingSummary: { rows: [] }
-        }}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: 'January inflows, ₱100.00' })).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Next average period' }));
-    expect(
-      screen.getByRole('button', { name: 'Wednesday, Jul 1 inflows, ₱100.00' })
-    ).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Next average period' }));
-    expect(screen.getByRole('button', { name: 'Monday, Jul 6 inflows, ₱100.00' })).not.toBeNull();
+    await switchTo('Month', 'Daily details', 8);
+    expect(screen.queryByRole('button', { name: /^Food/ })).toBeNull();
+    await switchTo('Week', 'Daily details', 3);
+    expect(screen.queryByRole('button', { name: /^Food/ })).toBeNull();
+    await switchTo('Year', 'Monthly details', 7);
+    expect(screen.getByRole('button', { name: /^Food/ })).not.toBeNull();
   });
 
   it('captures checkbox and select values as serializable payloads', async () => {
@@ -759,25 +658,24 @@ describe('feature action callbacks', () => {
   });
 });
 
-it('keeps chart summaries above the page and returns keyboard focus to the selected period', async () => {
+it('opens chart details above the dashboard and returns focus to the timeline on Escape', async () => {
   const user = userEvent.setup();
-  const { container } = render(
-    <DashboardRoute
-      model={{
-        layout: [{ id: 'flows' }],
-        currency: 'PHP',
-        timeline: { rows: [{ id: 'june', monthLabel: 'June', totals: { income: 50, outflow: 0 } }] }
-      }}
-    />
-  );
-  const bar = screen.getByRole('button', { name: /June inflows/ });
-  bar.focus();
+  const { container } = render(<DashboardRoute model={makeDashboardModel('2026-07-08')} />);
+  const timeline = screen.getByRole('slider');
+  screen.getByRole('button', { name: 'Monthly details' }).focus();
+  await user.tab();
+  expect(document.activeElement).toBe(timeline);
+  fireEvent.change(timeline, { target: { value: '5' } });
+  expect(screen.getByRole('tooltip').textContent).toContain('June 2026');
   await user.keyboard('{Enter}');
   const summary = screen.getByRole('dialog');
   expect(container.contains(summary)).toBe(false);
-  expect(document.activeElement).toBe(summary);
+  expect(summary.contains(document.activeElement)).toBe(true);
+  expect(within(summary).getByRole('button', { name: /Salary/ })).not.toBeNull();
+  await user.click(within(summary).getByRole('button', { name: /outflows/i }));
+  expect(within(summary).getByRole('button', { name: /Lunch/ })).not.toBeNull();
+  expect(within(summary).queryByRole('button', { name: /Salary/ })).toBeNull();
   await user.keyboard('{Escape}');
-  expect(document.activeElement).toBe(bar);
-  await user.click(screen.getByRole('button', { name: 'Outflows' }));
-  expect(screen.getByText('No outflows in this period.')).not.toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(timeline);
 });
