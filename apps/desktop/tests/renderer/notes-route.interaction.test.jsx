@@ -3,6 +3,10 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  AmountVisibilityProvider,
+  AMOUNT_VISIBILITY_STORAGE_KEY
+} from '../../src/renderer/app/AmountVisibilityProvider.jsx';
 import { AppShell } from '../../src/renderer/app/AppShell.jsx';
 import { NotesRoute } from '../../src/renderer/features/notes/NotesRoute.jsx';
 import { createNullRendererPorts } from '../../src/renderer/platform/ports.js';
@@ -163,12 +167,15 @@ describe('Notes route', () => {
       />
     );
     await review(user, '2026-07-29\ntransfer 2k from BPI to Cash');
-    expect(screen.getByText('BPI Checking → Cash')).not.toBeNull();
+    expect(
+      screen.getByRole('button', { name: /Change account for .*BPI Checking$/ })
+    ).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Change destination for .*Cash$/ })).not.toBeNull();
     expect(screen.getByLabelText('Transfer ₱2,000').textContent).toBe('₱2,000');
     await user.click(screen.getByRole('button', { name: /Edit transaction 1/ }));
-    expect(screen.getByRole('combobox', { name: 'From account' })).not.toBeNull();
-    expect(screen.getByRole('combobox', { name: 'To account' })).not.toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Category' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'From account · BPI Checking' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'To account · Cash' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Category ·/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Confirm details' }));
     await user.click(screen.getByRole('button', { name: 'Add 1 transaction' }));
     const result = onCommandResult.mock.calls[0][0];
@@ -180,6 +187,143 @@ describe('Notes route', () => {
         expect.objectContaining({ accountId: 'cash', direction: 'debit', amount: 2000 })
       ])
     );
+  });
+
+  it('offers only active asset names for debit and posts the explicit choice after Add', async () => {
+    const user = userEvent.setup();
+    const workbook = makeWorkbook();
+    workbook.accounts.push(
+      { id: 'reserve', name: 'Reserve', group: 'asset', subtype: 'bank', currency: 'PHP' },
+      { id: 'inactive', name: 'Closed bank', group: 'asset', isActive: false },
+      { id: 'hidden', name: 'System asset', group: 'asset', isSystem: true }
+    );
+    const onCommandResult = vi.fn();
+    render(
+      <NotesRoute workbook={workbook} services={makeServices()} onCommandResult={onCommandResult} />
+    );
+    const text = 'July 25\nfood 180 cash\n\nJuly 26\nfood 2,450 debit';
+    await review(user, text);
+    expect(screen.getByText('1 ready')).not.toBeNull();
+    expect(screen.getByText('1 to check')).not.toBeNull();
+    expect(document.querySelector('.notes-totals strong').textContent).toBe('−₱180');
+    expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual([
+      'Saturday, Jul 25, 2026',
+      'Sunday, Jul 26, 2026'
+    ]);
+    const choose = screen.getByRole('button', { name: 'Choose account for Food' });
+    await user.hover(choose);
+    expect(document.querySelector('.notes-pad-line.is-active.is-flagged')?.dataset.line).toBe('5');
+    await user.click(choose);
+    const picker = within(screen.getByRole('dialog', { name: 'Choose asset account' }));
+    expect(
+      picker.getAllByRole('button', { pressed: false }).map((item) => item.textContent)
+    ).toEqual(['Cash', 'BPI Checking', 'Reserve']);
+    expect(picker.queryByRole('button', { pressed: true })).toBeNull();
+    expect(screen.queryByText(/debit card/i)).toBeNull();
+    await user.click(picker.getByRole('button', { name: 'Reserve' }));
+    expect(screen.getByText('2 ready')).not.toBeNull();
+    expect(document.querySelector('.notes-totals strong').textContent).toBe('−₱2,630');
+    expect(screen.getByLabelText('Transaction notes').value).toBe(text);
+    expect(readNotesDraft(workbook).entries[1].primaryAccountId).toBe('reserve');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await user.click(screen.getByRole('button', { name: 'Choose account for Food' }));
+    await user.click(screen.getByRole('button', { name: 'BPI Checking' }));
+    expect(onCommandResult).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Add 2 transactions' }));
+    expect(onCommandResult.mock.calls[0][0].transactions[1].lines).toContainEqual(
+      expect.objectContaining({ accountId: 'bank', direction: 'credit', amount: 2450 })
+    );
+  });
+
+  it('keeps amount and exchange-rate warnings when quick-picking accounts', async () => {
+    const user = userEvent.setup();
+    const workbook = makeWorkbook();
+    render(<NotesRoute workbook={workbook} services={makeServices()} />);
+    await review(user, 'food 150 or 185 debit?\nfood 30 USD debit');
+    for (const trigger of screen.getAllByRole('button', { name: /Choose account for/ })) {
+      await user.click(trigger);
+      await user.click(screen.getByRole('button', { name: 'BPI Checking' }));
+    }
+    const { entries } = readNotesDraft(workbook);
+    expect(entries.map((row) => row.primaryAccountId)).toEqual(['bank', 'bank']);
+    expect(entries[0].issues.some((item) => item.field === 'amount')).toBe(true);
+    expect(entries[1].issues.some((item) => item.field === 'fxRateToBase')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Add 0 transactions' }).disabled).toBe(true);
+  });
+
+  it('rechecks duplicates when a previously edited row changes accounts', async () => {
+    const user = userEvent.setup();
+    const onCommand = vi.fn();
+    render(<Harness onCommand={onCommand} />);
+    await review(user);
+    await user.click(screen.getByRole('button', { name: 'Add 1 transaction' }));
+    await user.click(screen.getByRole('button', { name: /Clear the Notes draft/ }));
+    await review(user, '2026-07-29\nfood 180 debit');
+    await user.click(screen.getByRole('button', { name: /Edit transaction 1/ }));
+    await user.click(screen.getByRole('button', { name: /Paid from · Choose account/ }));
+    await user.click(screen.getByRole('button', { name: 'BPI Checking' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm details' }));
+    await user.click(screen.getByRole('button', { name: /Change account for Food/ }));
+    await user.click(screen.getByRole('button', { name: 'Cash' }));
+    expect(screen.getByText(/matching transaction is already recorded/)).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Add 0 transactions' }).disabled).toBe(true);
+    expect(onCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps saved drafts and unfinished edits private when amounts are hidden', async () => {
+    const user = userEvent.setup();
+    const workbook = makeWorkbook();
+    const page = render(<NotesRoute workbook={workbook} services={makeServices()} />);
+    await review(user, 'food 9876 cash');
+    await user.click(screen.getByRole('button', { name: /Edit transaction 1/ }));
+    page.unmount();
+    window.localStorage.setItem(AMOUNT_VISIBILITY_STORAGE_KEY, 'true');
+    render(
+      <AmountVisibilityProvider>
+        <NotesRoute workbook={workbook} services={makeServices()} />
+      </AmountVisibilityProvider>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('Transaction notes').readOnly).toBe(true);
+    expect(document.body.innerHTML).not.toMatch(/9,?876/);
+    expect(readNotesDraft(workbook).editingEntry.amount).toBe(9876);
+  });
+
+  it('lets the user try a sample and review with the keyboard without adding anything', async () => {
+    const user = userEvent.setup();
+    const onCommandResult = vi.fn();
+    render(
+      <NotesRoute
+        workbook={makeWorkbook()}
+        services={makeServices()}
+        onCommandResult={onCommandResult}
+      />
+    );
+    const pad = screen.getByLabelText('Transaction notes');
+    expect(pad.value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Try an example' }));
+    expect(document.activeElement).toBe(pad);
+    expect(pad.value).toContain('coffee');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
+    expect(onCommandResult).not.toHaveBeenCalled();
+  });
+
+  it('keeps added rows linked to their actual source lines after a new review', async () => {
+    const user = userEvent.setup();
+    const onCommand = vi.fn();
+    render(<Harness onCommand={onCommand} />);
+    await review(user);
+    await user.click(screen.getByRole('button', { name: 'Add 1 transaction' }));
+    const input = screen.getByLabelText('Transaction notes');
+    await user.clear(input);
+    await review(user, 'Keep this receipt\n' + note + '\nfood 190 cash');
+    await user.hover(screen.getByRole('button', { name: /Edit transaction 1/ }));
+    expect(document.querySelector('.notes-pad-line.is-active')?.dataset.line).toBe('3');
+    expect(screen.getByText('1 ready')).not.toBeNull();
+    expect(screen.getByText('1 added')).not.toBeNull();
+    expect(document.querySelector('.notes-totals strong').textContent).toBe('−₱190');
+    expect(onCommand).toHaveBeenCalledTimes(1);
   });
 
   it('distinguishes the same purchase on different days when no date heading was written', () => {
@@ -251,7 +395,9 @@ describe('Notes route', () => {
     expect(onCommandResult).not.toHaveBeenCalled();
     expect(advisor.invoke).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Transaction notes').value).toBe(note);
-    expect(screen.getByText(/2026-07-29 · Ready/)).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Wednesday, Jul 29, 2026' })).not.toBeNull();
+    expect(screen.getByText('1 ready')).not.toBeNull();
+    expect(screen.queryByText(/Saved on this device/i)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add 1 transaction' }));
     expect(onCommandResult).toHaveBeenCalledTimes(1);
     expect(onCommandResult.mock.calls[0][0].transactions[0].amount).toBe(180);
@@ -302,11 +448,14 @@ describe('Notes route', () => {
     const user = userEvent.setup();
     render(<NotesRoute workbook={makeWorkbook()} services={makeServices()} />);
     await review(user);
+    await user.click(screen.getByRole('button', { name: /Edit transaction 1/ }));
     await user.click(screen.getByRole('button', { name: 'Remove draft 1' }));
     expect(screen.queryByRole('button', { name: /Edit transaction/ })).toBeNull();
     expect(screen.getByLabelText('Transaction notes').value).toBe(note);
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Review' }));
     expect(screen.getByRole('status').textContent).toContain('Draft removed');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('button', { name: 'Add 1 transaction' }).disabled).toBe(false);
   });
 
   it('focuses an invalid field, closes its menu before the editor and preserves an explicit add', async () => {
@@ -585,7 +734,7 @@ describe('Notes route', () => {
     await user.click(screen.getByRole('button', { name: 'Add 1 transaction' }));
     expect(screen.getByRole('alert').textContent).toContain('connection is unavailable');
     expect(screen.getByRole('button', { name: 'Add 1 transaction' }).disabled).toBe(false);
-    expect(screen.queryByText(/2026-07-29 · Added/)).toBeNull();
+    expect(screen.queryByText('1 added')).toBeNull();
   });
 
   it('requires explicit duplicate review after a note is cleared and re-entered', async () => {

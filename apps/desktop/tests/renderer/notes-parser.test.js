@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   parseNotesLine,
@@ -6,7 +6,10 @@ import {
   resolveNotesEntry,
   validateNotesEntry
 } from '../../src/renderer/features/notes/notes-parser.js';
-import { reconcileEntries } from '../../src/renderer/features/notes/notes-draft-storage.js';
+import {
+  readNotesDraft,
+  reconcileEntries
+} from '../../src/renderer/features/notes/notes-draft-storage.js';
 import { submitNotesBatchCommand } from '../../src/renderer/features/notes/notes-controller.js';
 
 function makeNotesWorkbook(overrides = {}) {
@@ -252,9 +255,11 @@ function makeServices() {
 describe('notes parser', () => {
   it('parses the three-line quick-entry example into ready transactions', () => {
     const entries = parseNotesText(
-      ['₱1,000 transportation credit card', '₱180 coffee cash', '₱2,450 groceries debit'].join(
-        '\n'
-      ),
+      [
+        '₱1,000 transportation credit card',
+        '₱180 coffee cash',
+        '₱2,450 groceries BPI Checking debit'
+      ].join('\n'),
       makeNotesWorkbook(),
       { today: () => '2026-07-29' }
     );
@@ -267,6 +272,7 @@ describe('notes parser', () => {
       'groceries'
     ]);
     expect(entries.map((entry) => entry.primaryAccountId)).toEqual(['card', 'cash', 'bank']);
+    expect(entries[2]).toMatchObject({ description: 'Groceries', paymentLabel: 'BPI Checking' });
     expect(entries.map((entry) => entry.template)).toEqual([
       'expense_charged',
       'expense_paid',
@@ -274,6 +280,37 @@ describe('notes parser', () => {
     ]);
     expect(entries.every((entry) => entry.date === '2026-07-29')).toBe(true);
     expect(entries.every((entry) => entry.issues.length === 0)).toBe(true);
+  });
+
+  it.each(['debit', 'debit card', 'card'])(
+    'leaves a generic %s hint for review even with one bank',
+    (hint) => {
+      const workbook = makeNotesWorkbook();
+      const entry = parseNotesLine(`groceries – 2,450 ${hint}`, workbook, { today: '2026-07-29' });
+      expect(entry).toMatchObject({
+        description: 'Groceries',
+        primaryAccountId: '',
+        paymentLabel: 'Choose account'
+      });
+      expect(entry.issues.map((item) => item.code)).toContain('payment_unspecified');
+      expect(validateNotesEntry(workbook, entry).map((item) => item.code)).toContain(
+        'payment_missing'
+      );
+      const reviewed = resolveNotesEntry(workbook, { ...entry, primaryAccountId: 'bank' });
+      expect(reviewed).toMatchObject({ paymentLabel: 'BPI Checking', issues: [] });
+    }
+  );
+
+  it('does not treat a system balance or a bare Card label as a named payment account', () => {
+    const workbook = makeNotesWorkbook();
+    workbook.accounts.push(
+      { id: 'system', name: 'Reserve', group: 'asset', isSystem: true },
+      { id: 'other', name: 'Card', group: 'liability', subtype: 'credit_card' }
+    );
+    const entries = parseNotesText('coffee 180 Reserve\ngroceries 250 debit card', workbook, {
+      today: '2026-07-29'
+    });
+    expect(entries.map((entry) => entry.primaryAccountId)).toEqual(['', '']);
   });
 
   it('keeps original line numbers while ignoring blank lines', () => {
@@ -308,11 +345,17 @@ describe('notes parser', () => {
       'Personal Care',
       'Shopping'
     ]);
-    expect(entries.map((entry) => entry.primaryAccountId)).toEqual(['card', 'gcash', 'cash']);
-    expect(entries.map((entry) => entry.paymentLabel)).toEqual(['Credit card', 'E-wallet', 'Cash']);
+    expect(entries.map((entry) => entry.primaryAccountId)).toEqual(['card', 'gcash', '']);
+    expect(entries.map((entry) => entry.paymentLabel)).toEqual([
+      'Credit card',
+      'E-wallet',
+      'Choose account'
+    ]);
     expect(entries.some((entry) => entry.categoryId === 'food')).toBe(false);
     expect(entries[2].issues.map((item) => item.code)).toContain('payment_unspecified');
-    expect(entries.every((entry) => validateNotesEntry(workbook, entry).length === 0)).toBe(true);
+    expect(
+      entries.map((entry) => validateNotesEntry(workbook, entry).map((item) => item.code))
+    ).toEqual([[], [], ['payment_missing']]);
   });
 
   it('uses the most specific semantic category when broader fallbacks also exist', () => {
@@ -430,6 +473,14 @@ describe('notes parser', () => {
     expect(entry.primaryAccountId).toBe('gcash');
     expect(entry.paymentLabel).toBe('E-wallet');
     expect(entry.issues).toEqual([]);
+    const [withHint] = parseNotesText('₱475 Watsons Greenbelt\ncard', workbook, {
+      today: '2026-07-29'
+    });
+    expect(withHint).toMatchObject({
+      sourceLineNumbers: [1, 2],
+      primaryAccountId: '',
+      paymentLabel: 'Choose account'
+    });
   });
 
   it('uses a generic category deterministically and never falls back by array order', () => {
@@ -534,14 +585,111 @@ describe('notes parser', () => {
   });
 });
 
+describe('legacy Notes payment choices', () => {
+  const workbook = makeNotesWorkbook();
+  const text = 'groceries 500 debit';
+  const legacy = {
+    ...parseNotesLine(text, workbook, { today: '2026-07-29' }),
+    paymentLabel: 'Debit card',
+    primaryAccountId: 'bank',
+    issues: []
+  };
+  const restore = (draft, current = workbook) => {
+    const stored = JSON.stringify({ text, reviewedText: text, ...draft });
+    vi.stubGlobal('window', { localStorage: { getItem: () => stored } });
+    return readNotesDraft(current);
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['debit', 'debit card', 'card'])(
+    'clears a guessed bank for %s in both the draft and its open editor',
+    (hint) => {
+      const sourceText = `groceries 500 ${hint}`;
+      const entry = { ...legacy, sourceText };
+      const draft = restore({
+        text: sourceText,
+        entries: [entry],
+        editingEntry: { ...entry, amount: 490, description: 'Weekly groceries' }
+      });
+      expect(draft.text).toBe(sourceText);
+      expect(draft.entries[0].amount).toBe(500);
+      expect(draft.editingEntry).toMatchObject({ amount: 490, description: 'Weekly groceries' });
+      for (const row of [draft.entries[0], draft.editingEntry]) {
+        expect(row).toMatchObject({
+          sourceText,
+          primaryAccountId: '',
+          paymentLabel: 'Choose account'
+        });
+        expect(row.issues.map((item) => item.code)).toEqual([
+          'payment_unspecified',
+          'payment_missing'
+        ]);
+      }
+      expect(restore(draft)).toEqual(draft);
+    }
+  );
+
+  it('replaces obsolete account warnings while preserving unrelated flags and a changed editor selection', () => {
+    const other = { field: 'amount', code: 'amount_ambiguous', message: 'Check the amount.' };
+    const draft = restore({
+      entries: [
+        { ...legacy, issues: [other, { field: 'primaryAccountId', code: 'payment_ambiguous' }] }
+      ],
+      editingEntry: { ...legacy, primaryAccountId: 'cash' }
+    });
+    expect(draft.entries[0].issues.map((item) => item.code)).toEqual([
+      'amount_ambiguous',
+      'payment_unspecified',
+      'payment_missing'
+    ]);
+    expect(draft.editingEntry.primaryAccountId).toBe('cash');
+  });
+
+  it('keeps named accounts, reviewed choices, chat edits, current rows, transfers and posted transactions', () => {
+    const posted = submitNotesBatchCommand(workbook, [legacy], makeServices());
+    expect(posted.ok).toBe(true);
+    const entries = [
+      { ...legacy, id: 'named', sourceText: 'groceries 500 BPI Checking debit' },
+      { ...legacy, id: 'confirmed', manuallyReviewed: true },
+      { ...legacy, id: 'picked', accountReviewed: true },
+      { ...legacy, id: 'chat' },
+      { ...legacy, id: 'current', paymentLabel: 'BPI Checking' },
+      { ...legacy, id: 'transfer', template: 'transfer', secondaryAccountId: 'cash' },
+      { ...legacy, id: 'saved', transactionId: posted.transactions[0].id },
+      {
+        ...legacy,
+        id: 'credit',
+        sourceText: 'groceries 500 credit card',
+        primaryAccountId: 'card',
+        paymentLabel: 'Credit card'
+      }
+    ];
+    const draft = restore(
+      {
+        entries,
+        chatRecovery: [{ before: { entries: [{ id: 'chat', primaryAccountId: '' }] } }]
+      },
+      posted.workbook
+    );
+    expect(draft.entries.map((entry) => entry.primaryAccountId)).toEqual(
+      entries.map((entry) => entry.primaryAccountId)
+    );
+    expect(draft.entries.find((entry) => entry.id === 'saved').transactionId).toBe(
+      posted.transactions[0].id
+    );
+  });
+});
+
 describe('notes batch command', () => {
   it('posts a reviewed batch through the canonical transaction command with one save event', () => {
     const workbook = makeNotesWorkbook();
     const services = makeServices();
     const entries = parseNotesText(
-      ['₱1,000 transportation credit card', '₱180 coffee cash', '₱2,450 groceries debit'].join(
-        '\n'
-      ),
+      [
+        '₱1,000 transportation credit card',
+        '₱180 coffee cash',
+        '₱2,450 groceries BPI Checking'
+      ].join('\n'),
       workbook,
       { today: services.today }
     );
@@ -678,7 +826,7 @@ describe('messy financial notes corpus', () => {
       primaryAccountId: 'cash',
       description: 'Lunch'
     });
-    expect(entries[1]).toMatchObject({ amount: 500, lineNumber: 5, primaryAccountId: 'bank' });
+    expect(entries[1]).toMatchObject({ amount: 500, lineNumber: 5, primaryAccountId: '' });
   });
 
   it('supports a merchant line followed by an unlabeled amount and a payment line', () => {
