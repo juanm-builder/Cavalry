@@ -164,6 +164,30 @@ function options(advisor) {
 }
 
 describe('notes AI parser', () => {
+  it.each(['debit', 'debit card', 'card', ''])(
+    'does not let AI preselect a bank without account evidence (%s)',
+    async (hint) => {
+      const workbook = makeWorkbook();
+      workbook.accounts.push({ id: 'bank', name: 'Checking', group: 'asset', subtype: 'checking' });
+      const advisor = configuredAdvisor(
+        responsesResult([
+          transaction({
+            primaryAccountId: 'bank',
+            primaryAccountName: 'Checking',
+            evidence: { ...transaction().evidence, primaryAccount: hint }
+          })
+        ])
+      );
+      const result = await parseNotesWithAi(`one kay Grab ${hint}`, workbook, options(advisor));
+      expect(result.mode).toBe('ai');
+      expect(result.entries[0]).toMatchObject({
+        primaryAccountId: '',
+        paymentLabel: 'Choose account'
+      });
+      expect(result.entries[0].issues.map((item) => item.code)).toContain('payment_unspecified');
+    }
+  );
+
   it('uses OpenAI Responses output_text and normalizes it against the workbook', async () => {
     const workbook = makeWorkbook();
     const advisor = configuredAdvisor(responsesResult([transaction()]));

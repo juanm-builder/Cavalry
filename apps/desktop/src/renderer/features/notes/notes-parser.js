@@ -12,12 +12,11 @@ const PAYMENT_PATTERNS = Object.freeze([
   {
     kind: 'credit_card',
     label: 'Credit card',
-    pattern: /\b(?:credit\s*card|card\s*credit|cc)\b/i
+    pattern: /\b(?:credit[\s-]*card|card[\s-]*credit|cc)\b/i
   },
   {
-    kind: 'debit',
-    label: 'Debit card',
-    pattern: /\b(?:debit\s*card|card\s*debit|debit)\b/i
+    kind: 'generic_card',
+    pattern: /\b(?:debit[\s-]*card|card[\s-]*debit|debit|card)\b/i
   },
   {
     kind: 'wallet',
@@ -233,11 +232,12 @@ function activeCategories(workbook) {
   );
 }
 
-function balanceAccounts(workbook) {
+export function notesBalanceAccounts(workbook) {
   return asArray(workbook && workbook.accounts).filter(
     (account) =>
       account &&
       account.isActive !== false &&
+      account.isSystem !== true &&
       ['asset', 'liability'].includes(asString(account.group).toLowerCase())
   );
 }
@@ -552,21 +552,6 @@ function findCategory(workbook, description) {
   return { category: fallback, matchedPhrase: '', ambiguous: false, fallback: true };
 }
 
-function accountDescriptor(account) {
-  const details = asObject(account && account.details);
-  return normalize(
-    [
-      account && account.name,
-      account && account.subtype,
-      account && account.institution,
-      details.provider,
-      details.providerName,
-      details.walletProvider,
-      details.walletProviderName
-    ].join(' ')
-  );
-}
-
 function preferredAccount(candidates, kind = '') {
   const sorted = [...candidates].sort((left, right) => {
     const leftName = normalize(left && left.name);
@@ -592,7 +577,7 @@ function preferredAccount(candidates, kind = '') {
 
 function primaryAccountIdFromTransaction(workbook, transaction) {
   const accountsById = new Map(
-    balanceAccounts(workbook).map((account) => [asString(account.id), account])
+    notesBalanceAccounts(workbook).map((account) => [asString(account.id), account])
   );
   const lines = asArray(transaction && transaction.lines);
   const template = asString(transaction && transaction.template);
@@ -615,8 +600,10 @@ function primaryAccountIdFromTransaction(workbook, transaction) {
   return asString(matched && matched.accountId);
 }
 
-function findPayment(workbook, normalizedLine, transactionKind, description = normalizedLine) {
-  const accounts = balanceAccounts(workbook);
+function findPayment(workbook, normalizedLine, transactionKind, description, paymentPattern) {
+  const accounts = notesBalanceAccounts(workbook);
+  const cardHint =
+    paymentPattern?.kind === 'generic_card' ? paymentPattern.pattern.exec(normalizedLine)?.[0] : '';
   const incomeDestination =
     transactionKind === 'income' && /\b(?:to|into)\s+(.+)$/.exec(normalizedLine);
   if (incomeDestination) {
@@ -634,22 +621,23 @@ function findPayment(workbook, normalizedLine, transactionKind, description = no
   }
   const direct = accounts
     .map((account) => ({ account, phrase: normalize(account.name) }))
-    .filter(({ phrase }) => phrase && containsPhrase(normalizedLine, phrase))
+    .filter(
+      ({ phrase }) => containsPhrase(normalizedLine, phrase) && !containsPhrase(cardHint, phrase)
+    )
     .sort((left, right) => right.phrase.length - left.phrase.length);
-  const paymentPattern = PAYMENT_PATTERNS.find((candidate) =>
-    candidate.pattern.test(normalizedLine)
-  );
   if (direct.length) {
     const bestLength = direct[0].phrase.length;
     const best = direct.filter((candidate) => candidate.phrase.length === bestLength);
     return {
       account: best[0].account,
       matchedPhrase: best[0].phrase,
-      label: paymentPattern ? paymentPattern.label : paymentLabel(best[0].account),
-      kind: paymentPattern ? paymentPattern.kind : paymentKind(best[0].account),
+      label: paymentLabel(best[0].account),
       ambiguous: best.length > 1
     };
   }
+
+  // A card hint alone identifies no asset, even when there is only one bank.
+  if (cardHint) return { missing: true };
 
   let candidates = [];
   if (paymentPattern?.kind === 'credit_card') {
@@ -658,16 +646,6 @@ function findPayment(workbook, normalizedLine, transactionKind, description = no
     candidates = accounts.filter(isCashAccount);
   } else if (paymentPattern?.kind === 'wallet') {
     candidates = accounts.filter(isWalletAccount);
-  } else if (paymentPattern?.kind === 'debit') {
-    candidates = accounts.filter(
-      (account) =>
-        account.group === 'asset' &&
-        !isCashAccount(account) &&
-        !isWalletAccount(account) &&
-        (isBankAccount(account) ||
-          containsPhrase(accountDescriptor(account), 'debit') ||
-          !normalize(account.subtype))
-    );
   } else if (paymentPattern?.kind === 'bank') {
     candidates = accounts.filter(isBankAccount);
   }
@@ -687,57 +665,21 @@ function findPayment(workbook, normalizedLine, transactionKind, description = no
       new Set(eligible.map((account) => asString(account.id)))
     );
     const historical = eligible.find((account) => asString(account.id) === historicalId) || null;
-    if (historical) {
-      return {
-        account: historical,
-        matchedPhrase: '',
-        label: paymentLabel(historical),
-        kind: paymentKind(historical),
-        ambiguous: false,
-        missing: false,
-        unavailable: false,
-        source: 'history'
-      };
-    }
-    const cash = eligible.filter(isCashAccount);
-    const exactCash = cash.filter((account) => normalize(account && account.name) === 'cash');
-    candidates = exactCash.length
-      ? exactCash
-      : cash.length === 1
-        ? cash
-        : eligible.length === 1
-          ? eligible
-          : [];
+    return historical ? { account: historical } : { missing: true };
   }
 
-  const selectedAccount = preferredAccount(candidates, paymentPattern?.kind || '');
-
   return {
-    account: selectedAccount,
-    matchedPhrase: paymentPattern ? normalize(paymentPattern.label) : '',
-    label:
-      paymentPattern?.label || (selectedAccount ? paymentLabel(selectedAccount) : 'Not selected'),
-    kind: paymentPattern?.kind || (selectedAccount ? paymentKind(selectedAccount) : ''),
+    account: preferredAccount(candidates, paymentPattern.kind),
+    label: paymentPattern.label,
     ambiguous: candidates.length > 1,
-    missing: !paymentPattern,
-    unavailable: !!paymentPattern && candidates.length === 0
+    unavailable: candidates.length === 0
   };
 }
 
-function paymentKind(account) {
-  if (isCreditCardAccount(account)) return 'credit_card';
-  if (isCashAccount(account)) return 'cash';
-  if (isWalletAccount(account)) return 'wallet';
-  if (isBankAccount(account)) return 'debit';
-  return asString(account && account.group).toLowerCase() === 'liability' ? 'credit_card' : 'bank';
-}
-
 export function paymentLabel(account) {
-  const kind = paymentKind(account);
-  if (kind === 'credit_card') return 'Credit card';
-  if (kind === 'cash') return 'Cash';
-  if (kind === 'wallet') return 'E-wallet';
-  if (kind === 'debit') return 'Debit card';
+  if (isCreditCardAccount(account)) return 'Credit card';
+  if (isCashAccount(account)) return 'Cash';
+  if (isWalletAccount(account)) return 'E-wallet';
   return account ? asString(account.name).trim() || 'Account' : 'Not selected';
 }
 
@@ -767,7 +709,7 @@ function issue(code, field, message) {
 export function validateNotesEntry(workbook, entry) {
   return validateNotesEntryFields(workbook, entry, {
     categories: activeCategories(workbook),
-    accounts: balanceAccounts(workbook),
+    accounts: notesBalanceAccounts(workbook),
     isCreditCardAccount
   });
 }
@@ -779,7 +721,7 @@ function resolveTemplate(category, account) {
 
 export function resolveNotesEntry(workbook, entry, options = {}) {
   const categories = activeCategories(workbook);
-  const accounts = balanceAccounts(workbook);
+  const accounts = notesBalanceAccounts(workbook);
   const category =
     categories.find((candidate) => asString(candidate.id) === asString(entry.categoryId)) || null;
   const account =
@@ -830,7 +772,7 @@ export function parseNotesLine(line, workbook, options = {}) {
     parsingText
   );
   const amountResult = parseNotesAmount(amountSource, workbookCurrency);
-  const transferResult = parseNotesTransfer(parsingText, balanceAccounts(workbook));
+  const transferResult = parseNotesTransfer(parsingText, notesBalanceAccounts(workbook));
   const normalizedLine = normalize(parsingText);
   const paymentPattern = PAYMENT_PATTERNS.find((candidate) => candidate.pattern.test(parsingText));
   const paymentPhrase = paymentPattern?.pattern.exec(parsingText)?.[0] || '';
@@ -847,13 +789,17 @@ export function parseNotesLine(line, workbook, options = {}) {
     workbook,
     normalizedLine,
     transactionKind,
-    normalizedDescription || normalizedLine
+    normalizedDescription || normalizedLine,
+    paymentPattern
   );
   const description = buildDescription(
     parsingText,
     ...amountResult.matchedTexts,
     ...explicitDate.matchedTexts,
-    paymentPhrase || paymentResult.matchedPhrase
+    paymentResult.matchedPhrase,
+    containsPhrase(normalize(paymentResult.matchedPhrase), normalize(paymentPhrase))
+      ? ''
+      : paymentPhrase
   );
   const inferenceIssues = notesIntentIssues(parsingText).filter(
     (item) =>
@@ -992,9 +938,6 @@ export function parseNotesLine(line, workbook, options = {}) {
       ? transferResult.primaryAccountId
       : asString(paymentResult.account?.id),
     secondaryAccountId: transferResult?.secondaryAccountId || '',
-    paymentLabel: paymentResult.account
-      ? paymentResult.label || paymentLabel(paymentResult.account)
-      : paymentResult.label || 'Choose account',
     template: transferResult
       ? 'transfer'
       : resolveTemplate(categoryResult.category, paymentResult.account),

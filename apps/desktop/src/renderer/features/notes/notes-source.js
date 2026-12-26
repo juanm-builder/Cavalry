@@ -9,7 +9,7 @@ function cleanLine(text) {
     .trim();
 }
 
-function isDateHeading(text, today) {
+export function isDateHeading(text, today) {
   const result = parseNotesDate(text, today);
   if (!result.explicit) return null;
   const remainder = result.matchedTexts
@@ -73,7 +73,7 @@ export function prepareNotesSources(text, { today = '', currency = 'PHP' } = {})
     const continuation =
       /^(?:actually|correction|corrected|instead|make that|not|amount|cost|price|paid\s+(?:with|via|using)|payment(?:\s+method)?|account|date|description|merchant|note)\s*[:=-]?\s+/i.test(
         clean
-      ) || /^(?:cash|gcash|maya|credit\s*card|debit(?:\s*card)?|bank)\s*$/i.test(clean);
+      ) || /^(?:cash|gcash|maya|credit\s*card|debit(?:[\s-]*card)?|card|bank)\s*$/i.test(clean);
     if (previous && pending === previous && continuation) {
       previous.sourceText += `\n${raw}`;
       previous.parseText += ` ${clean.replace(/^(?:amount|cost|price|payment(?:\s+method)?|account|date|description|merchant|note)\s*[:=]\s*/i, '')}`;
