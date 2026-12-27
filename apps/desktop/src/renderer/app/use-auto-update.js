@@ -57,12 +57,20 @@ export function normalizeAutoUpdateState(value) {
   const source = asObject(value);
   const error = asObject(source.error);
   const status = normalizeStatus(source.status);
+  const available = asObject(source.available);
+  const version = asString(source.availableVersion ?? available.version ?? source.version).slice(
+    0,
+    64
+  );
+  const description =
+    version && version === asString(available.version) && typeof available.body === 'string'
+      ? available.body.replace(/\s+/g, ' ').trim().slice(0, 512)
+      : '';
   return {
     enabled: status !== 'disabled' && source.enabled !== false,
     status,
-    version: asString(
-      source.availableVersion ?? asObject(source.available).version ?? source.version
-    ).slice(0, 64),
+    version,
+    ...(description ? { description } : {}),
     percent: normalizePercent(source, status),
     kind: asString(source.kind || source.errorKind || error.kind).toLowerCase(),
     sequence: normalizeSequence(source.sequence)

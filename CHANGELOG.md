@@ -8,7 +8,7 @@ A payment dated in the future now stays separate from what you’ve paid today. 
 
 - The bills agenda counts payments through today. If a linked payment has a later date, open it from the bill to review it. The bill stays visible until the payment takes effect.
 - When you add or edit a transaction, current account balances exclude entries dated after today.
-- The in-app update summary comes from the changelog for this version.
+- Point to the update button to read what changed. The summary uses the changelog for the version offered. Screen readers can read it with the button.
 
 The signed draft records signing, notarization, test results and remaining limitations for both Mac architectures.
 

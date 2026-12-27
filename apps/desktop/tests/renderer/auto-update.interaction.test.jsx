@@ -43,6 +43,16 @@ describe('renderer auto update state', () => {
     });
   });
 
+  it('only carries bounded text for the version being offered', () => {
+    const offered = { status: 'available', availableVersion: '2.3.0' };
+    const description = (available) =>
+      normalizeAutoUpdateState({ ...offered, available }).description;
+    expect(description({ version: '2.2.9', body: 'Stale' })).toBeUndefined();
+    expect(description({ version: '2.3.0', body: { error: 'Offline' } })).toBeUndefined();
+    expect(description({ version: '2.3.0', body: ' '.repeat(20) })).toBeUndefined();
+    expect(description({ version: '2.3.0', body: 'a'.repeat(800) })).toHaveLength(512);
+  });
+
   it('subscribes before loading state and rejects an older snapshot', async () => {
     let listener;
     let resolveSnapshot;
@@ -134,7 +144,12 @@ describe('native update bridge through the desktop renderer', () => {
     const installation = Promise.withResolvers();
     const download = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const install = vi.fn(() => installation.promise);
-    const check = vi.fn(async () => ({ version: '2.3.0', download, install }));
+    const check = vi.fn(async () => ({
+      version: '2.3.0',
+      body: '  Review a payment\n before adding another. ',
+      download,
+      install
+    }));
     const invoke = vi.fn(async () => {});
     const beforeExit = vi.fn(async () => {});
     const bridge = createTauriUpdateBridge({
@@ -150,6 +165,9 @@ describe('native update bridge through the desktop renderer', () => {
       await checking;
     });
     const action = screen.getByRole('button', { name: 'Download Cavalry update 2.3.0' });
+    const summary = 'Review a payment before adding another.';
+    expect(action.getAttribute('aria-description')).toBe(summary);
+    expect(action.title).toBe(`Download Cavalry update 2.3.0\n\n${summary}`);
     await act(async () => {
       fireEvent.click(action);
       fireEvent.click(action);
