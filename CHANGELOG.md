@@ -2,6 +2,16 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.4 - 2026-12-28
+
+A payment dated in the future now stays separate from what you’ve paid today. Check the linked entry from Bills & Subscriptions before recording another payment. Click a hidden amount to see it for eight seconds. The transaction editor, currency menus and Notes cursor are easier to read. Existing workbooks open without conversion.
+
+- The bills agenda counts payments through today. If a linked payment has a later date, open it from the bill to review it. The bill stays visible until the payment takes effect.
+- When you add or edit a transaction, current account balances exclude entries dated after today.
+- Point to the update button to read what changed. The summary uses the changelog for the version offered. Screen readers can read it with the button.
+
+The signed draft records signing, notarization, test results and remaining limitations for both Mac architectures.
+
 ## 2.3.3 - 2026-12-27
 
 - With Hide amounts on, click a hidden amount to see it for eight seconds. Click it again, press Escape or switch away to hide it sooner. Choosing another amount hides the first one.

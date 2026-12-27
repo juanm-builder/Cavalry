@@ -274,7 +274,7 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose, onPay }) {
         ) : null}
         {['matched', 'partial', 'candidate'].includes(reconciliation.state) ? (
           <TransactionMatch row={row} reconciliation={reconciliation} onAction={onAction} />
-        ) : projected ? (
+        ) : row.futurePayment ? null : projected ? (
           <p className="bill-detail-unmatched">
             <strong>Forecast only</strong>
             Start this month to record a payment. This creates a blank plan and leaves the payment
@@ -288,6 +288,23 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose, onPay }) {
               : 'Record the payment once you’ve paid this bill.'}
           </PrivateValue>
         )}
+        {row.futurePayment ? (
+          <section className="bill-detail-match">
+            <PrivateValue as="p" className="bill-detail-partial">
+              A linked entry dated {transactionDate(row.futurePayment.date)} will count on that
+              date.
+            </PrivateValue>
+            <button
+              className="btn"
+              type="button"
+              onClick={() =>
+                emit(onAction, 'open-transaction-detail', { transactionId: row.futurePayment.id })
+              }
+            >
+              View future entry
+            </button>
+          </section>
+        ) : null}
         {reconciliation.pendingCandidate ? (
           <TransactionMatch
             row={row}
@@ -313,6 +330,7 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose, onPay }) {
             </button>
           ) : null}
           {projected &&
+            !row.futurePayment &&
             ['unmatched', 'partial'].includes(reconciliation.state) &&
             !reconciliation.pendingCandidate && (
               <StartBillingMonth date={row.dueDate} onAction={onAction} />

@@ -182,6 +182,103 @@ describe('Bills agenda', () => {
     });
   });
 
+  it.each(['agenda', 'month'])(
+    'keeps tomorrow’s payment out of today’s %s and settles on its posting date',
+    (view) => {
+      const later = {
+        ...charge('Streaming', '2026-12-27', 65),
+        recurringItemId: 'Streaming',
+        recurringOccurrenceDate: '2026-12-27'
+      };
+      const book = workbookWith(
+        [schedule('Streaming', '2026-12-27', 65, { frequency: 'One-time' })],
+        [later]
+      );
+      book.recurringReconciliations = [
+        {
+          id: 'later-payment',
+          recurringItemId: 'Streaming',
+          occurrenceDate: '2026-12-27',
+          transactionId: later.id,
+          decision: 'matched',
+          method: 'manual',
+          allocatedBaseAmount: later.amount
+        }
+      ];
+      const original = structuredClone(book);
+      const before = buildBillsRouteModel(book, { view }, clock);
+      const after = buildBillsRouteModel(book, { view }, { currentDate: '2026-12-27' });
+      expect(before.rows).toMatchObject([
+        { name: 'Streaming', status: 'Upcoming', reconciliation: { state: 'unmatched' } }
+      ]);
+      expect(after.rows).toMatchObject([
+        { name: 'Streaming', status: 'Paid', recordedAmountCopy: '₱65.00' }
+      ]);
+      if (view === 'agenda') {
+        expect(before.agenda).toMatchObject({
+          upcomingTotalCopy: '₱65.00',
+          recordedTotalCopy: '₱0.00',
+          upcomingCount: 1,
+          recordedCount: 0
+        });
+        expect(after.agenda).toMatchObject({
+          upcomingTotalCopy: '₱0.00',
+          recordedTotalCopy: '₱65.00',
+          upcomingCount: 0,
+          recordedCount: 1
+        });
+      }
+      expect(book).toEqual(original);
+    }
+  );
+
+  it('does not turn a partial payment into a full settlement before the final installment posts', () => {
+    const payments = [charge('Service', '2026-12-23', 35), charge('Service', '2026-12-28', 65)];
+    const book = workbookWith(
+      [schedule('Service', '2026-12-24', 100, { frequency: 'One-time' })],
+      payments
+    );
+    book.recurringReconciliations = payments.map((payment) => ({
+      id: 'match-' + payment.id,
+      recurringItemId: 'Service',
+      occurrenceDate: '2026-12-24',
+      transactionId: payment.id,
+      decision: 'matched',
+      method: 'manual',
+      allocatedBaseAmount: payment.amount
+    }));
+    const current = buildBillsRouteModel(book, {}, clock).agenda;
+    expect(current).toMatchObject({
+      recordedTotalCopy: '₱35.00',
+      reviewRows: [{ status: 'Partial', remainingAmount: 65, recordedDate: '2026-12-23' }],
+      recordedRows: []
+    });
+    const next = buildBillsRouteModel(book, {}, { currentDate: '2026-12-28' }).agenda;
+    expect(next).toMatchObject({
+      recordedTotalCopy: '₱100.00',
+      recordedRows: [{ status: 'Paid' }],
+      reviewRows: []
+    });
+  });
+
+  it('excludes a future unlinked charge from candidate suggestions until its date arrives', () => {
+    const book = workbookWith(
+      [schedule('Service', '2026-12-27', 100, { frequency: 'One-time' })],
+      [charge('Service', '2026-12-27', 100)]
+    );
+    expect(buildBillsRouteModel(book, {}, clock).agenda.upcomingRows).toMatchObject([
+      {
+        name: 'Service',
+        status: 'Upcoming',
+        possibleTransaction: null,
+        reconciliation: { state: 'unmatched' }
+      }
+    ]);
+    expect(
+      buildBillsRouteModel(book, {}, { currentDate: '2026-12-27' }).agenda.recordedRows
+    ).toMatchObject([{ name: 'Service', status: 'Paid' }]);
+  });
+
   it('handles late and early charges by posting date, including an unsheeted renewal beyond the selected range', () => {
     const workbook = workbookWith(
       [

@@ -253,7 +253,7 @@ function buildFilterOptions(workbook) {
 }
 
 function buildComposerOptions(workbook, include = {}) {
-  const balanceSnapshot = getAccountBalanceSnapshotAsOf(workbook || {});
+  const balanceSnapshot = getAccountBalanceSnapshotAsOf(workbook || {}, include.balanceAsOfDate);
   const includedAccountIds = new Set(asArray(include.accountIds).map(asString));
   const includedCategoryIds = new Set(asArray(include.categoryIds).map(asString));
   const accounts = asArray(workbook && workbook.accounts)
@@ -534,7 +534,7 @@ function buildCreateImpact(kind, draft, selection) {
 
 function buildCreateComposerModel(workbook, modal) {
   const draft = asObject(modal.draft);
-  const options = buildComposerOptions(workbook);
+  const options = buildComposerOptions(workbook, { balanceAsOfDate: modal.balanceAsOfDate });
   const kind = getCreateType(draft.template);
   const accounts = !kind
     ? options.accounts
@@ -771,6 +771,7 @@ function buildTransactionModalModel(workbook, state) {
     }
     const draft = asObject(modal.draft);
     const options = buildComposerOptions(workbook, {
+      balanceAsOfDate: modal.balanceAsOfDate,
       accountIds: [draft.primaryAccountId, draft.secondaryAccountId].filter(Boolean),
       categoryIds: [
         draft.categoryId,

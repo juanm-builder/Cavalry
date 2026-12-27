@@ -100,10 +100,15 @@ export function SidebarUpdateStatus({ update = {} }) {
   return (
     <button
       aria-label={presentation.actionLabel}
+      aria-description={state.description || undefined}
       className={`btn btn-icon rail-update-button ${state.status}`}
       disabled={typeof presentation.action !== 'function'}
       onClick={() => void presentation.action?.()}
-      title={presentation.actionLabel}
+      title={
+        state.description
+          ? `${presentation.actionLabel}\n\n${state.description}`
+          : presentation.actionLabel
+      }
       type="button"
     >
       <CavalryIcon name={presentation.icon} />
