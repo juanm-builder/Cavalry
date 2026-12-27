@@ -341,9 +341,8 @@ function dayNumberToIso(value) {
 }
 
 function openComposer(workbook, state, transactionId, services, preset = {}) {
-  const baseDraft = buildTransactionComposerDraft(workbook, transactionId, {
-    defaultDate: getDefaultDate(services)
-  });
+  const today = getDefaultDate(services);
+  const baseDraft = buildTransactionComposerDraft(workbook, transactionId, { defaultDate: today });
   const isEdit = !!baseDraft.transactionId;
   const source = asObject(preset);
   const presetFields = [
@@ -374,6 +373,7 @@ function openComposer(workbook, state, transactionId, services, preset = {}) {
     ...state,
     modal: {
       type: 'composer',
+      balanceAsOfDate: today,
       step: isEdit ? 'edit' : hasPreset ? 'details' : 'type',
       draft: isEdit || hasPreset ? draft : { ...draft, template: '' },
       errors: [],

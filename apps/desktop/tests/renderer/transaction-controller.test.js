@@ -8,6 +8,7 @@ import {
   createTransactionControllerState,
   reduceTransactionControllerAction
 } from '../../src/renderer/features/transactions/transaction-controller.js';
+import { buildTransactionFeatureModel } from '../../src/renderer/features/transactions/transaction-model.js';
 
 const SERVICES = { defaultDate: '2026-07-12' };
 
@@ -85,6 +86,27 @@ describe('transaction table controller', () => {
       page: 1,
       search: 'Credit '
     });
+  });
+});
+
+describe('current balances in transaction account fields', () => {
+  it.each([
+    ['open-ledger-composer', { template: 'expense_paid', date: '2026-06-10' }],
+    ['open-transaction-editor', { transactionId: 'txn-subscription' }]
+  ])('counts the payment only on its posting date for %s', (type, payload) => {
+    const workbook = makeIncomeAndExpenseWorkbook();
+    const balanceOn = (today) => {
+      const { state } = reduceTransactionControllerAction(
+        workbook,
+        {},
+        { type, payload },
+        { defaultDate: () => today }
+      );
+      const { modal } = buildTransactionFeatureModel(workbook, state);
+      return modal.options.accounts.find((option) => option.value === 'bank').balance;
+    };
+    expect(balanceOn('2026-06-03')).toBe(50000);
+    expect(balanceOn('2026-06-04')).toBe(49501);
   });
 });
 
