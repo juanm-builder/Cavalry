@@ -61,7 +61,9 @@ function SchedulePreview({ values, today, options }) {
       </div>
       <div className="bill-preview-details">
         <PrivateValue as="b" amount className="amount neutral">
-          {formatFinancialValue(values.amount || 0)} {values.currency || options.currency}
+          {[formatFinancialValue(values.amount || 0), values.currency || options.currency]
+            .filter(Boolean)
+            .join(' ')}
         </PrivateValue>
       </div>
       <div className="bill-preview-footer" aria-live="polite">

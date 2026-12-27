@@ -70,6 +70,56 @@ describe('Bills agenda dialogs', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
+  it('reveals one linked value at a time with its exact spoken amount', () => {
+    const entries = [
+      { id: 'one', appliedCopy: '₱14.00', amountCopy: '₱14.00' },
+      { id: 'two', appliedCopy: '₱30.00', amountCopy: '₱80.00' }
+    ];
+    render(
+      <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: vi.fn() }}>
+        <BillOccurrenceModal
+          row={{ ...occurrence, reconciliation: { state: 'matched', entries } }}
+          onClose={vi.fn()}
+        />
+      </AmountVisibilityProvider>
+    );
+    const rows = screen.getByRole('dialog').querySelectorAll('.bill-linked-entry');
+    const hidden = (i) => within(rows[i]).getAllByRole('button', { name: 'Amount hidden' });
+    const values = () =>
+      Array.from(rows, (row) => row.textContent)
+        .join(' ')
+        .match(/₱[0-9.]+/g);
+    expect(values()).toBeNull();
+    fireEvent.click(hidden(0)[0]);
+    expect(screen.getByRole('button', { name: 'Hide this amount, ₱14.00' })).toBeTruthy();
+    expect(values()).toEqual(['₱14.00']);
+    expect(hidden(1)).toHaveLength(2);
+    fireEvent.click(hidden(1)[0]);
+    expect(values()).toEqual(['₱30.00']);
+    fireEvent.click(hidden(1)[0]);
+    expect(values()).toEqual(['₱80.00']);
+    expect(screen.getByRole('button', { name: 'Hide this amount, ₱80.00' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(values()).toBeNull();
+  });
+
+  it('announces the preview amount and currency together without JSX separators', () => {
+    render(
+      <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: vi.fn() }}>
+        <BillsEditorModal
+          initialValues={subscription}
+          today="2027-01-31"
+          options={{ frequencies: ['Monthly'] }}
+          onAction={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </AmountVisibilityProvider>
+    );
+    const preview = within(screen.getByLabelText('Schedule preview'));
+    fireEvent.click(preview.getByRole('button', { name: 'Amount hidden' }));
+    expect(preview.getByRole('button', { name: 'Hide this amount, 900.00 PHP' })).toBeTruthy();
+  });
+
   it('keeps projected months and pending matches out of recording, including in privacy mode', () => {
     const dialog = (row) => (
       <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: vi.fn() }}>

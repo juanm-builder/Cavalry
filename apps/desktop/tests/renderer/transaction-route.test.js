@@ -52,7 +52,9 @@ describe('TransactionRoute', () => {
     expect(html).toContain('Maximum amount range');
     expect(html).toContain('transaction-sort-button');
     expect(html).toContain('type="search"');
-    expect(html).toContain('Search transactions');
+    expect(html).toContain('aria-label="Search transactions"');
+    expect(html).toContain('placeholder="Search transactions"');
+    expect(html).toContain('title="Search descriptions, categories and accounts"');
     expect(html).toContain('transaction-search-control');
     expect(html).not.toContain('<th>Type</th>');
     expect(html).not.toContain('<label>Transactions</label>');

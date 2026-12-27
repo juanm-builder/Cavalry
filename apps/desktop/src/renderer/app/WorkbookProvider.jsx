@@ -278,6 +278,8 @@ export function WorkbookProvider({
         if ((storageResult && storageResult.ok) || (cacheResult?.ok && cacheResult.durable)) {
           finish('saved', {
             type: 'save/succeeded',
+            cleanSave:
+              previousStatus === 'saved' && pendingAssistantCommit.current?.candidate !== workbook,
             savedAt: storageResult?.savedAt || cacheResult?.savedAt || savedAt
           });
           if (storageResult?.error && !storageResult.needsFile && cacheResult?.durable) {

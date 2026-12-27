@@ -2,6 +2,16 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.5 - 2026-12-28
+
+Opening a file skips an extra upload when your workbook already matches iCloud. In Bills & Subscriptions, you can reveal just the amount paid toward a bill and keep the transaction total hidden. Transaction search fits smaller windows, and screen readers announce amounts and currencies more clearly.
+
+- Open File still saves a local recovery copy. A clean save skips the iCloud upload only when the workbook matches the last confirmed revision and no other sync work needs attention. Edits, undo and retries still sync.
+- A payment applied to part of a transaction has separate reveal controls for the applied amount and the transaction total. Choosing one hides the other.
+- Screen readers read payment amounts and currency codes without extra punctuation. The shorter search hint fits narrow windows. Point to the field to see which details it searches.
+
+Existing workbooks open without conversion. The draft release records the signed builds, notarization, validation results and remaining test limits.
+
 ## 2.3.4 - 2026-12-28
 
 A payment dated in the future now stays separate from what you’ve paid today. Check the linked entry from Bills & Subscriptions before recording another payment. Click a hidden amount to see it for eight seconds. The transaction editor, currency menus and Notes cursor are easier to read. Existing workbooks open without conversion.

@@ -124,6 +124,7 @@ export function useFinanceApplicationController({
     workbookStorage: ports.workbookStorage,
     saveStatus: state.save.status,
     localSaveSequence: state.save.localSaveSequence,
+    localSaveWasClean: state.save.localSaveWasClean,
     recoveryHandoff: state.hydration.syncHandoff,
     savedWorkbookSyncRef,
     saveWorkbook,
