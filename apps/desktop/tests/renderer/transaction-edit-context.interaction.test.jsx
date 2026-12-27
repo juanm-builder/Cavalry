@@ -338,6 +338,19 @@ describe('contextual transaction editing', () => {
     }
   );
 
+  it('shows one cash balance beside the account name and keeps the account type in the menu', async () => {
+    const user = userEvent.setup();
+    render(<TransactionHarness initialWorkbook={makeContextualEditWorkbook()} />);
+    const dialog = await openEditorFor(user, 'Cash lunch');
+    const account = within(dialog).getByLabelText('Paid from cash account');
+    expect(account.textContent.match(/₱/g)).toHaveLength(1);
+    expect(account.querySelector('.cavalry-select-trigger-meta').textContent).toContain('₱');
+    expect(account.textContent).not.toContain('Cash account ·');
+    expect(within(dialog).getByLabelText('Currency').closest('.is-compact')).toBeTruthy();
+    await user.click(account);
+    expect(screen.getByRole('option', { name: /Cash Wallet.*Cash account.*₱/i })).toBeTruthy();
+  });
+
   it('saves an edit with the same transaction identity without mutating the prior workbook', async () => {
     const user = userEvent.setup();
     const initialWorkbook = makeContextualEditWorkbook();

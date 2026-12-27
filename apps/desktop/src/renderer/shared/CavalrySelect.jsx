@@ -65,6 +65,7 @@ export function CavalrySelect({
   'aria-labelledby': ariaLabelledBy,
   className = '',
   clearLabel = '',
+  compact = false,
   createLabel = '',
   onCreate,
   disabled = false,
@@ -124,7 +125,7 @@ export function CavalrySelect({
     const positionMenu = (event) => {
       if (event?.type === 'scroll' && menu.contains(event.target)) return;
       const rect = rootRef.current.getBoundingClientRect();
-      Object.assign(menu.style, selectMenuPosition(rect));
+      Object.assign(menu.style, selectMenuPosition(rect, compact ? 106 : undefined));
     };
     positionMenu();
     const closeOutside = (event) => {
@@ -142,7 +143,7 @@ export function CavalrySelect({
       window.removeEventListener('resize', positionMenu);
       window.removeEventListener('scroll', positionMenu, true);
     };
-  }, [open]);
+  }, [open, compact]);
 
   useLayoutEffect(() => {
     if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
@@ -252,7 +253,7 @@ export function CavalrySelect({
         <PrivateValue
           as="div"
           aria-label={ariaLabel ? `${ariaLabel} options` : undefined}
-          className={`categorized-select-menu cavalry-select-menu${hasIcons ? '' : ' is-plain'}`}
+          className={`categorized-select-menu cavalry-select-menu${hasIcons ? '' : ' is-plain'}${compact ? ' is-compact' : ''}`}
           id={listboxId}
           ref={menuRef}
           role="listbox"
@@ -333,7 +334,7 @@ export function CavalrySelect({
   return (
     <PrivateValue
       as="div"
-      className={`categorized-select cavalry-select ${className}`.trim()}
+      className={`categorized-select cavalry-select ${compact ? 'is-compact ' : ''}${className}`.trim()}
       ref={rootRef}
     >
       <PrivateValue
@@ -366,9 +367,12 @@ export function CavalrySelect({
           {selected?.label || placeholder}
         </PrivateValue>
         <PrivateValue as="small" className="cavalry-select-trigger-meta">
-          {selected?.meta || ''}
+          {selected?.triggerMeta ?? selected?.meta ?? ''}
         </PrivateValue>
-        <CavalryIcon className="categorized-select-chevron" name="expand_more" />
+        <CavalryIcon
+          className="categorized-select-chevron"
+          name={compact && disabled ? 'lock' : 'expand_more'}
+        />
       </PrivateValue>
       {name ? <input name={name} type="hidden" value={selectedValue} /> : null}
       {menu}

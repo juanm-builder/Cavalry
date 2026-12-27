@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useAmountVisibility } from '../app/AmountVisibilityProvider.jsx';
+import { HIDDEN_AMOUNT } from './amount-privacy.js';
 
 export function sanitizeFinancialValue(value, options = {}) {
   const allowNegative = options.allowNegative !== false;
@@ -101,8 +103,18 @@ export function FinancialValueInput({
   const priorSelectionRef = useRef({ value: '', start: 0, end: 0 });
   const selectAfterPointerRef = useRef(false);
   const [selectionRevision, setSelectionRevision] = useState(0);
+  const { amountsHidden } = useAmountVisibility();
+  const [editing, setEditing] = useState(false);
   const rawValue = sanitizeFinancialValue(value, { allowNegative });
   const displayValue = formatFinancialValue(rawValue);
+  const masked = amountsHidden && !editing && Boolean(displayValue);
+
+  useLayoutEffect(() => {
+    if (!amountsHidden || !editing) return;
+    const blurInput = () => inputRef.current?.blur();
+    window.addEventListener('blur', blurInput);
+    return () => window.removeEventListener('blur', blurInput);
+  }, [amountsHidden, editing]);
 
   function rememberSelection(input) {
     priorSelectionRef.current = inputSelection(input);
@@ -129,6 +141,7 @@ export function FinancialValueInput({
           onBeforeInput?.(event);
         }}
         onBlur={(event) => {
+          setEditing(false);
           selectAfterPointerRef.current = false;
           rememberSelection(event.currentTarget);
           onBlur?.(event);
@@ -159,6 +172,10 @@ export function FinancialValueInput({
           setSelectionRevision((current) => current + 1);
         }}
         onFocus={(event) => {
+          // Restore the formatted value before selecting it. The mask never
+          // goes into the edit buffer, change handler or named form field.
+          if (masked) event.currentTarget.value = displayValue;
+          setEditing(true);
           onFocus?.(event);
           if (!event.defaultPrevented && event.currentTarget.value) event.currentTarget.select();
           rememberSelection(event.currentTarget);
@@ -206,7 +223,7 @@ export function FinancialValueInput({
         }}
         ref={inputRef}
         type="text"
-        value={displayValue}
+        value={masked ? HIDDEN_AMOUNT : displayValue}
       />
       {name ? <input name={name} type="hidden" value={rawValue} /> : null}
     </>

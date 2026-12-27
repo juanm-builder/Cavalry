@@ -1068,39 +1068,9 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--transaction-edit-accent) 14%, transparent);
 }
 
-.transaction-edit-account-control,
 .transaction-edit-money-control {
   position: relative;
   min-width: 0;
-}
-
-.transaction-edit-account-control > .transaction-edit-account-mark {
-  position: absolute;
-  z-index: 1;
-  top: 8px;
-  left: 10px;
-  width: 38px;
-  height: 38px;
-  pointer-events: none;
-}
-
-.transaction-edit-modal .transaction-edit-account-control > select {
-  width: 100%;
-  height: 64px;
-  padding: 7px 36px 22px 58px;
-}
-
-.transaction-edit-account-control > small {
-  position: absolute;
-  right: 36px;
-  bottom: 7px;
-  left: 58px;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
 }
 
 .transaction-edit-money-control > span {
@@ -1119,7 +1089,7 @@
 
 .transaction-edit-modal .transaction-edit-money-control > input {
   width: 100%;
-  padding-left: 58px;
+  padding-left: 46px;
 }
 
 .transaction-edit-fx-field {
@@ -1259,10 +1229,6 @@
   .transaction-edit-modal .transaction-edit-field select,
   .transaction-edit-modal .transaction-edit-field .categorized-select-trigger {
     min-height: 46px;
-  }
-
-  .transaction-edit-modal .transaction-edit-account-control > select {
-    height: 58px;
   }
 
   .transaction-edit-submit.btn {
@@ -1624,51 +1590,6 @@
 
 .transaction-details-step .field textarea {
   min-height: 72px;
-}
-
-.transaction-account-control {
-  position: relative;
-}
-
-.transaction-create-account-mark {
-  position: absolute;
-  z-index: 1;
-  top: 13px;
-  left: 12px;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 9px;
-  color: var(--text-soft);
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  pointer-events: none;
-}
-
-.transaction-create-account-mark .institution-mark,
-.transaction-create-account-mark .institution-mark img,
-.transaction-create-account-mark .institution-mark svg {
-  width: 28px;
-  height: 28px;
-}
-
-.transaction-create-account-mark > .cavalry-glyph {
-  font-size: 23px;
-}
-
-.transaction-wizard .transaction-account-control select {
-  height: 58px;
-  padding: 7px 36px 20px 52px;
-}
-
-.transaction-account-control small {
-  position: absolute;
-  bottom: 6px;
-  left: 52px;
-  color: var(--text-dim);
-  font-size: 10px;
-  pointer-events: none;
 }
 
 .transaction-create-guidance {

@@ -798,7 +798,12 @@
 }
 
 .donut-hover-hint {
-  min-height: 17px;
+  width: 100%;
+  height: 17px;
+  line-height: 17px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
   color: var(--accent);
   font-size: 10px;
   text-align: center;

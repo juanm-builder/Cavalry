@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FinancialValueInput } from '../../src/renderer/shared/FinancialValueInput.jsx';
+import { AmountVisibilityProvider } from '../../src/renderer/app/AmountVisibilityProvider.jsx';
 
 function ControlledFinancialInput({ allowNegative = true, initialValue = '', name, onValue }) {
   const [value, setValue] = useState(initialValue);
@@ -22,6 +23,32 @@ function ControlledFinancialInput({ allowNegative = true, initialValue = '', nam
 }
 
 describe('financial value input', () => {
+  it('shows only the active field and never submits or reports the privacy mask', async () => {
+    const user = userEvent.setup();
+    const onValue = vi.fn();
+    render(
+      <AmountVisibilityProvider storage={{ getItem: () => 'true', setItem: () => {} }}>
+        <form aria-label="Edit payment">
+          <ControlledFinancialInput initialValue="1234.56" name="payment" onValue={onValue} />
+        </form>
+      </AmountVisibilityProvider>
+    );
+    const input = screen.getByLabelText('Financial amount');
+    const payment = () => new FormData(input.form).get('payment');
+    expect(input.value).toBe('••••');
+    expect(payment()).toBe('1234.56');
+    await user.click(input);
+    expect(input.value).toBe('1,234.56');
+    expect(onValue).not.toHaveBeenCalled();
+    await user.keyboard('87.25');
+    await user.tab();
+    expect(input.value).toBe('••••');
+    expect(payment()).toBe('87.25');
+    expect(onValue).toHaveBeenLastCalledWith('87.25');
+    await user.tab({ shift: true });
+    expect(input.value).toBe('87.25');
+  });
+
   it('adds grouping and two decimal places during whole-number typing', async () => {
     const user = userEvent.setup();
     render(<ControlledFinancialInput />);

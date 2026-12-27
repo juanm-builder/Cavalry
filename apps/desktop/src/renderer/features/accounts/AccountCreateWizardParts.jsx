@@ -337,6 +337,8 @@ export function TextField({
 
 export function SelectField({
   disabled = false,
+  compact = false,
+  describedBy,
   help = '',
   id,
   label,
@@ -350,7 +352,8 @@ export function SelectField({
     <div className="field account-flow-field">
       <FieldLabel htmlFor={id} label={label} required={required} />
       <CavalrySelect
-        aria-describedby={help ? `${id}-help` : undefined}
+        compact={compact}
+        aria-describedby={help ? `${id}-help` : describedBy}
         aria-label={label}
         disabled={disabled}
         id={id}
@@ -470,8 +473,15 @@ export function OptionalDetails({ children, defaultOpen = false, description = '
       <summary>
         <Icon name="format_list_bulleted" />
         <span className="account-flow-optional-copy">
-          <span>Additional details — Optional</span>
-          {description ? <PrivateValue as="small">{description}</PrivateValue> : null}
+          <span className="optional-heading">
+            <span>Additional details</span>
+            <small>Optional</small>
+          </span>
+          {description ? (
+            <PrivateValue as="small" className="optional-description">
+              {description}
+            </PrivateValue>
+          ) : null}
         </span>
         <Icon name="expand_more" />
       </summary>

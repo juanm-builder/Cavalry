@@ -1,32 +1,19 @@
 .bills-route,
 .bills-dialog {
-  --bills-paper: var(--panel, #fffefa);
-  --bills-pale: #ecf3ff;
-  --bills-honey: #fff7e3;
-  --bills-ink: #142339;
-  --bills-dim: #53677f;
-  --bills-rule: #c3d3e4;
-  --bills-hair: #dce5ed;
-  --bills-blue: #1e3ee6;
-  --bills-link: #1c3fcb;
-  --bills-positive: #087343;
-  --bills-negative: #b93033;
-  --bills-amber: #995000;
+  --bills-paper: var(--ws-paper);
+  --bills-pale: var(--ws-wash);
+  --bills-ink: var(--ws-ink);
+  --bills-dim: var(--ws-muted);
+  --bills-rule: var(--ws-rule);
+  --bills-hair: var(--ws-hair);
+  --bills-accent: var(--ws-accent);
+  --bills-link: var(--ws-link);
+  --bills-positive: var(--ws-green);
+  --bills-negative: var(--ws-red);
+  --bills-amber: var(--ws-amber);
+  --bills-honey: color-mix(in srgb, var(--ws-amber) 10%, var(--ws-paper));
   --bills-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   --bills-mono: 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
-}
-
-html:is([data-theme='dark'], [data-theme='custom']) :is(.bills-route, .bills-dialog) {
-  --bills-pale: var(--panel-muted);
-  --bills-ink: var(--text);
-  --bills-dim: var(--text-soft);
-  --bills-rule: var(--line-strong);
-  --bills-hair: var(--line);
-  --bills-link: var(--accent);
-  --bills-positive: var(--good);
-  --bills-negative: var(--bad);
-  --bills-amber: var(--warn);
-  --bills-honey: color-mix(in srgb, var(--warn) 10%, var(--panel));
 }
 
 .app-main:has(> .bills-route) {
@@ -136,7 +123,7 @@ html:is([data-theme='dark'], [data-theme='custom']) :is(.bills-route, .bills-dia
 .bills-route h1 svg {
   width: 22px;
   height: 22px;
-  color: var(--bills-blue);
+  color: var(--bills-accent);
 }
 .bills-route
   :where(
@@ -224,11 +211,11 @@ html:is([data-theme='dark'], [data-theme='custom']) :is(.bills-route, .bills-dia
 }
 .bills-route .bills-primary,
 .bills-route .bill-kind-tabs button[aria-pressed='true']:enabled {
-  background: var(--bills-blue);
-  color: white;
+  background: var(--bills-accent);
+  color: var(--ws-on);
 }
 .bills-route .bills-primary:hover:enabled {
-  background: #1637cc;
+  background: color-mix(in srgb, var(--bills-accent), black 12%);
 }
 .bills-route .bills-icon {
   width: 28px;
@@ -455,7 +442,7 @@ html:is([data-theme='dark'], [data-theme='custom']) :is(.bills-route, .bills-dia
 }
 .bills-timeline {
   --stamp: clamp(94px, 15cqi, 150px);
-  --bills-dot: var(--bills-blue);
+  --bills-dot: var(--bills-accent);
 }
 .bills-route .bills-timeline > header,
 .bills-recorded > h2 {

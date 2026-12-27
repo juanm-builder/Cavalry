@@ -289,7 +289,6 @@ function AccountAppearancePicker({
           >
             <InstitutionMark institutionId={institution.id} />
             <PrivateValue as="span">{institution.shortName}</PrivateValue>
-            <small>Logo</small>
             {logoMode === 'institution' ? (
               <Icon className="account-edit-appearance-check" name="check" />
             ) : null}
@@ -311,7 +310,6 @@ function AccountAppearancePicker({
                 <Icon name={value} />
               </span>
               <PrivateValue as="span">{label}</PrivateValue>
-              <small>Icon</small>
               {selected ? <Icon className="account-edit-appearance-check" name="check" /> : null}
             </PrivateValue>
           );
@@ -438,16 +436,14 @@ export function AccountEditModal({
     );
   }
 
-  function renderCommonDateAndCurrency() {
+  function renderCommonDateAndCurrency(accountType) {
     return (
-      <div className="account-flow-grid account-flow-grid-2">
+      <div className={`account-flow-grid account-edit-terms${accountType ? ' has-type' : ''}`}>
+        {accountType}
         <SelectField
+          compact
           disabled={currencyLocked}
-          help={
-            currencyLocked
-              ? 'This account has history. Use the currency repair review if the original setup was wrong; a real currency conversion needs a new account or conversion workflow.'
-              : ''
-          }
+          describedBy={currencyLocked ? 'edit-account-currency-help' : undefined}
           id="edit-account-currency"
           label="Currency"
           onChange={setCurrency}
@@ -463,6 +459,12 @@ export function AccountEditModal({
           type="date"
           value={openedDate}
         />
+        {currencyLocked ? (
+          <small id="edit-account-currency-help" className="account-field-copy">
+            Transactions lock this currency. Use currency repair for a setup error, or create a new
+            account to switch currencies.
+          </small>
+        ) : null}
       </div>
     );
   }
@@ -495,7 +497,7 @@ export function AccountEditModal({
         />
         {renderInstitutionField()}
         {renderAppearance()}
-        <div className="account-flow-grid account-flow-bank-row">
+        {renderCommonDateAndCurrency(
           <SegmentedField
             label="Account type"
             name="edit-bank-account-type"
@@ -507,29 +509,7 @@ export function AccountEditModal({
             ]}
             value={details.bankAccountType}
           />
-          <SelectField
-            disabled={currencyLocked}
-            help={
-              currencyLocked
-                ? 'This account has history. Use the currency repair review if the original setup was wrong; a real currency conversion needs a new account or conversion workflow.'
-                : ''
-            }
-            id="edit-account-currency"
-            label="Currency"
-            onChange={setCurrency}
-            options={CURRENCY_OPTIONS}
-            required
-            value={currency}
-          />
-        </div>
-        <TextField
-          id="edit-account-opened"
-          label="Opened date"
-          onChange={setOpenedDate}
-          required
-          type="date"
-          value={openedDate}
-        />
+        )}
         <OptionalDetails defaultOpen={optionalOpen}>
           <div className="account-flow-grid account-flow-grid-3">
             <TextField
@@ -580,7 +560,7 @@ export function AccountEditModal({
         {renderCommonDateAndCurrency()}
         <OptionalDetails
           defaultOpen={optionalOpen}
-          description="Add a location or notes if they help identify this cash account."
+          description="Add a location or notes to identify this account."
         >
           <TextField
             id="edit-cash-location"

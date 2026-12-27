@@ -114,6 +114,24 @@ describe('DashboardRoute', () => {
     expect(html).not.toContain('Transactions in Range');
   });
 
+  it('uses the same account labels and readable calendar dates as the register', () => {
+    const model = makeRouteModel();
+    model.timeframes = {};
+    model.money.liabilityAccountRows = [
+      {
+        id: 'cc',
+        name: 'Personal card',
+        group: 'liability',
+        currency: 'PHP',
+        subtype: 'credit_card'
+      }
+    ];
+    const html = renderDashboardRoute(model);
+    expect(html).toContain('PHP · Credit Card');
+    expect(html).not.toContain('PHP · credit_card');
+    expect(html).toContain('As of Jun 30, 2026');
+  });
+
   it('uses semantic tones for negative and zero position values', () => {
     const negativeModel = makeRouteModel();
     negativeModel.timeframes = {};

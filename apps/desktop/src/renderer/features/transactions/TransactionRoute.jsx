@@ -7,6 +7,7 @@ import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
+import { TransactionAccountField, accountSelectOptions } from './TransactionAccountField.jsx';
 import { TransactionCategoryField } from './TransactionCategoryField.jsx';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -243,6 +244,7 @@ function LegacyComposerModal({ modal }) {
               <label htmlFor="transaction-currency">Currency</label>
               <CavalrySelect
                 aria-label="Currency"
+                compact
                 id="transaction-currency"
                 options={asArray(options.currencies)}
                 showLeadingIcon={false}
@@ -418,65 +420,11 @@ function TransactionTypeStep({ modal }) {
   );
 }
 
-// Accounts read as name + type/balance detail, grouped the way the account
-// register groups them, so the menu matches the rest of the app.
-function accountSelectOptions(options, disabledOptionId = '') {
-  return asArray(options).map((option) => ({
-    value: option.value,
-    label: option.name || option.label,
-    icon: option.icon || 'account_balance_wallet',
-    group: option.groupLabel || '',
-    meta: option.hasCurrencyIntegrityIssue
-      ? 'Repair currency first'
-      : [option.contextLabel, option.balanceLabel].filter(Boolean).join(' · '),
-    disabled: option.disabled || option.value === disabledOptionId
-  }));
-}
-
-function TransactionAccountField({
-  field,
-  id,
-  label,
-  value,
-  options,
-  selected,
-  disabledOptionId = '',
-  placeholder = 'Choose account'
-}) {
-  const actions = useActionBindings();
-  return (
-    <div className="field transaction-account-field">
-      <PrivateValue as="label" htmlFor={id}>
-        {label}
-      </PrivateValue>
-      <div className="transaction-account-control">
-        <CavalrySelect
-          aria-label={label}
-          data-initial-focus={field === 'primaryAccountId' || undefined}
-          id={id}
-          leadingIcon="account_balance_wallet"
-          options={accountSelectOptions(options, disabledOptionId)}
-          placeholder={placeholder}
-          value={value || ''}
-          {...actions.change('transaction-composer-change', { field })}
-        />
-        {selected ? (
-          <PrivateValue as="small">
-            {selected.contextLabel} · {selected.balanceLabel}
-            {selected.contextKind === 'credit_card' ? ' owed' : ''}
-          </PrivateValue>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 function TransactionDetailsStep({ modal }) {
   const data = asObject(modal);
   const draft = asObject(data.draft);
   const kind = asObject(data.kind);
   const options = asObject(data.options);
-  const selection = asObject(data.selection);
   const actions = useActionBindings();
   const isTransfer = kind.kind === 'transfer';
   const isIncome = kind.kind === 'income';
@@ -493,7 +441,6 @@ function TransactionDetailsStep({ modal }) {
           label={data.primaryAccountLabel || (isIncome ? 'To account' : 'From account')}
           options={options.accounts}
           placeholder={data.primaryAccountPlaceholder}
-          selected={selection.primaryAccount}
           value={draft.primaryAccountId}
         />
         {isTransfer ? (
@@ -503,7 +450,6 @@ function TransactionDetailsStep({ modal }) {
             id="transaction-to-account"
             label={data.secondaryAccountLabel || 'To account'}
             options={options.accounts}
-            selected={selection.secondaryAccount}
             value={draft.secondaryAccountId}
           />
         ) : null}
@@ -536,6 +482,7 @@ function TransactionDetailsStep({ modal }) {
               <label htmlFor="transaction-currency">Currency</label>
               <CavalrySelect
                 aria-label="Currency"
+                compact
                 id="transaction-currency"
                 options={asArray(options.currencies)}
                 showLeadingIcon={false}

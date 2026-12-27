@@ -1,7 +1,7 @@
 import { WorkspaceHeader } from '../../shared/WorkspaceHeader.jsx';
 import { renderInBody } from '../../shared/render-in-body.js';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
-import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import { PrivateValue, SummaryAmount } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
@@ -78,7 +78,7 @@ function PlanOverview({ summary, currency, onSelect }) {
             </span>
             <span className="plan-summary-copy">
               <span>{card.label}</span>
-              <PrivateValue as="strong">{formatMoney(card.value, currency)}</PrivateValue>
+              <SummaryAmount>{formatMoney(card.value, currency)}</SummaryAmount>
             </span>
           </button>
         ))}

@@ -1,0 +1,197 @@
+/* Use the same surfaces, controls and numerals as the account register.
+   Keep the timeline and customizable module layout independent. */
+[data-workspace='dashboard'],
+.dashboard-customizer,
+.dashboard-transaction-summary-modal {
+  --font-ledger: var(--ws-face);
+  --blue-strong: var(--ws-accent);
+  font-variant-numeric: tabular-nums;
+}
+.app-main > [data-workspace='dashboard'][data-react-route] {
+  gap: var(--ws-gap);
+}
+[data-workspace='dashboard'] :is(.dashboard-timeline-grid, .dashboard-command) {
+  gap: var(--ws-gap);
+}
+[data-workspace='dashboard']
+  :is(.dashboard-net-worth-card, .dashboard-flow-summary, .reference-card) {
+  border: 1px solid var(--ws-rule);
+  border-radius: 10px;
+  background: var(--ws-paper);
+  padding: var(--ws-gap);
+}
+[data-workspace='dashboard'] .dashboard-net-worth-card {
+  background: var(--ws-quiet);
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-flow-summary-head,
+    .reference-card-title,
+    .timeline-header,
+    .dashboard-t-account-row,
+    .dashboard-t-account-column-header
+  ) {
+  border-color: var(--ws-hair);
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-average-period-selector,
+    .dashboard-flow-summary-item,
+    .dashboard-flow-connector,
+    .timeline-controls,
+    .timeline-summary-strip > div,
+    .timeline-chart,
+    .dashboard-t-account-grid
+  ) {
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-net-worth-card,
+    .dashboard-flow-summary-item,
+    .dashboard-t-account-row,
+    .legend-row
+  ):is(:hover, :focus-visible) {
+  background: var(--ws-wash);
+  border-color: var(--ws-link);
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-average-period-selector strong,
+    .dashboard-net-worth-link,
+    .dashboard-kicker,
+    .dashboard-flow-summary-item > span,
+    .dashboard-flow-connector > span,
+    .timeline-filter,
+    .timeline-control-group > span
+  ) {
+  font: 600 12px/1.35 var(--ws-face);
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+[data-workspace='dashboard'] .dashboard-average-period-selector {
+  grid-template-columns: 30px minmax(66px, auto) 30px;
+  padding: 0;
+}
+[data-workspace='dashboard'] .dashboard-average-period-selector strong {
+  min-width: 0;
+}
+[data-workspace='dashboard'] .dashboard-average-period-selector button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+}
+.dashboard-average-period-selector .cavalry-glyph {
+  font-size: 14px;
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-kicker,
+    .dashboard-net-worth-note,
+    .dashboard-flow-period,
+    .dashboard-flow-summary-item small,
+    .timeline-summary-strip > div > span,
+    .timeline-control-group > span,
+    .dashboard-t-account-row small
+  ) {
+  font-family: var(--ws-face);
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ws-muted);
+}
+[data-workspace='dashboard']
+  :is(
+    .dashboard-net-worth-card strong,
+    .dashboard-flow-summary-item strong,
+    .dashboard-flow-connector b,
+    .timeline-summary-strip strong
+  ) {
+  font-family: var(--ws-number);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+[data-workspace='dashboard']
+  :is(.dashboard-flow-balance, .timeline-controls, .dashboard-t-account-column-header) {
+  border-color: var(--ws-hair);
+  background: var(--ws-quiet);
+}
+[data-workspace='dashboard'] .dashboard-t-account-grid {
+  background: var(--ws-hair);
+}
+[data-workspace='dashboard'] .dashboard-t-account-column {
+  border: 0;
+  border-radius: 0;
+}
+[data-workspace='dashboard'] .dashboard-t-account-column-header {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+[data-workspace='dashboard'] .dashboard-t-account-row strong {
+  font: 600 13px/1.4 var(--ws-face);
+}
+[data-workspace='dashboard'] .timeline-filter {
+  padding: 5px 10px;
+  border-radius: 5px;
+}
+[data-workspace='dashboard'] .timeline-controls {
+  display: inline-flex;
+  padding: 4px 4px 4px 10px;
+  max-width: 100%;
+}
+[data-workspace='dashboard'] .timeline-control-group {
+  flex-wrap: wrap;
+}
+[data-workspace='dashboard'] .timeline-summary-strip > div {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  container: average / inline-size;
+}
+/* Keep the three values on one baseline when a label needs two lines. */
+@container average (max-width: 174px) {
+  .timeline-summary-strip > div > span {
+    max-width: 17ch;
+    text-wrap: balance;
+  }
+}
+[data-workspace='dashboard'] .dashboard-spending-card .reference-card-title {
+  align-items: center;
+  gap: 5px 14px;
+  flex-wrap: wrap;
+}
+[data-workspace='dashboard'] .dashboard-spending-card .tag {
+  font: 400 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 0;
+}
+.dashboard-flow-summary .dashboard-flow-summary-head {
+  flex-wrap: wrap;
+  gap: 5px 14px;
+}
+.dashboard-customizer .panel-header h2,
+.dashboard-transaction-summary-modal .panel-header h2 {
+  font: 700 18px/1.3 var(--ws-face);
+  text-transform: none;
+}
+.dashboard-customizer .dashboard-section-choices {
+  padding: 0;
+  margin: 14px 0;
+}
+.dashboard-customizer .dashboard-section-choices label + label {
+  margin-top: 7px;
+}
+.dashboard-customizer .dashboard-section-choices label {
+  padding: 10px;
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dashboard-customizer .dashboard-section-choices label:has(:checked) {
+  background: var(--ws-wash);
+}

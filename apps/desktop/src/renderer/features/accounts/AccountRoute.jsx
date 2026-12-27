@@ -354,6 +354,7 @@ function AccountHistoryVisual({
               />
               <PrivateValue
                 as="text"
+                chartBounds={{ x: 0, y: tick.y - 12, width: padLeft - 5, height: 24 }}
                 className="account-history-tick-label"
                 dominantBaseline="middle"
                 textAnchor="end"
@@ -436,6 +437,13 @@ function AccountHistoryVisual({
                   </text>
                   <PrivateValue
                     as="text"
+                    chartBounds={{
+                      x: 56,
+                      y: 37,
+                      width: tooltipWidth - 60,
+                      height: 15,
+                      tooltip: true
+                    }}
                     className={`account-history-svg-value ${point.row.changeTone || 'neutral'}`}
                     textAnchor="end"
                     x={tooltipWidth - 10}
@@ -448,6 +456,13 @@ function AccountHistoryVisual({
                   </text>
                   <PrivateValue
                     as="text"
+                    chartBounds={{
+                      x: 56,
+                      y: 52,
+                      width: tooltipWidth - 60,
+                      height: 15,
+                      tooltip: true
+                    }}
                     className="account-history-svg-value"
                     textAnchor="end"
                     x={tooltipWidth - 10}
