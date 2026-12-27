@@ -17,6 +17,45 @@ import {
   formatMoney
 } from './bills-model-values.js';
 
+// The screen shows paid amounts as of today. A future entry can already have a
+// saved match, so remove both from scoring but keep a way to inspect its link.
+export function billPaymentsAsOf(workbook, today) {
+  const entries = asArray(workbook.transactions);
+  const transactions = entries.filter((entry) => entry.date <= today);
+  const nextPayment = new Map();
+  if (transactions.length === entries.length) return { workbook, nextPayment };
+
+  const key = (item, date) => item + ':' + date;
+  const future = new Map();
+  for (const entry of entries) {
+    if (entry.date <= today) continue;
+    const date = entry.recurringOccurrenceDate || entry.recurringOccurrenceId?.split(':').at(-2);
+    const links = new Set();
+    if (entry.recurringItemId && date) links.add(key(entry.recurringItemId, date));
+    future.set(entry.id, { entry, links });
+  }
+  const recurringReconciliations = [];
+  for (const record of asArray(workbook.recurringReconciliations)) {
+    const pending = future.get(record.transactionId);
+    if (!pending) {
+      recurringReconciliations.push(record);
+      continue;
+    }
+    const occurrence = key(record.recurringItemId, record.occurrenceDate);
+    if (record.decision === 'matched') pending.links.add(occurrence);
+    if (record.decision === 'rejected') pending.links.delete(occurrence);
+  }
+  for (const { entry, links } of future.values()) {
+    for (const occurrence of links) {
+      const existing = nextPayment.get(occurrence);
+      if (!existing || entry.date < existing.date) {
+        nextPayment.set(occurrence, { id: entry.id, date: entry.date });
+      }
+    }
+  }
+  return { workbook: { ...workbook, transactions, recurringReconciliations }, nextPayment };
+}
+
 export function billsView(state) {
   return state.view === 'month' || (state.view !== 'agenda' && asString(state.sheetId))
     ? 'month'

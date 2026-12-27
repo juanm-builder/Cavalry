@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { updateDescription } from '../../tools/release/update-description.mjs';
 import { verifyGitHubReleaseSnapshot } from '../../tools/release/verify-release-assets.mjs';
 
 const temporaryDirectories = [];
@@ -130,6 +131,45 @@ afterEach(() => {
 });
 
 describe('Tauri desktop release tooling', () => {
+  it('puts the matching changelog summary into the signed draft and updater', () => {
+    const workflow = readFileSync(resolve('.github/workflows/desktop-release.yml'), 'utf8');
+    const changelog = readFileSync(resolve('CHANGELOG.md'), 'utf8');
+    const tag = 'v' + currentVersion;
+    const command = runScript('tools/release/update-description.mjs', [tag]);
+    expect(command.status).toBe(0);
+    expect(command.stdout).toBe('description=' + updateDescription(changelog, tag) + '\n');
+    expect(workflow).toContain(
+      'node tools/release/update-description.mjs "$RELEASE_TAG" >> "$GITHUB_OUTPUT"'
+    );
+    expect(workflow).toContain('releaseBody: ${{ steps.update_notes.outputs.description }}');
+  });
+
+  it('keeps adjacent releases and internal notes out of a wrapped summary', () => {
+    const source = [
+      '# Changelog',
+      '## 2.3.40 - 2027-01-01',
+      'Newer release.',
+      '## 2.3.4 - 2026-12-27',
+      '',
+      'Check scheduled payments',
+      'before recording another.',
+      '',
+      '- Test notes',
+      '## 2.3.3 - 2026-12-26',
+      'Older release.'
+    ].join('\r\n');
+    expect(updateDescription(source, 'v2.3.4')).toBe(
+      'Check scheduled payments before recording another.'
+    );
+    expect(() => updateDescription(source, 'v2.3.5')).toThrow('one changelog entry');
+    expect(() => updateDescription(source + '\n' + source, 'v2.3.4')).toThrow(
+      'one changelog entry'
+    );
+    expect(() =>
+      updateDescription('## 2.3.4 - 2026-12-27\n\n## 2.3.3 - 2026-12-26\nOld', 'v2.3.4')
+    ).toThrow('updater summary');
+  });
+
   it('accepts only the exact stable tag matching npm, Cargo, and Tauri versions', () => {
     const [major, minor, patch] = currentVersion.split('.').map(Number);
 

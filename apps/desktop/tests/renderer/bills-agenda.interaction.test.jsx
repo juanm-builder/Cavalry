@@ -7,7 +7,12 @@ import { AmountVisibilityProvider } from '../../src/renderer/app/AmountVisibilit
 import { BillsRoute } from '../../src/renderer/features/recurring/BillsRoute.jsx';
 import { createBillsController } from '../../src/renderer/features/recurring/bills-controller.js';
 
-function renderAgenda({ hidden = false, concurrent = false, partial = false } = {}) {
+function renderAgenda({
+  hidden = false,
+  concurrent = false,
+  partial = false,
+  future = false
+} = {}) {
   const user = userEvent.setup();
   const controller = createBillsController({ currentDate: '2026-12-26' });
   const onEvent = vi.fn();
@@ -48,6 +53,12 @@ function renderAgenda({ hidden = false, concurrent = false, partial = false } = 
     ]
   };
 
+  if (future)
+    Object.assign(workbook.transactions[0], {
+      date: '2026-12-28',
+      recurringItemId: 'tv',
+      recurringOccurrenceDate: '2026-12-04'
+    });
   if (concurrent || partial) {
     if (concurrent) workbook.transactions.push({ ...workbook.transactions[0], id: 'tv-iphone' });
     workbook.recurringReconciliations = workbook.transactions.map((payment) => ({
@@ -88,6 +99,17 @@ function renderAgenda({ hidden = false, concurrent = false, partial = false } = 
 }
 
 describe('Bills agenda interactions', () => {
+  it('opens a future linked payment without treating it as paid or offering to record it again', async () => {
+    const { user, onEvent } = renderAgenda({ future: true });
+    await user.click(screen.getByRole('button', { name: 'Not recorded: Streaming' }));
+    const detail = within(screen.getByRole('dialog'));
+    expect(detail.getByText(/A linked entry dated Dec 28/)).toBeTruthy();
+    expect(detail.queryByText('No transaction recorded yet.')).toBeNull();
+    expect(detail.queryByRole('button', { name: 'Record charge' })).toBeNull();
+    await user.click(detail.getByRole('button', { name: 'View future entry' }));
+    expect(onEvent.mock.calls.at(-1)[0].payload.transactionId).toBe('tv-december');
+  });
+
   it('keeps competing payments visible and lets the user inspect either one without re-posting', async () => {
     const { user, onEvent } = renderAgenda({ concurrent: true });
     await user.click(screen.getByRole('button', { name: /Recorded in December/ }));

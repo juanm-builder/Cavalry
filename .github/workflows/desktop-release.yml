@@ -174,6 +174,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Read updater description from the tagged changelog
+        id: update_notes
+        run: node tools/release/update-description.mjs "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
       - name: Install Rust target and Tauri CLI
         shell: bash
         run: |
@@ -294,10 +298,7 @@ jobs:
           tauriScript: cargo tauri
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: Cavalry ${{ env.RELEASE_TAG }}
-          releaseBody: |
-            Pair an open Cavalry workbook with ChatGPT to review your finances, correct split purchases, edit linked payments and undo changes. Existing workbooks open without a format migration.
-
-            Source commit `${{ github.sha }}`. Check the [build and notarization results](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for Apple Silicon and Intel before publishing.
+          releaseBody: ${{ steps.update_notes.outputs.description }}
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true

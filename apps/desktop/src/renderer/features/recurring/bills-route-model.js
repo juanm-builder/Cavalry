@@ -9,7 +9,13 @@ import {
 } from '@cavalry/finance-core';
 import { getRecurringItemForMonth } from '@cavalry/finance-core/application/recurring/recurring-schedule.js';
 
-import { billsView, buildAgenda, occurrenceWindow, recordedValues } from './bills-agenda-model.js';
+import {
+  billPaymentsAsOf,
+  billsView,
+  buildAgenda,
+  occurrenceWindow,
+  recordedValues
+} from './bills-agenda-model.js';
 import { normalizeAgendaDays } from './bills-agenda-options.js';
 import {
   asArray,
@@ -414,8 +420,11 @@ function buildReconciliationModel(workbook, occurrence, result, recordedAllocati
   };
 }
 
-function buildOccurrenceRows(workbook, sheet, today, includeAgenda) {
+function buildOccurrenceRows(source, sheet, today, includeAgenda, includeFuturePayments) {
   if (!sheet) return [];
+  const { workbook, nextPayment } = includeFuturePayments
+    ? { workbook: source }
+    : billPaymentsAsOf(source, today);
   const { occurrences, allOccurrences, sheets } = occurrenceWindow(
     workbook,
     sheet,
@@ -512,6 +521,7 @@ function buildOccurrenceRows(workbook, sheet, today, includeAgenda) {
       category: category ? { id: category.id, name: category.name, type: category.type } : null,
       categoryName: category ? asString(category.name) : 'Uncategorized',
       status,
+      futurePayment: nextPayment?.get(occurrence.recurringItemId + ':' + occurrence.dueDate),
       remainingAmount,
       paymentAmount,
       transaction,
@@ -560,6 +570,7 @@ function buildOccurrenceRows(workbook, sheet, today, includeAgenda) {
       canPay:
         !!row.sheetId &&
         !!row.recurringItemId &&
+        !row.futurePayment &&
         reconciliationModel.state !== 'matched' &&
         reconciliationModel.state !== 'candidate' &&
         !reconciliationModel.pendingCandidate,
@@ -771,7 +782,13 @@ export function buildBillsRouteBaseModel(workbook, viewState = {}, dependencies 
   const sheet = selectSheet(workbook, state, today);
   const view = sheet ? billsView(state) : 'month';
   const selectedMonth = getSheetMonthKey(workbook, sheet, today);
-  const coveredRows = buildOccurrenceRows(workbook, sheet, today, view === 'agenda');
+  const coveredRows = buildOccurrenceRows(
+    workbook,
+    sheet,
+    today,
+    view === 'agenda',
+    dependencies.includeFuturePayments
+  );
   const rows = coveredRows.filter((row) => row.dueDate.startsWith(selectedMonth));
   const recurringRows = buildRecurringTemplateRows(workbook, {
     active: true,

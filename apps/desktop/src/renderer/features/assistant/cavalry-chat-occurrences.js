@@ -14,6 +14,7 @@ export function monthRows(workbook, month, today) {
   return buildBillsRouteBaseModel(
     found ? workbook : { ...workbook, sheets: [...sheets, sheet] },
     { sheetId: sheet.id },
-    { currentDate: today }
+    // Chat reads and duplicate checks cover every entry already in the ledger.
+    { currentDate: today, includeFuturePayments: true }
   ).rows;
 }
