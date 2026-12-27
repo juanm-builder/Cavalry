@@ -1,8 +1,11 @@
 import { renderInBody } from '../../shared/render-in-body.js';
-import { PrivateValue } from '../../shared/PrivateValue.jsx';
+import { PrivateValue, SummaryAmount } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
 import { DashboardCustomizer } from './DashboardCustomizer.jsx';
+import { accountTypeLabel } from '../../shared/account-type-label.js';
+import { formatUiDateTime } from '../../shared/date-format.js';
+import { WorkspaceHeader } from '../../shared/WorkspaceHeader.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { formatCurrencyAmount } from '../../shared/currency-format.js';
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
@@ -82,34 +85,6 @@ function getRangePayload(range) {
     : {};
 }
 
-function PageHeader({ title, subtitle, eyebrow, center, children }) {
-  return (
-    <section className={`page-header${center ? ' dashboard-page-header' : ''}`}>
-      <div>
-        {eyebrow ? (
-          <PrivateValue as="span" className="page-eyebrow">
-            {eyebrow}
-          </PrivateValue>
-        ) : null}
-        <PrivateValue as="h1">{title}</PrivateValue>
-        {subtitle ? (
-          <PrivateValue as="p" className="page-subtitle">
-            {subtitle}
-          </PrivateValue>
-        ) : null}
-      </div>
-      {center ? (
-        <PrivateValue as="div" className="dashboard-page-header-center">
-          {center}
-        </PrivateValue>
-      ) : null}
-      <PrivateValue as="div" className="page-actions">
-        {children}
-      </PrivateValue>
-    </section>
-  );
-}
-
 const DASHBOARD_AVERAGE_PERIODS = Object.freeze(['yearly', 'monthly', 'weekly']);
 
 function DashboardAveragePeriodSelector({ value, onChange }) {
@@ -127,13 +102,13 @@ function DashboardAveragePeriodSelector({ value, onChange }) {
       aria-label="Dashboard average period"
     >
       <button aria-label="Previous average period" onClick={() => move(-1)} type="button">
-        ‹
+        <Icon name="chevron_left" />
       </button>
       <PrivateValue as="strong" aria-live="polite">
         {label}
       </PrivateValue>
       <button aria-label="Next average period" onClick={() => move(1)} type="button">
-        ›
+        <Icon name="chevron_right" />
       </button>
     </div>
   );
@@ -170,12 +145,10 @@ function CommandModule({ model }) {
         {...actions.action('open-dashboard-account-group', { accountGroup: 'net-worth' })}
       >
         <span className="dashboard-kicker">Net Worth</span>
-        <PrivateValue as="strong" className={getMoneyTone(netWorthValue)}>
+        <SummaryAmount className={getMoneyTone(netWorthValue)}>
           {formatMoney(netWorthValue, model.currency)}
-        </PrivateValue>
-        <PrivateValue as="span" className="dashboard-net-worth-note">
-          Assets less liabilities · as of {String(model.asOfDate || model.range?.end || '')}
-        </PrivateValue>
+        </SummaryAmount>
+        <span className="dashboard-net-worth-note">Assets less liabilities</span>
         <span aria-hidden="true" className="dashboard-net-worth-link">
           View position <span>→</span>
         </span>
@@ -201,7 +174,7 @@ function CommandModule({ model }) {
             })}
           >
             <span>Total Inflows</span>
-            <PrivateValue as="strong">{formatMoney(inflowValue, model.currency)}</PrivateValue>
+            <SummaryAmount>{formatMoney(inflowValue, model.currency)}</SummaryAmount>
             <small>Money in</small>
           </button>
           <PrivateValue
@@ -211,9 +184,9 @@ function CommandModule({ model }) {
             role="group"
           >
             <span aria-hidden="true">Net Flow</span>
-            <PrivateValue as="b" aria-hidden="true" className={getMoneyTone(netFlowValue)}>
+            <SummaryAmount as="b" className={getMoneyTone(netFlowValue)}>
               {formatMoney(netFlowValue, model.currency)}
-            </PrivateValue>
+            </SummaryAmount>
           </PrivateValue>
           <button
             className={`dashboard-flow-summary-item ${getFlowTone('outflow', outflowValue)}`}
@@ -224,7 +197,7 @@ function CommandModule({ model }) {
             })}
           >
             <span>Total Outflows</span>
-            <PrivateValue as="strong">{formatMoney(outflowValue, model.currency)}</PrivateValue>
+            <SummaryAmount>{formatMoney(outflowValue, model.currency)}</SummaryAmount>
             <small>Money out</small>
           </button>
         </div>
@@ -566,17 +539,17 @@ function MiniDonut({ rows = [], currency, centerLabel = 'Total', onHoverGroup, o
             ) : null}
           </div>
         </div>
-        {activeItem ? (
-          <PrivateValue as="p" className="donut-hover-hint" aria-live="polite">
-            {`${activeName}: ${formatMoney(activeItem.amount, currency)} · ${activePercent}%${
-              activeTransaction
-                ? ` · ${activeTransaction.description || 'Transaction'}${
-                    activeTransactions.length > 1 ? ` +${activeTransactions.length - 1} more` : ''
-                  }`
-                : ''
-            }`}
-          </PrivateValue>
-        ) : null}
+        <PrivateValue as="p" className="donut-hover-hint" aria-live="polite">
+          {activeItem
+            ? `${activeName}: ${formatMoney(activeItem.amount, currency)} · ${activePercent}%${
+                activeTransaction
+                  ? ` · ${activeTransaction.description || 'Transaction'}${
+                      activeTransactions.length > 1 ? ` +${activeTransactions.length - 1} more` : ''
+                    }`
+                  : ''
+              }`
+            : null}
+        </PrivateValue>
       </div>
       <div className="donut-legend">
         {topRows.length ? (
@@ -925,7 +898,7 @@ function TAccountColumn({ title, rows = [], total, tone, balances, currency }) {
               <span>
                 <PrivateValue as="strong">{account.name}</PrivateValue>
                 <PrivateValue as="small">
-                  {account.currency} · {account.subtype || account.group}
+                  {account.currency} · {accountTypeLabel(account)}
                   {account.hasCurrencyMismatch ? ' · currency repair required' : ''}
                 </PrivateValue>
               </span>
@@ -1033,15 +1006,14 @@ function DashboardRouteView({ model }) {
       dashboardAverages: asObject(data.timeline).averages
     }
   };
+  const snapshotDate = activeData.asOfDate || activeData.currentDate || activeData.range?.end;
   return (
-    <section data-react-route="dashboard">
-      <PageHeader
-        eyebrow={data.currentDate ? `As of ${data.currentDate}` : 'Money overview'}
-        title="Money overview"
-        center={
-          <DashboardAveragePeriodSelector value={averagePeriod} onChange={setAveragePeriod} />
-        }
-      >
+    <section data-react-route="dashboard" data-workspace="dashboard">
+      <WorkspaceHeader title="Money overview" icon="space_dashboard">
+        {snapshotDate && (
+          <span className="workspace-period">As of {formatUiDateTime(snapshotDate)}</span>
+        )}
+        <DashboardAveragePeriodSelector value={averagePeriod} onChange={setAveragePeriod} />
         <button className="btn" type="button" {...actions.action('open-dashboard-customizer')}>
           <Icon name="tune" />
           Customize
@@ -1050,7 +1022,7 @@ function DashboardRouteView({ model }) {
           <Icon name="download" />
           Export
         </button>
-      </PageHeader>
+      </WorkspaceHeader>
       {visibleLayout.length ? (
         visibleLayout.map((item) => {
           const Module = MODULES[item.id];

@@ -64,15 +64,15 @@ body > .modal-backdrop:has(> .bills-dialog) {
 }
 
 .bills-dialog .btn.btn-primary {
-  background: var(--bills-blue);
-  border-color: var(--bills-blue);
-  color: #fff;
+  background: var(--bills-accent);
+  border-color: var(--bills-accent);
+  color: var(--ws-on);
 }
 
 .bills-dialog .btn.btn-primary:is(:hover, :focus-visible):not(:disabled) {
-  background: color-mix(in srgb, var(--bills-blue), black 14%);
+  background: color-mix(in srgb, var(--bills-accent), black 14%);
   border-color: transparent;
-  color: #fff;
+  color: var(--ws-on);
 }
 
 .bills-dialog .btn:not(:is(.btn-primary, .btn-danger)):is(:hover, :focus-visible):not(:disabled) {
@@ -145,12 +145,12 @@ body > .modal-backdrop:has(> .bills-dialog) {
 }
 
 .bills-dialog .bill-kind-toggle label:has(input:checked) {
-  background: var(--bills-blue);
-  color: #fff;
+  background: var(--bills-accent);
+  color: var(--ws-on);
 }
 
 .bills-dialog .bill-kind-toggle label:has(input:checked:focus-visible) {
-  outline-color: #fff;
+  outline-color: var(--ws-on);
 }
 
 .bills-dialog .bill-form-body {
@@ -210,7 +210,7 @@ body > .modal-backdrop:has(> .bills-dialog) {
   width: 16px;
   height: 16px;
   margin: 2px 0 0;
-  accent-color: var(--bills-blue);
+  accent-color: var(--bills-accent);
   flex-shrink: 0;
 }
 

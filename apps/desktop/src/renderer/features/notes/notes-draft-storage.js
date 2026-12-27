@@ -1,4 +1,4 @@
-import { resolveNotesEntry } from './notes-parser.js';
+import { parseNotesLine, resolveNotesEntry } from './notes-parser.js';
 import {
   withNotesBatchDuplicateReview,
   withNotesDuplicateReview
@@ -16,6 +16,61 @@ export function noteTransactionId(entry) {
   return /^[A-Za-z0-9_.:-]{1,180}$/.test(entry.id) ? `txn_notes_${entry.id}` : '';
 }
 
+// Old versions labelled every bank "Debit card", even when a lone bank was
+// selected without a warning. Check that legacy label only on storage reads,
+// before reconciliation replaces it with the account's current name.
+function restorePaymentChoices(workbook, draft) {
+  let editingEntry = draft.editingEntry;
+  const entries = asArray(draft.entries).map((entry) => {
+    if (
+      entry?.paymentLabel !== 'Debit card' ||
+      !entry.id ||
+      !entry.primaryAccountId ||
+      entry.transactionId ||
+      entry.manuallyReviewed ||
+      entry.accountReviewed ||
+      entry.template === 'transfer' ||
+      !/\b(?:debit|card|debitcard|carddebit)\b/i.test(entry.sourceText)
+    )
+      return entry;
+
+    // Chat edits used the same reviewed flag as parser suggestions. Preserve
+    // rows already present in the recovery history and any linked ledger post.
+    if (
+      asArray(draft.chatRecovery).some((record) =>
+        asArray(record?.before?.entries).some((prior) => prior?.id === entry.id)
+      ) ||
+      asArray(workbook.transactions).some((txn) => txn?.id === noteTransactionId(entry))
+    )
+      return entry;
+
+    const bank = asArray(workbook.accounts).find((item) => item?.id === entry.primaryAccountId);
+    if (bank?.group !== 'asset' || bank.name === 'Debit card') return entry;
+    const parsed = parseNotesLine(entry.sourceText, workbook, { today: entry.date });
+    if (!parsed.issues.some((item) => item.code === 'payment_unspecified')) return entry;
+
+    const clearGuess = (row) => ({
+      ...row,
+      primaryAccountId: '',
+      paymentLabel: parsed.paymentLabel,
+      issues: [
+        ...asArray(row.issues).filter((item) => item.field !== 'primaryAccountId'),
+        ...parsed.issues.filter((item) => item.field === 'primaryAccountId')
+      ]
+    });
+    if (
+      editingEntry?.id === entry.id &&
+      editingEntry.primaryAccountId === entry.primaryAccountId &&
+      !editingEntry.transactionId &&
+      !editingEntry.manuallyReviewed &&
+      !editingEntry.accountReviewed
+    )
+      editingEntry = clearGuess(editingEntry);
+    return clearGuess(entry);
+  });
+  return { entries, editingEntry };
+}
+
 export function readNotesDraft(workbook) {
   try {
     const saved = window.localStorage.getItem(draftKey(workbook.id));
@@ -30,9 +85,8 @@ export function readNotesDraft(workbook) {
         };
     return reconcileNotesDraft(workbook, {
       text: asString(draft.text),
-      entries: draft.entries,
       reviewedText: asString(draft.reviewedText),
-      editingEntry: draft.editingEntry
+      ...restorePaymentChoices(workbook, draft)
     });
   } catch {
     return { text: '', entries: [], editingEntry: null, reviewedText: '', loadFailed: true };
@@ -73,9 +127,21 @@ export function sourceKeys(entries) {
 }
 
 export function prepareNotesDraftEntries(workbook, entries, parsed, batchId) {
-  const added = entries.filter((entry) => entry.transactionId);
+  const keyed = sourceKeys(parsed);
+  const sources = new Map(keyed.map((entry) => [entry.sourceKey, entry]));
+  // A saved row can move, or its original line may be gone after the note is edited.
+  const added = entries
+    .filter((entry) => entry.transactionId)
+    .map((entry) => {
+      const source = sources.get(entry.sourceKey);
+      return {
+        ...entry,
+        lineNumber: source?.lineNumber || entry.lineNumber,
+        sourceLineNumbers: source?.sourceLineNumbers || []
+      };
+    });
   const savedSources = new Set(added.map((entry) => entry.sourceKey).filter(Boolean));
-  const candidates = sourceKeys(parsed).filter((entry) => !savedSources.has(entry.sourceKey));
+  const candidates = keyed.filter((entry) => !savedSources.has(entry.sourceKey));
   const prepared = withNotesBatchDuplicateReview(
     candidates.map((entry, index) => ({
       ...withNotesDuplicateReview(

@@ -122,7 +122,11 @@ export function WorkbookTopBar({
           aria-pressed={amountsHidden}
           className="btn btn-soft amount-visibility-toggle"
           onClick={toggleAmounts}
-          title={amountsHidden ? 'Show amounts' : 'Hide amounts'}
+          title={
+            amountsHidden
+              ? 'Show all amounts. Click any hidden amount to see just that one.'
+              : 'Hide amounts'
+          }
           type="button"
         >
           <CavalryIcon name={amountsHidden ? 'visibility_off' : 'visibility'} />

@@ -71,6 +71,9 @@
 }
 .budget-balance .plan-summary-card .plan-summary-copy {
   display: grid;
+  flex: 1;
+  container-type: inline-size;
+  font-size: clamp(21px, 2.6cqi, 31px);
   gap: 4px;
   text-align: left;
   min-width: 0;
@@ -82,7 +85,7 @@
   text-transform: none;
 }
 .budget-balance .plan-summary-card .plan-summary-copy strong {
-  font: 700 clamp(21px, 2.6cqi, 31px)/1.2 var(--ws-number);
+  font: 700 clamp(14px, calc(156cqi / var(--figure-length, 12)), 1em)/1.2 var(--ws-number);
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -234,7 +237,7 @@
 }
 .budget-plan-page[data-workspace]
   :is(.budget-category-list-head, .budget-category-list-row, .budget-section-total) {
-  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 0.85fr)) minmax(0, 1.45fr) 14px;
+  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 0.95fr)) minmax(0, 1.35fr) 14px;
   display: grid;
   align-items: center;
   gap: clamp(10px, 1.8cqi, 24px);
@@ -338,7 +341,7 @@
   }
 }
 @container budget-plan (width < 660px) {
-  .budget-balance .plan-summary-copy strong {
+  .budget-balance .plan-summary-card .plan-summary-copy {
     font-size: 18px;
   }
   .budget-plan-page[data-workspace]

@@ -1,0 +1,35 @@
+/* Remain inline even in a table cell, an option or a sentence. */
+[data-amount-reveal] {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 3px;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-amount-reveal='hidden'] {
+  letter-spacing: 0.12em;
+}
+span[data-amount-reveal='visible'] {
+  white-space: inherit;
+  overflow-wrap: anywhere;
+}
+
+g[data-amount-reveal]:is(:hover, :focus-visible) rect {
+  fill: currentColor;
+  fill-opacity: 0.1;
+}
+
+[data-amount-reveal]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 9%, transparent);
+}
+
+[data-amount-reveal]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

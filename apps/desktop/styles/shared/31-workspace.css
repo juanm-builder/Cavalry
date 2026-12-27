@@ -150,6 +150,9 @@ html .app-shell .app-main:has(> [data-workspace]) {
 }
 .workspace-figure .workspace-figure-copy {
   display: grid;
+  flex: 1;
+  container-type: inline-size;
+  font-size: clamp(21px, 2.65cqi, 31px);
   gap: 5px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -162,7 +165,7 @@ html .app-shell .app-main:has(> [data-workspace]) {
   cursor: inherit;
 }
 .workspace-figure .workspace-figure-copy b {
-  font: 700 clamp(21px, 2.65cqi, 31px)/1.1 var(--ws-number);
+  font: 700 clamp(14px, calc(156cqi / var(--figure-length, 12)), 1em)/1.1 var(--ws-number);
   letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
 }
@@ -628,7 +631,7 @@ html .app-shell .app-main:has(> [data-workspace]) {
     grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
     row-gap: 10px;
   }
-  .workspace-figure .workspace-figure-copy b {
+  .workspace-figure .workspace-figure-copy {
     font-size: 18px;
   }
   .workspace-figure .workspace-figure-copy .workspace-figure-label {

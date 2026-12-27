@@ -1,6 +1,6 @@
 import React from 'react';
 import { CavalryIcon } from './CavalryIcon.jsx';
-import { PrivateValue } from './PrivateValue.jsx';
+import { PrivateValue, SummaryAmount } from './PrivateValue.jsx';
 
 export function WorkspaceHeader({ title, icon, className = '', children }) {
   return (
@@ -26,7 +26,7 @@ export function WorkspaceFigure({ label, value, tone = '', binding, icon, subtit
     >
       <div className="workspace-figure-copy">
         <span className="workspace-figure-label">{label}</span>
-        <b>{value}</b>
+        <SummaryAmount as="b">{value}</SummaryAmount>
         {subtitle && <span>{subtitle}</span>}
       </div>
       {icon && <CavalryIcon name={icon} />}

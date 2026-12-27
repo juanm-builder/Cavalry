@@ -160,7 +160,7 @@
   pointer-events: none;
 }
 
-.account-history-svg-tooltip rect {
+.account-history-svg-tooltip > rect {
   fill: var(--bg-elevated);
   stroke: var(--line-strong);
   stroke-width: 1;
@@ -168,6 +168,7 @@
 }
 
 .account-history-interactive-point:hover .account-history-svg-tooltip,
+.account-history-interactive-point:focus-within .account-history-svg-tooltip,
 .account-history-interactive-point:focus .account-history-svg-tooltip,
 .account-history-interactive-point:focus-visible .account-history-svg-tooltip {
   display: block;

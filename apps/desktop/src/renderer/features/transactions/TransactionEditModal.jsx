@@ -6,6 +6,7 @@ import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 
 import { ActionBindingProvider, useActionBindings } from '../../shared/action-binding.jsx';
+import { TransactionAccountField } from './TransactionAccountField.jsx';
 import { TransactionCategoryField } from './TransactionCategoryField.jsx';
 import { FinancialValueInput } from '../../shared/FinancialValueInput.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -182,44 +183,6 @@ function AccountMark({ account, fallbackIcon }) {
   );
 }
 
-function AccountField({ disabledOptionId = '', fallbackIcon, field, id, label, options, value }) {
-  const actions = useActionBindings();
-  const selected = asArray(options).find((option) => option.value === value) || null;
-  return (
-    <div className="field transaction-edit-field transaction-edit-account-field">
-      <PrivateValue as="label" htmlFor={id}>
-        {label}
-      </PrivateValue>
-      <div className="transaction-edit-account-control">
-        <CavalrySelect
-          aria-label={label}
-          id={id}
-          leadingIcon={fallbackIcon || 'account_balance_wallet'}
-          options={asArray(options).map((option) => ({
-            value: option.value,
-            label: option.name || option.label,
-            icon: option.icon || fallbackIcon || 'account_balance_wallet',
-            meta: option.hasCurrencyIntegrityIssue
-              ? 'Repair currency first'
-              : option.balanceLabel || '',
-            disabled: option.disabled || option.value === disabledOptionId
-          }))}
-          placeholder="Choose account"
-          value={value || ''}
-          {...actions.change('transaction-composer-change', { field })}
-        />
-        {selected ? (
-          <PrivateValue as="small">
-            {selected.contextLabel || selected.institution || selected.label} ·{' '}
-            {selected.balanceLabel}
-            {selected.hasCurrencyIntegrityIssue ? ' · Currency repair required' : ''}
-          </PrivateValue>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 function ContextSummary({ context, account }) {
   const data = asObject(context);
   const selectedAccount = asObject(account);
@@ -374,7 +337,8 @@ function TransactionEditModalContent({ modal }) {
               needsSecondary ? '' : ' single'
             }`}
           >
-            <AccountField
+            <TransactionAccountField
+              editing
               fallbackIcon={context.icon}
               field="primaryAccountId"
               id="transaction-primary-account"
@@ -383,7 +347,8 @@ function TransactionEditModalContent({ modal }) {
               value={draft.primaryAccountId}
             />
             {needsSecondary ? (
-              <AccountField
+              <TransactionAccountField
+                editing
                 disabledOptionId={template === 'transfer' ? draft.primaryAccountId : ''}
                 fallbackIcon={
                   DEBT_TEMPLATES.has(template) ? context.icon : 'account_balance_wallet'
@@ -419,6 +384,7 @@ function TransactionEditModalContent({ modal }) {
               <label htmlFor="transaction-currency">Currency</label>
               <CavalrySelect
                 aria-label="Currency"
+                compact
                 id="transaction-currency"
                 options={asArray(options.currencies)}
                 showLeadingIcon={false}
@@ -472,7 +438,10 @@ function TransactionEditModalContent({ modal }) {
           <details className="transaction-edit-optional" open={draft.note ? true : undefined}>
             <summary>
               <Icon name="format_list_bulleted" />
-              <span>Additional details — Optional</span>
+              <span className="optional-heading">
+                <span>Additional details</span>
+                <small>Optional</small>
+              </span>
               <Icon name="expand_more" />
             </summary>
             <div className="field transaction-edit-field transaction-edit-note-field">

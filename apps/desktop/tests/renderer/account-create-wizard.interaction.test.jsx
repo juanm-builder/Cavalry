@@ -49,7 +49,7 @@ async function enterAmount(user, field, value) {
 }
 
 async function revealOptionalDetails(user, scope) {
-  const label = within(scope).getByText(/Additional details — Optional/i);
+  const label = within(scope).getByText('Additional details');
   const details = label.closest('details');
   if (details && !details.open) {
     await user.click(label.closest('summary'));

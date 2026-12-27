@@ -94,15 +94,6 @@
   font-size: 22px;
 }
 
-.transaction-create-account-mark > .institution-mark-fallback {
-  width: 28px;
-  height: 28px;
-}
-
-.transaction-create-account-mark .cavalry-glyph {
-  font-size: 17px;
-}
-
 /* ------------------------------------------------------ Account collections
    Assets and liabilities are different kinds of money, so each gets its own
    labelled band in both grid and list view. */
@@ -747,6 +738,20 @@
 
 .cavalry-select {
   position: relative;
+  min-width: 0;
+}
+
+.cavalry-select.is-compact {
+  width: min(100%, 106px);
+}
+
+.cavalry-select.is-compact .cavalry-select-trigger,
+.cavalry-select-menu.is-compact .categorized-select-group > button {
+  padding-inline: 10px;
+  column-gap: 6px;
+}
+
+.categorized-select-menu.cavalry-select-menu.is-compact {
   min-width: 0;
 }
 

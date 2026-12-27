@@ -181,6 +181,7 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
             value={details.bankAccountType}
           />
           <SelectField
+            compact
             id="create-account-currency"
             label="Currency"
             onChange={setCurrency}
@@ -189,22 +190,24 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
             value={currency}
           />
         </div>
-        <AmountField
-          currency={currency}
-          id="create-account-balance"
-          label="Starting balance"
-          onChange={setOpeningBalance}
-          required
-          value={openingBalance}
-        />
-        <TextField
-          id="create-account-opened"
-          label="Balance as of"
-          onChange={setOpenedDate}
-          required
-          type="date"
-          value={openedDate}
-        />
+        <div className="account-flow-grid account-balance-date">
+          <AmountField
+            currency={currency}
+            id="create-account-balance"
+            label="Starting balance"
+            onChange={setOpeningBalance}
+            required
+            value={openingBalance}
+          />
+          <TextField
+            id="create-account-opened"
+            label="Balance as of"
+            onChange={setOpenedDate}
+            required
+            type="date"
+            value={openedDate}
+          />
+        </div>
         <OptionalDetails>
           <div className="account-flow-grid account-flow-grid-3">
             <TextField
@@ -267,7 +270,7 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
           type="date"
           value={openedDate}
         />
-        <OptionalDetails description="Add location or notes if you want. This is optional.">
+        <OptionalDetails description="Add a location or notes to identify this account.">
           <TextField
             id="create-cash-location"
             label="Location"

@@ -2,6 +2,15 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.3 - 2026-12-27
+
+- With Hide amounts on, click a hidden amount to see it for eight seconds. Click it again, press Escape or switch away to hide it sooner. Choosing another amount hides the first one.
+- The transaction editor shows the payment account and its balance once. Currency controls fit the code, and account forms explain when the currency is locked.
+- The Dashboard keeps totals aligned as the window narrows. Accounts, Budget and Bills & Subscriptions give long names and amounts room to fit.
+- Write on ruled lines in Notes and review suggested entries before recording them. Choose the asset account for each entry. The caret follows the text as you type, wrap lines and scroll. Show amounts to read or edit a private note.
+
+Existing workbooks open without a format migration. The draft release records test results, signing and notarization for each architecture.
+
 ## 2.3.2 - 2026-12-27
 
 - Bills & Subscriptions shows what needs attention, what is due next and how much is left after a partial payment. Open a payment to inspect its linked transactions, including possible duplicates. You can still browse by month, filter, find recurring charges and edit the schedule.

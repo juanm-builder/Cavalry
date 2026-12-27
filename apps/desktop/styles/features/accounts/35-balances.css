@@ -1,7 +1,7 @@
 /* A stable selection alongside the account register. Keep the list usable
    when there is too little room for both views, including in split view. */
 [data-workspace] .workspace-figures.accounts-summary-grid {
-  grid-template-columns: 1.2fr 1fr 1.2fr 0.6fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(132px, 0.55fr);
   min-height: 0;
   border: 0;
   border-bottom: 1px solid var(--ws-hair);
