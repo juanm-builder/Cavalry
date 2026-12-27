@@ -1,0 +1,184 @@
+.notes-pad {
+  --pad-space: clamp(15px, 1.85cqi, 23px);
+  --pad-gutter: calc(var(--notes-pad) + 19px);
+  --pad-indent: calc(var(--pad-gutter) + 15px);
+  --pad-size: 14px;
+  --pad-step: 32px;
+  --pad-offset: 0px;
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--notes-paper);
+}
+
+.notes-pad::before,
+.notes-pad::after {
+  content: '';
+  position: absolute;
+  inset: var(--pad-space) var(--notes-pad) 8px;
+  pointer-events: none;
+}
+
+.notes-pad::before {
+  background: linear-gradient(transparent calc(100% - 1px), var(--notes-rule) 0);
+  background-size: 100% var(--pad-step);
+  background-position: 0 var(--pad-offset);
+  opacity: 0.51;
+}
+
+.notes-pad::after {
+  left: var(--pad-gutter);
+  width: 1px;
+  background: var(--notes-rule);
+  opacity: 0.83;
+}
+
+/* The native editing surface and its line decorations must wrap identically. */
+.notes-pad :is(#notes-quick-entry, .notes-pad-lines) {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  padding: var(--pad-space) var(--notes-pad) var(--pad-space) var(--pad-indent);
+  font: 400 var(--pad-size) / var(--pad-step) var(--notes-mono);
+  font-kerning: none;
+  font-variant-ligatures: none;
+  letter-spacing: -0.026em;
+  tab-size: 3;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.notes-pad-lines {
+  transform: translateY(var(--pad-offset));
+  color: var(--notes-ink);
+  pointer-events: none;
+  user-select: none;
+}
+
+.notes-pad #notes-quick-entry {
+  height: 100%;
+  min-height: 0;
+  resize: none;
+  overflow: auto;
+  scrollbar-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--notes-link);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.notes-pad #notes-quick-entry:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--notes-blue) 30%, transparent);
+  outline-offset: -1px;
+}
+
+.notes-pad #notes-quick-entry::-webkit-scrollbar {
+  display: none;
+}
+
+.notes-pad #notes-quick-entry::placeholder {
+  color: var(--notes-dim);
+  -webkit-text-fill-color: currentColor;
+  opacity: 0.85;
+}
+
+.notes-pad #notes-quick-entry::selection {
+  color: transparent;
+  background: #9fc6ff88;
+}
+
+.notes-pad-line {
+  position: relative;
+  isolation: isolate;
+  min-height: var(--pad-step);
+}
+
+.notes-pad-line::before {
+  content: attr(data-line);
+  position: absolute;
+  top: 0;
+  right: calc(100% + 26px);
+  font: 400 11px / var(--pad-step) var(--notes-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: color-mix(in srgb, var(--notes-dim) 70%, var(--notes-paper));
+}
+
+.notes-pad-line.is-date {
+  color: var(--notes-link);
+  font-weight: 600;
+}
+
+.notes-pad-line.is-active::before {
+  color: var(--notes-link);
+}
+
+.notes-pad-line.is-flagged::before {
+  color: var(--notes-amber);
+  font-weight: 600;
+}
+
+.notes-pad-line.is-active::after {
+  content: '';
+  position: absolute;
+  inset: 0 -7px 1px calc(var(--notes-pad) - var(--pad-indent) - 8px);
+  z-index: -1;
+  background: var(--notes-pale);
+  border-radius: 3px;
+  border-left: 3px solid var(--notes-link);
+}
+
+.notes-pad-line.is-active.is-flagged::after {
+  background: color-mix(in srgb, #ffc548 14%, var(--notes-paper));
+  border-color: #da902b;
+}
+
+@container notes (min-width: 970px) {
+  .notes-pad {
+    --pad-step: 35px;
+  }
+}
+
+@container notes (max-width: 785px) {
+  .notes-pad {
+    --pad-size: 13px;
+    --pad-indent: calc(var(--pad-gutter) + 11px);
+  }
+
+  .notes-pad-line::before {
+    right: calc(100% + 20px);
+  }
+}
+
+@container notes (max-width: 666px) {
+  .notes-pad {
+    --pad-size: 12.5px;
+    --pad-gutter: calc(var(--notes-pad) + 14px);
+  }
+}
+
+@container notes (max-width: 575px) {
+  .notes-pad {
+    --pad-size: 13px;
+    --pad-space: 10px;
+    --pad-step: 26px;
+  }
+}
+
+@media (forced-colors: active) {
+  .notes-pad-lines {
+    visibility: hidden;
+  }
+
+  .notes-pad #notes-quick-entry {
+    color: CanvasText;
+    -webkit-text-fill-color: currentColor;
+  }
+}

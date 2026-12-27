@@ -1,4 +1,4 @@
-import { parseNotesText, resolveNotesEntry } from './notes-parser.js';
+import { notesBalanceAccounts, parseNotesText, resolveNotesEntry } from './notes-parser.js';
 import { notesSourceLines } from './notes-source.js';
 import { parseNotesAmount, parseNotesDate } from './notes-value-parser.js';
 
@@ -46,16 +46,6 @@ function activeCategories(workbook) {
   );
 }
 
-function transactionAccounts(workbook) {
-  return asArray(workbook && workbook.accounts).filter(
-    (account) =>
-      account &&
-      account.isActive !== false &&
-      account.isSystem !== true &&
-      ['asset', 'liability'].includes(asString(account.group).toLowerCase())
-  );
-}
-
 function recentCategoryExamples(workbook) {
   const allowedCategoryIds = new Set(
     activeCategories(workbook).map((category) => asString(category.id))
@@ -77,7 +67,7 @@ function recentCategoryExamples(workbook) {
 
 function responseFormat(lineNumbers, workbook, sourceIds) {
   const categoryIds = activeCategories(workbook).map((category) => asString(category.id));
-  const accountIds = transactionAccounts(workbook).map((account) => asString(account.id));
+  const accountIds = notesBalanceAccounts(workbook).map((account) => asString(account.id));
   return {
     type: 'json_schema',
     json_schema: {
@@ -160,7 +150,7 @@ function buildRequestPacket(text, workbook, today, entries) {
       'Use the explicit group date or its supplied dateContext, otherwise currentDate. Never guess whether an ambiguous numeric date is month/day or day/month. Flag conflicting, future and unsupported dates.',
       'Choose only category and account IDs supplied below. An empty ID is safer than inventing one.',
       'A purchase paid with an asset account is an expense; a purchase charged to a credit card is also an expense; money received is income.',
-      'A generic method such as cash, debit, bank, wallet, or credit card may resolve to an account only when the supplied accounts make the match unambiguous.',
+      'Cash, bank, wallet, or credit card may identify an account only when the match is unambiguous. Leave the account ID and name empty for debit, debit card, or card without a named account, or when no payment account is indicated.',
       'Descriptions should be concise merchant or purpose labels without amount, date, category, or payment-method words.',
       'List every ambiguous or unsupported field in uncertainFields, even if you provide a best candidate.',
       'For evidence, copy exact phrases from that noteGroup supporting amount, category, account, date and description. Date evidence may also come from its supplied dateContext. Empty date evidence is allowed only for the supplied default date. Typos may suggest a category, but uncertain account names, financial intent and corrections require review.',
@@ -180,7 +170,7 @@ function buildRequestPacket(text, workbook, today, entries) {
       name: asString(category.name),
       type: asString(category.type).toLowerCase()
     })),
-    accounts: transactionAccounts(workbook).map((account) => ({
+    accounts: notesBalanceAccounts(workbook).map((account) => ({
       id: asString(account.id),
       name: asString(account.name),
       group: asString(account.group).toLowerCase(),
@@ -290,9 +280,12 @@ function evidenceAppearsInLine(sourceText, evidence) {
 
 function materializeAiEntry(workbook, fallback, candidate) {
   const categories = activeCategories(workbook);
-  const accounts = transactionAccounts(workbook);
+  const accounts = notesBalanceAccounts(workbook);
   const category = findEntity(categories, candidate.categoryId, candidate.categoryName);
-  const account = findEntity(accounts, candidate.primaryAccountId, candidate.primaryAccountName);
+  // When the note leaves the account open, even a valid model-supplied ID is a guess.
+  const account = fallback.primaryAccountId
+    ? findEntity(accounts, candidate.primaryAccountId, candidate.primaryAccountName)
+    : null;
   const amount = Number(candidate.amount);
   const currency = asString(candidate.currency).toUpperCase();
   const date = asString(candidate.date);
@@ -404,7 +397,7 @@ function materializeAiEntry(workbook, fallback, candidate) {
       )
     );
   }
-  if (!account) {
+  if (!account && fallback.primaryAccountId) {
     issues.push(
       issue(
         'ai_payment_unresolved',
@@ -412,7 +405,7 @@ function materializeAiEntry(workbook, fallback, candidate) {
         'Cavalry AI could not match a payment account in this workbook.'
       )
     );
-  } else if (!evidenceAppearsInLine(fallback.sourceText, evidence.primaryAccount)) {
+  } else if (account && !evidenceAppearsInLine(fallback.sourceText, evidence.primaryAccount)) {
     issues.push(
       issue(
         'ai_payment_ungrounded',
