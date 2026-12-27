@@ -436,29 +436,31 @@ export function InstitutionField({
 
 export function SegmentedField({ label, name, onChange, options, value }) {
   return (
-    <PrivateValue
-      as="fieldset"
-      aria-label={label}
-      className="account-segmented-field account-flow-segmented"
-    >
-      <PrivateValue as="legend" className="is-required">
-        {label}
+    <div className="account-segments">
+      <PrivateValue
+        as="fieldset"
+        aria-label={label}
+        className="account-segmented-field account-flow-segmented"
+      >
+        <PrivateValue as="legend" className="is-required">
+          {label}
+        </PrivateValue>
+        <div className="account-segmented-options">
+          {options.map(([optionValue, optionLabel]) => (
+            <label className={value === optionValue ? 'is-selected' : ''} key={optionValue}>
+              <input
+                checked={value === optionValue}
+                name={name}
+                onChange={() => onChange(optionValue)}
+                type="radio"
+                value={optionValue}
+              />
+              <PrivateValue as="span">{optionLabel}</PrivateValue>
+            </label>
+          ))}
+        </div>
       </PrivateValue>
-      <div className="account-segmented-options">
-        {options.map(([optionValue, optionLabel]) => (
-          <label className={value === optionValue ? 'is-selected' : ''} key={optionValue}>
-            <input
-              checked={value === optionValue}
-              name={name}
-              onChange={() => onChange(optionValue)}
-              type="radio"
-              value={optionValue}
-            />
-            <PrivateValue as="span">{optionLabel}</PrivateValue>
-          </label>
-        ))}
-      </div>
-    </PrivateValue>
+    </div>
   );
 }
 

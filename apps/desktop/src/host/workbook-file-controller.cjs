@@ -286,7 +286,9 @@ function createWorkbookFileController({
 
     if (recoveryStore) {
       handle('cavalry-files:recovery-load', () => recoveryStore.load());
-      handle('cavalry-files:recovery-save', (_event, payload) => recoveryStore.save(payload?.html));
+      handle('cavalry-files:recovery-save', (_event, payload) =>
+        recoveryStore.save(payload?.html, payload?.syncHandoff)
+      );
       handle('cavalry-files:recovery-clear', () => recoveryStore.clear());
     }
 

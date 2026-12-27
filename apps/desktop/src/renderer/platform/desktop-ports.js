@@ -494,6 +494,7 @@ export function createDesktopRendererPorts(bridge = {}, globalObject = globalThi
               status: 'loaded',
               source: 'recovery',
               workbook: decoded.workbook,
+              ...(saved.syncHandoff ? { syncHandoff: saved.syncHandoff } : {}),
               file: { savedAt: saved.savedAt, fileName: saved.fileName },
               warnings: [
                 ...decoded.validation.warnings,
@@ -523,9 +524,10 @@ export function createDesktopRendererPorts(bridge = {}, globalObject = globalThi
         };
       }
     },
-    async save(workbook) {
+    async save(workbook, syncHandoff) {
       if (!durableCache) return cache.save(workbook);
       const result = await recovery.saveRecoveryWorkbook({
+        ...(syncHandoff ? { syncHandoff } : {}),
         html: serializeWorkbookForSave(workbook, { rejectInvalid: true }).html
       });
       if (!result?.ok) return result;

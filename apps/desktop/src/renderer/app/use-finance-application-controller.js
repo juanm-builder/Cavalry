@@ -67,6 +67,7 @@ export function useFinanceApplicationController({
     recentWorkbooks,
     refreshRecentWorkbooks,
     commitAssistantWorkbook,
+    savedWorkbookSyncRef,
     saveWorkbook,
     saveWorkbookAs,
     setWorkbook
@@ -123,6 +124,8 @@ export function useFinanceApplicationController({
     workbookStorage: ports.workbookStorage,
     saveStatus: state.save.status,
     localSaveSequence: state.save.localSaveSequence,
+    recoveryHandoff: state.hydration.syncHandoff,
+    savedWorkbookSyncRef,
     saveWorkbook,
     setWorkbook,
     navigate
@@ -136,8 +139,8 @@ export function useFinanceApplicationController({
     [ports.clock]
   );
   const budgetController = useMemo(
-    () => createBudgetController({ clock: ports.clock, createId: ports.ids.create }),
-    [ports.clock, ports.ids.create]
+    () => createBudgetController({ clock: ports.clock }),
+    [ports.clock]
   );
   const billsController = useMemo(
     () =>
@@ -423,7 +426,7 @@ export function useFinanceApplicationController({
       } else if (source.type === BUDGET_EVENT_TYPES.viewStateChange) {
         setBudgetViewState((current) => ({
           ...current,
-          sheetId: '',
+          sheetId: payload.sheetId || '',
           range: asObject(payload.range)
         }));
       } else if (source.type === DASHBOARD_EVENT_TYPES.categoryDrilldown) {

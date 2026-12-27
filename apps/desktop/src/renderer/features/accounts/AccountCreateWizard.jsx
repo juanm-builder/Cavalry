@@ -730,16 +730,21 @@ export function AccountCreateWizard({ defaultDate, defaultCurrency, error, onCan
         <PrivateValue as="div" className="account-flow-fields">
           {renderFields()}
         </PrivateValue>
-        <button className="btn btn-primary account-flow-save" type="submit">
-          <Icon name="save" />
-          Save Account
-        </button>
         {selectedType.id === 'wallet' ? (
           <p className="account-flow-privacy">
             <Icon name="lock" />
             Your data stays private and secure.
           </p>
         ) : null}
+        <footer className="account-flow-actions">
+          <button className="btn" onClick={onCancel} type="button">
+            Cancel
+          </button>
+          <button className="btn btn-primary account-flow-save" type="submit">
+            <Icon name="save" />
+            Save Account
+          </button>
+        </footer>
       </form>
     </ModalFrame>
   );

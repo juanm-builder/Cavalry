@@ -72,7 +72,14 @@ export function workbookSessionReducer(state, action) {
       return {
         ...state,
         workbook: action.workbook,
-        hydration: { status: HYDRATION_STATUS.READY, source: action.source || '', error: '' },
+        hydration: {
+          status: HYDRATION_STATUS.READY,
+          source: action.source || '',
+          error: '',
+          ...(action.source === 'recovery' && action.syncHandoff
+            ? { syncHandoff: action.syncHandoff }
+            : {})
+        },
         save: {
           ...state.save,
           status: action.source === 'cache' ? SAVE_STATUS.CACHE : SAVE_STATUS.SAVED,

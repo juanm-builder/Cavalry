@@ -1,4 +1,7 @@
 import Foundation
+import CloudKit
+
+// INSERT_PRODUCTION_WINDOW
 
 // Test doubles reproduce CKSyncEngine's documented queue reset on account
 // events. They never instantiate CloudKit, authenticate, or touch user data.
@@ -48,15 +51,20 @@ private actor StoreFixture {
   var accountTaskId: UUID?
   var syncTask: Task<Void, Error>?
   var sendTask: Task<Void, Error>?
+  var requestWindow = CloudRequestWindow()
   var syncEnabled = true
   var engine: CKSyncEngine?
   var diskState = DiskState("A")
   let zoneID = "workbooks"
   func recordID(_ name: String) -> String { name }
-  func emit(reason: String) {}
+  var changingConnection = false
+  var signInChecks = 0
+  var lastEvent: String?
+  func emit(reason: String) { lastEvent = reason }
+  // INSERT_PRODUCTION_RESUME
   // Selecting actual owner directories is covered separately by the compiled
   // production real-filesystem durability tests. These tests target callbacks.
-  func prepareEngine() async {}
+  func prepareEngine() async { signInChecks += 1 }
 
   // INSERT_PRODUCTION_SEED
   // INSERT_PRODUCTION_STOP
@@ -75,8 +83,35 @@ private actor StoreFixture {
   }
 
   func run() async {
+    let start = Date(timeIntervalSince1970: 1000)
+    func backoff(_ seconds: TimeInterval) -> NSError {
+      NSError(domain: CKErrorDomain, code: CKError.Code.requestRateLimited.rawValue,
+              userInfo: [CKErrorRetryAfterKey: seconds])
+    }
+    requestWindow.observe(backoff(.infinity), now: start)
+    requestWindow.observe(backoff(-2), now: start)
+    precondition(requestWindow.remaining(now: start) == nil)
+    requestWindow.observe(backoff(90), now: start)
+    requestWindow.observe(backoff(20), now: start.addingTimeInterval(10))
+    do {
+      try requestWindow.check(now: start.addingTimeInterval(40))
+      fatalError("A shorter retry interval released the previous limit early")
+    } catch {
+      precondition((error as? CKError)?.code == .requestRateLimited)
+      precondition((error as NSError).userInfo[CKErrorRetryAfterKey] as? Double == 50)
+    }
+    precondition(requestWindow.remaining(now: start.addingTimeInterval(90)) == nil)
+    syncEnabled = false
+    await resumeAfterAccountChange()
+    precondition(signInChecks == 0 && lastEvent == nil)
+    syncEnabled = true
+    await resumeAfterAccountChange()
+    precondition(signInChecks == 1 && lastEvent == "account_changed")
     let a = CKSyncEngine()
     engine = a
+    await resumeAfterAccountChange()
+    precondition(signInChecks == 1, "Duplicate listener handled an active engine event")
+    print("PASS: sign-in after a signed-out launch rechecks the account without resuming a paused connection")
     seedPendingChanges(into: a)
     checkQueue(a, owner: "A")
     let initialEpoch = ownerEpoch
@@ -98,10 +133,13 @@ private actor StoreFixture {
     precondition(a.state.records.isEmpty && a.state.database.isEmpty, "Wrong owner's outbox was re-seeded")
     diskState.accountRecordName = "A"
     let savedA = diskState
+    precondition(requestWindow.remaining(now: start) == 90)
 
     await handleAccountEvent(AccountEvent(changeType: .switchAccounts(UserRecord(recordName: "A"), UserRecord(recordName: "B"))), syncEngine: a)
     precondition(engine == nil && verifiedAccountId == nil && ownerEpoch > initialEpoch)
     precondition(diskState.accountRecordName == "A", "Account event replaced A before verification")
+    precondition(requestWindow.remaining(now: start) == nil, "A new owner inherited a retry delay")
+    print("PASS: native fetch/send retry window respects the server delay and resets on account changes")
     let b = CKSyncEngine()
     diskState = DiskState("B")
     verifiedAccountId = "B"

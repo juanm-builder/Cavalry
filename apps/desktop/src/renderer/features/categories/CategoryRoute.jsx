@@ -1,3 +1,5 @@
+import { CategoryActivityLine, CategoryShare } from './CategoryActivityLine.jsx';
+import { WorkspaceHeader } from '../../shared/WorkspaceHeader.jsx';
 import { CategoryPreview, CategoryCreationPreview } from './CategoryPreviews.jsx';
 import { renderInBody } from '../../shared/render-in-body.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
@@ -21,7 +23,13 @@ import {
   RULE_OPERATOR_OPTIONS
 } from './category-options.js';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
-import { asArray, normalizeCurrency, formatMoney, formatPercent } from './category-route-utils.js';
+import {
+  asArray,
+  normalizeCurrency,
+  formatCategoryAmount,
+  categoryTypeOrder,
+  compareCategoryActivity
+} from './category-route-utils.js';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import { useCollectionViewPreference } from '../../shared/use-collection-view-preference.js';
 
@@ -50,7 +58,7 @@ function CategoryActionMenu({ children, name }) {
       >
         <Icon name="more_vert" />
       </PrivateValue>
-      <PrivateValue as="div" className="category-action-popover">
+      <PrivateValue as="div" className="category-action-popover action-menu-popover">
         {children}
       </PrivateValue>
     </ActionMenu>
@@ -83,8 +91,6 @@ function CategoryCard({ row, currency, actions, onOpenModal, isTarget = false, t
     '--category-color': row.color || '#499eee',
     '--category-progress': `${row.percent}%`
   };
-  const activitySign = row.amountTone === 'good' ? '+' : row.amountTone === 'bad' ? '−' : '';
-
   return (
     <PrivateValue
       as="article"
@@ -151,15 +157,12 @@ function CategoryCard({ row, currency, actions, onOpenModal, isTarget = false, t
           )}
         </div>
         <PrivateValue as="b" className={`category-card-amount ${row.amountTone || 'neutral'}`}>
-          {activitySign}
-          {formatMoney(Math.abs(Number(row.spent) || 0), currency)}
+          {formatCategoryAmount(row, currency)}
         </PrivateValue>
         <div className="category-progress" aria-hidden="true">
           <span />
         </div>
-        <PrivateValue as="span" className="category-card-share">
-          {row.activityLabel || 'Activity'} · {formatPercent(row.percent)} of activity
-        </PrivateValue>
+        <CategoryShare row={row} />
         <div className="category-card-foot">
           <PrivateValue as="span">
             {row.transactionCount || 0} transaction{row.transactionCount === 1 ? '' : 's'}
@@ -205,27 +208,6 @@ function MoreCategoriesCard({ rows, expanded, onToggle }) {
   );
 }
 
-function CreateCategoryCard({ actions, onOpenModal }) {
-  return (
-    <button
-      aria-label="Create category"
-      className="category-card category-create-card"
-      type="button"
-      {...withClick(actions.action('open-category-creator'), () => onOpenModal('create'))}
-    >
-      <div className="category-create-card-visual">
-        <span className="category-create-card-icon">
-          <Icon name="add" />
-        </span>
-      </div>
-      <div className="category-create-card-copy">
-        <strong>Create category</strong>
-        <small>Add a new way to organize transactions</small>
-      </div>
-    </button>
-  );
-}
-
 function CategoryGallery({
   rows,
   currency,
@@ -249,7 +231,6 @@ function CategoryGallery({
             ? 'Try another name or clear your search.'
             : 'Create a category or adjust your filters to see it here.'}
         </p>
-        <CreateCategoryCard actions={actions} onOpenModal={onOpenModal} />
       </div>
     );
   }
@@ -258,7 +239,6 @@ function CategoryGallery({
   const visibleRows = !expanded && overflowRows.length ? rows.slice(0, 6) : rows;
   return (
     <div className="category-gallery">
-      <CreateCategoryCard actions={actions} onOpenModal={onOpenModal} />
       {visibleRows.map((row) => (
         <CategoryCard
           key={row.id}
@@ -410,6 +390,7 @@ function CategoryFormModal({
           </div>
 
           <CategoryCreationPreview
+            activity={category}
             color={color}
             currency={currency}
             icon={icon}
@@ -799,6 +780,7 @@ function CategoryRouteController({
   const [search, setSearch] = useState('');
   const [groupBy, setGroupBy] = useState('type');
   const [view, setView] = useCollectionViewPreference('categories', viewPreferenceStorage);
+  const [kind, setKind] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [modal, setModal] = useState(null);
   const [referenceTargetId, setReferenceTargetId] = useState('');
@@ -815,10 +797,19 @@ function CategoryRouteController({
     id: bucket.id,
     name: bucket.name || bucket.id
   }));
+  const types = useMemo(() => {
+    const counts = new Map();
+    for (const row of asArray(resolvedModel.categoryRows))
+      if (row.typeLabel && (showHidden || !row.isArchived))
+        counts.set(row.typeLabel, (counts.get(row.typeLabel) || 0) + 1);
+    return [...counts].sort(([a], [b]) => categoryTypeOrder(a) - categoryTypeOrder(b));
+  }, [resolvedModel.categoryRows, showHidden]);
+  const activeKind = types.some(([type]) => type === kind) ? kind : '';
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
     const filtered = asArray(resolvedModel.categoryRows).filter((row) => {
       if (!showHidden && row.isArchived) return false;
+      if (activeKind && row.typeLabel !== activeKind) return false;
       return (
         !query ||
         [row.name, row.description, row.typeLabel, row.linkedAccountName].some((value) =>
@@ -832,9 +823,9 @@ function CategoryRouteController({
       if (groupBy === 'spending')
         return right.spent - left.spent || left.name.localeCompare(right.name);
       if (groupBy === 'name') return left.name.localeCompare(right.name);
-      return left.typeLabel.localeCompare(right.typeLabel) || right.spent - left.spent;
+      return compareCategoryActivity(left, right);
     });
-  }, [groupBy, resolvedModel.categoryRows, search, showHidden]);
+  }, [activeKind, groupBy, resolvedModel.categoryRows, search, showHidden]);
 
   useEffect(() => {
     if (!initialTargetCategoryId || !targetRequestKey) return;
@@ -849,6 +840,7 @@ function CategoryRouteController({
     queueMicrotask(() => {
       if (cancelled) return;
       setReferenceTargetId(initialTargetCategoryId);
+      setKind('');
       setSearch('');
       setExpanded(true);
       if (targetCategory?.isActive === false || targetCategory?.isArchived === true) {
@@ -922,7 +914,8 @@ function CategoryRouteController({
     : null;
   const editorCategory = modal?.category
     ? {
-        ...modal.category,
+        ...(asArray(resolvedModel.categoryRows).find((row) => row.id === modal.category.id) ||
+          modal.category),
         ...rawCategory,
         linkedAccountName: modal.category.linkedAccountName || ''
       }
@@ -932,48 +925,73 @@ function CategoryRouteController({
   )?.name;
 
   return (
-    <section className={`categories-route categories-view-${view}`} data-react-route="categories">
-      <header className="categories-header">
-        <div>
-          <h1>Categories</h1>
+    <section
+      className={`categories-route categories-view-${view}`}
+      data-react-route="categories"
+      data-workspace=""
+    >
+      <WorkspaceHeader title="Categories" icon="category">
+        <label className="categories-group-select">
+          <span>Group by</span>
+          <CavalrySelect
+            aria-label="Group categories by"
+            onChange={(event) => setGroupBy(event.target.value)}
+            options={CATEGORY_GROUP_BY_OPTIONS}
+            showLeadingIcon={false}
+            value={groupBy}
+          />
+        </label>
+        <div className="categories-view-toggle" aria-label="Category view" role="group">
+          <button
+            aria-label="Grid view"
+            title="Grid view"
+            aria-pressed={view === 'grid'}
+            className={view === 'grid' ? 'active' : ''}
+            onClick={() => setView('grid')}
+            type="button"
+          >
+            <Icon name="grid_view" />
+          </button>
+          <button
+            aria-label="List view"
+            title="List view"
+            aria-pressed={view === 'list'}
+            className={view === 'list' ? 'active' : ''}
+            onClick={() => setView('list')}
+            type="button"
+          >
+            <Icon name="view_list" />
+          </button>
         </div>
-        <div className="categories-header-actions">
-          <label className="categories-group-select">
-            <span>Group by</span>
-            <CavalrySelect
-              aria-label="Group categories by"
-              onChange={(event) => setGroupBy(event.target.value)}
-              options={CATEGORY_GROUP_BY_OPTIONS}
-              showLeadingIcon={false}
-              value={groupBy}
-            />
-          </label>
-          <div className="categories-view-toggle" aria-label="Category view" role="group">
-            <button
-              aria-label="Grid view"
-              title="Grid view"
-              aria-pressed={view === 'grid'}
-              className={view === 'grid' ? 'active' : ''}
-              onClick={() => setView('grid')}
-              type="button"
-            >
-              <Icon name="grid_view" />
-            </button>
-            <button
-              aria-label="List view"
-              title="List view"
-              aria-pressed={view === 'list'}
-              className={view === 'list' ? 'active' : ''}
-              onClick={() => setView('list')}
-              type="button"
-            >
-              <Icon name="view_list" />
-            </button>
-          </div>
-        </div>
-      </header>
-
+        <button
+          type="button"
+          className="btn btn-primary"
+          aria-label="Create category"
+          {...withClick(actions.action('open-category-creator'), () => openModal('create'))}
+        >
+          <Icon name="add" /> Create category
+        </button>
+      </WorkspaceHeader>
+      <CategoryActivityLine model={resolvedModel} />
       <div className="categories-utility-bar">
+        {types.length > 1 && (
+          <div className="workspace-tabs category-types" role="group" aria-label="Category type">
+            {[['', ''], ...types].map(([type, count]) => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={activeKind === type}
+                onClick={() => {
+                  setKind(type);
+                  setExpanded(false);
+                }}
+              >
+                {type || 'All'}
+                {count !== '' && <small>{count}</small>}
+              </button>
+            ))}
+          </div>
+        )}
         <SearchField
           className="categories-search"
           label="Search categories"
@@ -1007,7 +1025,7 @@ function CategoryRouteController({
         onOpenModal={openModal}
         onToggleExpanded={() => setExpanded((current) => !current)}
         rows={rows}
-        searching={Boolean(search.trim())}
+        searching={Boolean(search.trim() || activeKind)}
         targetCategoryId={referenceTargetId}
         targetRef={targetRef}
       />

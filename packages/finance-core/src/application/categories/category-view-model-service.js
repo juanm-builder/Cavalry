@@ -1,3 +1,6 @@
+import { createTransactionContributionReader } from '../../domain/ledger/transaction-contributions.js';
+import { getTransactionCategoryAllocations } from '../../domain/ledger/category-splits.js';
+import { roundMoney } from '../../domain/money.js';
 import { getLedgerTransactionTemplateConfig } from '../../domain/ledger/transactions.js';
 
 function asString(value) {
@@ -91,5 +94,78 @@ export function buildCategoryRouteViewModel(workbook, options = {}) {
     categories: categories.map((category) => {
       return toCategoryOption(category, Object.assign({}, options, { labelMode: 'name' }));
     })
+  };
+}
+
+// Keep the denominator independent of search and archive visibility. Splits
+// and refunds use the same signed base-currency contributions as the plan.
+export function buildCategoryActivity(workbook, { rangeStart, rangeEnd } = {}) {
+  const categories = asArray(workbook?.categories);
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const reader = createTransactionContributionReader(workbook);
+  const values = new Map();
+  const labels = {
+    expense: 'spending',
+    income: 'income',
+    savings: 'savings',
+    debt: 'debt payments'
+  };
+  const totals = { expense: 0, income: 0, savings: 0, debt: 0 };
+  const volumes = { ...totals };
+  const credits = new Set();
+  let unverifiedCount = 0;
+  for (const transaction of asArray(workbook?.transactions)) {
+    const date = asString(transaction?.date);
+    if ((rangeStart && date && date < rangeStart) || (rangeEnd && date && date > rangeEnd))
+      continue;
+    const type = transaction?.categorySplits?.length
+      ? 'expense'
+      : byId.get(transaction?.categoryId)?.type;
+    if (!Object.hasOwn(totals, type)) continue;
+    const { metrics, resolved } = reader(transaction);
+    if (!resolved) {
+      unverifiedCount += 1;
+      continue;
+    }
+    const amount = type === 'expense' ? metrics.categoryBudget : metrics[type];
+    for (const share of getTransactionCategoryAllocations(transaction, amount)) {
+      if (byId.has(share.categoryId)) {
+        values.set(
+          share.categoryId,
+          roundMoney((values.get(share.categoryId) || 0) + share.baseAmount)
+        );
+      }
+    }
+  }
+  for (const { id, type } of categories) {
+    if (!Object.hasOwn(totals, type)) continue;
+    const value = values.get(id) || 0;
+    totals[type] = roundMoney(totals[type] + value);
+    volumes[type] = roundMoney(volumes[type] + Math.abs(value));
+    if (value < 0) credits.add(type);
+  }
+  const rows = categories.map(({ id, type }) => {
+    const spent = values.get(id) || 0;
+    const amountTone =
+      spent === 0 ? 'neutral' : (type === 'expense' ? spent < 0 : spent > 0) ? 'good' : 'bad';
+    const activityLabel =
+      type === 'income'
+        ? 'Received'
+        : type === 'savings'
+          ? 'Saved'
+          : type === 'debt'
+            ? 'Paid down'
+            : spent < 0
+              ? 'Refunded'
+              : 'Spent';
+    const percent = volumes[type] ? Math.round((Math.abs(spent) / volumes[type]) * 1000) / 10 : 0;
+    // Net credits have a magnitude but cannot be a share of net spending.
+    const shareLabel = credits.has(type) ? type + ' activity' : labels[type] || 'activity';
+    return { id, spent, percent, shareLabel, amountTone, activityLabel };
+  });
+  return {
+    rows,
+    unverifiedCount,
+    totals: { ...totals, outgoing: roundMoney(totals.expense + totals.savings + totals.debt) }
   };
 }

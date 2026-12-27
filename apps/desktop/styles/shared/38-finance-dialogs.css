@@ -1,0 +1,957 @@
+/* Dialogs are mounted in the body, outside the active section. Keep quick
+   entry consistent even when launched from Notes or the sidebar. */
+body:has([data-workspace]) .modal-backdrop,
+.modal-backdrop:has(.transaction-wizard, .transaction-edit-modal, .account-create-modal),
+.budget-detail-modal-layer .budget-drawer-scrim {
+  background: rgb(18 32 53 / 34%);
+  backdrop-filter: blur(3px);
+}
+body:has([data-workspace]) .modal-card,
+.modal-card:is(
+  .category-modal,
+  .account-create-modal,
+  .transaction-wizard,
+  .transaction-edit-modal
+),
+.categorized-select-create-dialog,
+.budget-drawer-layer .budget-dialog,
+.budget-editor-backdrop .budget-editor-drawer {
+  --category-green: var(--ws-link);
+  max-height: calc(100dvh - 36px);
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-rule);
+  border-radius: 13px;
+  box-shadow:
+    0 22px 72px rgb(16 39 70 / 21%),
+    0 5px 13px rgb(16 39 70 / 10%);
+  font: 400 13px/1.4 var(--ws-face);
+  letter-spacing: -0.009em;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+}
+.modal-card
+  :is(
+    .transaction-wizard-header,
+    .transaction-edit-header,
+    .account-flow-header,
+    .account-transaction-detail-header,
+    .category-modal-header
+  ),
+body:has([data-workspace]) .modal-card :is(.panel-header, .page-header),
+.budget-editor-drawer .budget-editor-header,
+.budget-dialog .budget-drawer-header {
+  gap: 12px;
+  align-items: center;
+  padding: 14px 21px;
+  margin: 0;
+  border-bottom: 1px solid var(--ws-rule);
+  background: var(--ws-wash);
+}
+.modal-card
+  :is(
+    .transaction-wizard-header,
+    .transaction-edit-header,
+    .account-flow-header,
+    .account-transaction-detail-header,
+    .category-modal-header,
+    .page-header
+  )
+  :is(h2, h3, h1),
+body:has([data-workspace]) .modal-card :is(.panel-header h2, .panel-header h3),
+.budget-editor-drawer .budget-editor-header h3,
+.budget-dialog .budget-drawer-header h2,
+.categorized-select-create-dialog h2 {
+  color: var(--ws-ink);
+  font: 680 20px/1.25 var(--ws-face);
+  letter-spacing: -0.035em;
+  text-transform: none;
+  margin: 0;
+}
+.modal-card
+  :is(
+    .transaction-edit-header,
+    .account-flow-header,
+    .category-modal-header,
+    .page-header,
+    .panel-header
+  )
+  p,
+.modal-card .category-modal-header > div > span,
+.budget-editor-drawer .budget-editor-header p {
+  color: var(--ws-muted);
+  margin: 3px 0 0;
+  font: 400 13px/1.45 var(--ws-face);
+  letter-spacing: 0;
+}
+.modal-card
+  :is(
+    .transaction-edit-header,
+    .category-modal-header,
+    .account-flow-header,
+    .transaction-wizard-header,
+    .account-transaction-detail-header
+  )
+  :is(.btn-icon, .category-modal-close, .category-modal-back-mark),
+.budget-dialog .budget-drawer-header .btn-icon,
+.budget-editor-drawer .budget-editor-header .btn-icon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  min-height: 31px;
+  min-width: 31px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ws-muted);
+  border-radius: 6px;
+}
+.modal-card
+  :is(
+    .transaction-edit-header,
+    .category-modal-header,
+    .account-flow-header,
+    .transaction-wizard-header,
+    .account-transaction-detail-header
+  )
+  :is(.btn-icon, .category-modal-close, .category-modal-back-mark):hover,
+.budget-dialog .budget-drawer-header .btn-icon:hover,
+.budget-editor-drawer .budget-editor-header .btn-icon:hover {
+  background: var(--ws-paper);
+  border-color: var(--ws-rule);
+  color: var(--ws-link);
+}
+.modal-card
+  :is(
+    .transaction-edit-header,
+    .category-modal-header,
+    .account-flow-header,
+    .transaction-wizard-header,
+    .account-transaction-detail-header
+  )
+  :is(.btn-icon, .category-modal-close, .category-modal-back-mark)
+  .cavalry-glyph {
+  font-size: 16px;
+}
+.modal-card:is(
+    .account-create-modal,
+    .transaction-wizard,
+    .transaction-edit-modal,
+    .category-modal,
+    .account-transaction-detail-modal
+  )
+  :is(
+    .field > label,
+    .transaction-edit-field > label,
+    .category-field-label,
+    .category-choice-fieldset legend,
+    .category-type-fieldset legend,
+    .account-quick-picker > legend,
+    .account-flow-segmented > legend
+  ),
+.budget-editor-drawer .budget-editor-body .field > span:first-child {
+  font: 600 12px/1.35 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ws-muted);
+}
+.modal-card:is(.account-create-modal, .transaction-wizard, .transaction-edit-modal, .category-modal)
+  :is(.field, .category-name-input, .institution-select, .transaction-edit-field)
+  :is(
+    input:not([type='radio'], [type='checkbox'], [type='color']),
+    select,
+    .cavalry-select-trigger
+  ) {
+  min-height: 36px;
+  height: auto;
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+  color: var(--ws-ink);
+  font: 400 13px/1.4 var(--ws-face);
+  padding-block: 7px;
+  box-shadow: none;
+}
+.modal-card:is(.account-create-modal, .transaction-wizard, .transaction-edit-modal, .category-modal)
+  :is(.field, .category-name-input, .institution-select)
+  :is(input, textarea, select, .cavalry-select-trigger):focus-visible {
+  border-color: var(--ws-link);
+  outline: 2px solid var(--ws-link);
+  outline-offset: 1px;
+}
+.modal-card :is(.account-flow-type-badge, .transaction-edit-type-badge, .transaction-kind-badge) {
+  margin: 0;
+  min-height: 28px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  gap: 7px;
+  width: fit-content;
+}
+.modal-card
+  :is(.account-flow-type-badge, .transaction-edit-type-badge, .transaction-kind-badge)
+  .cavalry-glyph {
+  font-size: 16px;
+}
+.modal-card
+  :is(.account-flow-type-badge, .transaction-edit-type-badge, .transaction-kind-badge)
+  strong {
+  font: 600 12px/1.35 var(--ws-face);
+}
+.modal-card :is(.account-flow-optional, .transaction-edit-optional) {
+  padding-top: 5px;
+  border-color: var(--ws-hair);
+}
+.modal-card :is(.account-flow-optional, .transaction-edit-optional) > summary {
+  gap: 8px;
+  color: var(--ws-ink);
+  font: 580 13px/1.35 var(--ws-face);
+  min-height: 33px;
+}
+.modal-card :is(.account-flow-optional, .transaction-edit-optional) > summary .cavalry-glyph {
+  font-size: 15px;
+  color: var(--ws-link);
+}
+
+/* Use the actual listbox and native option order for keyboard and pointer. */
+.categorized-select-menu.cavalry-select-menu,
+.institution-select .institution-select-popover {
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-rule);
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: var(--ws-shadow);
+  color: var(--ws-ink);
+  overscroll-behavior: contain;
+}
+.categorized-select-menu .categorized-select-group .categorized-select-group-label {
+  color: var(--ws-muted);
+  font: 600 11px/1.4 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 7px 9px 3px;
+}
+.categorized-select-menu.cavalry-select-menu .categorized-select-option,
+.institution-select .institution-select-option {
+  padding: 7px 9px;
+  min-height: 32px;
+  gap: 9px;
+  border-radius: 5px;
+  color: var(--ws-ink);
+  font: 450 13px/1.4 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.cavalry-select-menu .categorized-select-option .cavalry-glyph {
+  font-size: 15px;
+}
+.categorized-select-menu.cavalry-select-menu .categorized-select-option:is(.is-active, :hover),
+.institution-select .institution-select-option.is-highlighted {
+  background: var(--ws-quiet);
+  outline: 1px solid var(--ws-rule);
+  outline-offset: -1px;
+}
+.categorized-select-menu.cavalry-select-menu .categorized-select-option.selected {
+  background: var(--ws-wash);
+  box-shadow: none;
+  color: var(--ws-link);
+  font-weight: 600;
+}
+.categorized-select-menu .categorized-select-option .cavalry-select-option-meta {
+  color: var(--ws-muted);
+  font: 400 11px/1.45 var(--ws-face);
+}
+
+/* Choosing a transaction or account is a single list of actions. */
+.modal-card:is(
+  .transaction-wizard,
+  .account-type-picker-modal,
+  .account-flow-modal,
+  .transaction-edit-modal,
+  .account-transaction-detail-modal
+) {
+  padding: 0;
+}
+.modal-card:is(.account-type-picker-modal, .transaction-wizard) {
+  width: min(560px, 100%);
+  overflow: auto;
+}
+.modal-card.account-type-picker-modal .account-modal-intro,
+.modal-card.transaction-wizard .transaction-wizard-prompt {
+  margin: 0;
+  padding: 15px 21px 9px;
+  color: var(--ws-muted);
+  font: 400 13px/1.45 var(--ws-face);
+}
+.modal-card:is(.account-type-picker-modal, .transaction-wizard)
+  :is(.account-type-option-list, .transaction-type-options) {
+  display: grid;
+  gap: 0;
+  padding: 0 14px 14px;
+}
+.modal-card:is(.account-type-picker-modal, .transaction-wizard)
+  :is(.transaction-type-option, .account-type-option) {
+  gap: 12px;
+  align-items: center;
+  min-height: 58px;
+  padding: 10px;
+  border: none;
+  border-bottom: 1px solid var(--ws-hair);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ws-ink);
+  text-align: left;
+}
+.modal-card:is(.account-type-picker-modal, .transaction-wizard)
+  :is(.transaction-type-option, .account-type-option):last-child {
+  border-bottom: 0;
+}
+.modal-card:is(.account-type-picker-modal, .transaction-wizard)
+  :is(.transaction-type-option, .account-type-option):not(:disabled):is(:hover, :focus-visible) {
+  transform: none;
+  border-radius: 7px;
+  background: var(--ws-wash);
+}
+.modal-card :is(.account-type-option, .transaction-type-option) strong {
+  font: 640 14px/1.35 var(--ws-face);
+  letter-spacing: -0.012em;
+}
+.modal-card
+  :is(.account-type-option small, .transaction-type-copy span, .transaction-type-copy small) {
+  color: var(--ws-muted);
+  font: 400 12px/1.35 var(--ws-face);
+}
+.modal-card .transaction-type-option .transaction-type-icon,
+.modal-card .account-type-option .mini-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.modal-card .transaction-type-option .transaction-type-icon .cavalry-glyph,
+.modal-card .account-type-option .mini-icon .cavalry-glyph {
+  font-size: 17px;
+}
+.modal-card.transaction-wizard .transaction-wizard-cancel {
+  padding: 0 21px 18px;
+  text-align: right;
+}
+.modal-card.transaction-wizard .transaction-wizard-step {
+  gap: 12px;
+}
+.modal-card.transaction-wizard .transaction-type-step {
+  gap: 0;
+  padding: 0;
+}
+.modal-card.transaction-wizard :is(.transaction-details-step, .transaction-review-step),
+.modal-card.transaction-edit-modal .transaction-edit-form,
+.modal-card.account-flow-modal .account-flow-form {
+  padding: 16px 21px 19px;
+  gap: 13px;
+  min-height: 0;
+}
+.modal-card .transaction-wizard-fields,
+.modal-card .transaction-money-fields,
+.modal-card .transaction-edit-grid {
+  gap: 12px;
+}
+.modal-card
+  :is(
+    .transaction-edit-context-card,
+    .transaction-review-card,
+    .transaction-impact,
+    .account-edit-summary
+  ) {
+  border-color: var(--ws-hair);
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--ws-quiet);
+  gap: 10px;
+}
+.modal-card .transaction-review-row {
+  border-color: var(--ws-hair);
+  padding-block: 9px;
+}
+.modal-card .transaction-edit-context-copy strong {
+  font: 640 14px/1.4 var(--ws-face);
+}
+.modal-card .transaction-edit-context-balance b {
+  font: 700 20px/1.25 var(--ws-number);
+  font-variant-numeric: tabular-nums;
+}
+.modal-card :is(.transaction-edit-actions, .transaction-review-actions, .category-create-footer) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-top: 13px;
+  margin-top: 0;
+  border-top: 1px solid var(--ws-hair);
+}
+.modal-card .transaction-edit-actions :is(.transaction-edit-submit, .transaction-edit-cancel),
+.modal-card .transaction-review-actions .btn,
+.modal-card .transaction-wizard-next.btn,
+.modal-card.account-flow-modal .btn.account-flow-save {
+  width: auto;
+  min-height: 35px;
+  height: auto;
+  padding: 7px 14px;
+  align-self: flex-end;
+  margin: 0;
+  justify-content: center;
+  font: 600 13px/1.35 var(--ws-face);
+  box-shadow: none;
+  gap: 7px;
+}
+.modal-card.account-flow-modal,
+.modal-card.transaction-edit-modal {
+  width: min(720px, 100%);
+}
+.modal-card .account-flow-form .account-flow-fields,
+.modal-card .account-flow-form .account-flow-grid {
+  gap: 13px;
+}
+.modal-card .account-flow-form .account-flow-fields > .account-flow-field {
+  min-height: 0;
+  height: auto;
+}
+.modal-card .account-flow-form .account-flow-segmented .account-segmented-options {
+  border-color: var(--ws-rule);
+  border-radius: 6px;
+}
+.modal-card .account-flow-form .account-flow-segmented .account-segmented-options label {
+  min-height: 34px;
+  letter-spacing: 0;
+  font: 500 13px/1.35 var(--ws-face);
+  border-color: var(--ws-hair);
+}
+.modal-card .account-flow-form .account-segmented-options label:has(input:checked) {
+  background: var(--ws-wash);
+  color: var(--ws-link);
+  font-weight: 600;
+}
+.modal-card .account-flow-form .account-quick-picker-grid {
+  gap: 7px;
+}
+.modal-card .account-quick-picker-grid > button {
+  background: var(--ws-paper);
+  min-height: 82px;
+  gap: 6px;
+  border: 1px solid var(--ws-rule);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.modal-card .account-quick-picker-grid > button:is(.is-selected, :hover) {
+  border-color: var(--ws-link);
+  background: var(--ws-wash);
+  color: var(--ws-link);
+}
+.modal-card.account-transaction-detail-modal > :not(header) {
+  margin: 16px 21px;
+}
+.modal-card.account-transaction-detail-modal > footer.modal-actions {
+  padding: 14px 0 0;
+  border-top: 1px solid var(--ws-hair);
+}
+
+/* Category steps, preview, rules, and confirmation use the same actions. */
+.modal-card.category-modal:is(.category-create-modal, .category-simple-modal) form {
+  padding: 16px 21px 19px;
+}
+.modal-card.category-modal
+  :is(
+    .category-live-preview,
+    .category-create-preview,
+    .category-rule-row,
+    .category-success-summary
+  ) {
+  padding: 12px;
+  border: 1px solid var(--ws-hair);
+  background: var(--ws-quiet);
+  border-radius: 8px;
+}
+.modal-card.category-modal .category-live-preview {
+  margin-bottom: 15px;
+}
+.modal-card.category-modal .category-live-preview-card {
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
+}
+.modal-card.category-modal .category-live-preview-card .good {
+  color: var(--ws-green);
+}
+.modal-card.category-modal .category-live-preview-card .bad {
+  color: var(--ws-red);
+}
+.modal-card.category-modal .category-live-preview-progress,
+.modal-card.category-modal .category-live-preview-card > small {
+  grid-column: 2 / -1;
+}
+.modal-card.category-modal .category-live-preview-card > small {
+  font-size: 11px;
+}
+.modal-card.category-modal .category-icon-picker {
+  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
+  gap: 6px;
+}
+.modal-card.category-modal .category-icon-picker label {
+  background: var(--ws-quiet);
+  border: 1px solid var(--ws-hair);
+  border-radius: 7px;
+  color: var(--ws-muted);
+}
+.modal-card.category-modal .category-icon-picker label:is(.selected, :hover, :focus-within) {
+  background: var(--ws-wash);
+  border-color: var(--ws-link);
+  color: var(--ws-link);
+}
+.modal-card.category-modal .category-icon-picker .cavalry-glyph {
+  font-size: 17px;
+}
+.modal-card.category-modal .category-color-picker label {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 5px;
+}
+.modal-card.category-modal .category-color-picker label span {
+  width: 22px;
+  height: 22px;
+}
+.modal-card.category-modal .category-color-picker label:is(.selected, :focus-within) {
+  outline: 2px solid var(--ws-link);
+  border: 0;
+}
+.modal-card.category-modal .category-choice-fieldset {
+  margin: 12px 0;
+}
+.modal-card.category-modal :is(.category-primary-action, .category-secondary-action) {
+  padding: 7px 14px;
+  min-height: 35px;
+  width: auto;
+  flex: 0 1 auto;
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+  box-shadow: none;
+  border-radius: 6px;
+  font: 600 13px/1.35 var(--ws-face);
+  border: 1px solid var(--ws-rule);
+}
+.modal-card.category-modal .category-primary-action {
+  background: var(--ws-accent);
+  color: var(--ws-on);
+  border-color: transparent;
+}
+.modal-card.category-modal .category-primary-action:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ws-accent) 90%, black);
+  transform: none;
+}
+.modal-card.category-modal .category-secondary-action:hover {
+  background: var(--ws-wash);
+  color: var(--ws-link);
+}
+.modal-card.category-create-start .category-primary-action {
+  margin: 17px 0 0 auto;
+  display: flex;
+}
+.modal-card.category-modal form > .category-create-footer {
+  margin-top: 16px;
+  padding: 13px 0 0;
+}
+.modal-card.category-modal > .category-create-footer {
+  padding: 13px 21px 16px;
+}
+
+/* Budget details and actions keep the month visible beside the title. */
+.budget-editor-backdrop .panel.budget-editor-drawer {
+  padding: 0;
+  width: min(588px, 100%);
+}
+.budget-editor-drawer .budget-editor-header > div {
+  min-width: 0;
+}
+.budget-editor-drawer .budget-editor-header .badge {
+  border: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  text-transform: none;
+  font: 550 12px/1.35 var(--ws-face);
+  letter-spacing: 0;
+  margin-bottom: 7px;
+  color: var(--ws-link);
+}
+.budget-editor-drawer .budget-editor-header .badge .cavalry-glyph {
+  font-size: 14px;
+}
+.budget-editor-drawer .budget-editor-body {
+  padding: 16px 21px;
+}
+.budget-editor-drawer .budget-editor-body .budget-editor-fields {
+  gap: 14px;
+}
+.budget-editor-drawer .budget-editor-body .field :is(.cavalry-select-trigger, input, textarea) {
+  padding: 7px 10px;
+  min-height: 36px;
+}
+.budget-editor-drawer .budget-editor-body .field > small {
+  font: 400 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+}
+.budget-editor-drawer .budget-editor-actions.modal-actions,
+.budget-dialog .budget-detail-actions.budget-detail-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex-wrap: wrap;
+  background: var(--ws-paper);
+  padding: 14px 21px;
+  border-top: 1px solid var(--ws-hair);
+}
+.budget-dialog .budget-detail-footer .btn.budget-remove-plan {
+  color: var(--ws-red);
+  border-color: transparent;
+}
+.budget-dialog .budget-detail-footer .btn.budget-remove-plan:hover {
+  background: color-mix(in srgb, var(--ws-red) 9%, var(--ws-paper));
+}
+.budget-dialog .budget-drawer-header .budget-detail-heading {
+  gap: 11px;
+}
+.budget-dialog .budget-drawer-header .budget-detail-period {
+  color: var(--ws-muted);
+  font: 400 12px/1.4 var(--ws-face);
+}
+.budget-dialog .budget-detail-tabs {
+  padding-inline: 21px;
+  gap: 18px;
+  border-bottom: 1px solid var(--ws-rule);
+}
+.budget-dialog .budget-detail-tabs button {
+  font: 580 13px/1.3 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.budget-dialog .budget-detail-scroll {
+  padding: 16px 21px;
+}
+.budget-dialog .budget-detail-overview-grid {
+  gap: 12px;
+}
+.budget-dialog .budget-detail-card {
+  border-radius: 8px;
+  background: var(--ws-paper);
+  padding: 14px 16px;
+  border: 1px solid var(--ws-hair);
+  box-shadow: none;
+}
+.budget-dialog .budget-detail-card h3,
+.budget-dialog .budget-detail-card summary {
+  font: 640 14px/1.4 var(--ws-face);
+  color: var(--ws-ink);
+  letter-spacing: -0.012em;
+  text-transform: none;
+}
+.budget-dialog
+  :is(
+    .budget-detail-metrics div span,
+    .budget-detail-list dt,
+    .budget-detail-progress-meta,
+    .monthly-plan-formula-copy
+  ) {
+  font: 450 12px/1.45 var(--ws-face);
+  color: var(--ws-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.budget-dialog .budget-detail-metrics div strong {
+  font: 700 clamp(18px, 2.4vw, 25px)/1.3 var(--ws-number);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+.budget-dialog .budget-detail-progress {
+  height: 6px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--ws-hair);
+}
+.budget-dialog .budget-transaction-list .budget-transaction-row {
+  border-color: var(--ws-hair);
+  font-size: 13px;
+}
+.budget-dialog .budget-detail-tabs button.active {
+  color: var(--ws-link);
+}
+.budget-dialog .budget-detail-tabs button.active::after {
+  background: var(--ws-accent);
+  height: 2px;
+}
+@media (max-height: 720px) {
+  .modal-card
+    :is(
+      .transaction-wizard-header,
+      .transaction-edit-header,
+      .account-flow-header,
+      .category-modal-header
+    ),
+  .budget-editor-drawer .budget-editor-header,
+  .budget-dialog .budget-drawer-header {
+    padding-block: 10px;
+  }
+  .modal-card.transaction-wizard :is(.transaction-details-step, .transaction-review-step),
+  .modal-card.transaction-edit-modal .transaction-edit-form,
+  .modal-card.account-flow-modal .account-flow-form {
+    gap: 9px;
+    padding-block: 11px;
+  }
+  .modal-card .transaction-wizard-fields,
+  .modal-card .transaction-edit-grid,
+  .modal-card .account-flow-form .account-flow-fields {
+    gap: 9px;
+  }
+}
+.modal-card .account-flow-form .account-segments {
+  min-width: 0;
+}
+.modal-card .account-flow-form .account-flow-segmented > legend {
+  margin: 0 0 5px;
+}
+.modal-card .account-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--ws-hair);
+  padding-top: 13px;
+}
+.modal-card .account-flow-actions .btn {
+  min-height: 35px;
+  flex: none;
+}
+.modal-card.account-flow-modal .account-flow-actions .btn.account-flow-save .cavalry-glyph {
+  font-size: 15px;
+}
+.modal-card .account-edit-appearance-options {
+  gap: 8px;
+}
+.modal-card .account-edit-appearance-options > button {
+  min-height: 72px;
+  border: 1px solid var(--ws-rule);
+  border-radius: 8px;
+  box-shadow: none;
+  background: var(--ws-paper);
+  padding: 8px;
+  color: var(--ws-ink);
+}
+.modal-card .account-edit-appearance-options > button:is(.is-selected, :focus-visible, :hover) {
+  border-color: var(--ws-link);
+  background: var(--ws-wash);
+  color: var(--ws-link);
+}
+.modal-card .account-edit-appearance-options .account-edit-appearance-check {
+  background: var(--ws-accent);
+  color: var(--ws-on);
+}
+.modal-card .account-edit-appearance > legend {
+  font: 600 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+}
+.modal-card .account-edit-form .account-edit-ledger-note {
+  margin: 0;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.modal-card.category-create-details {
+  width: min(600px, 100%);
+}
+.modal-card.category-create-details .category-create-preview {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 13px;
+  padding: 10px 14px;
+}
+.modal-card.category-create-details .category-create-preview .category-preview-icon {
+  width: 35px;
+  height: 35px;
+  flex: none;
+  border-radius: 8px;
+}
+.modal-card.category-create-details .category-preview-icon .cavalry-glyph {
+  font-size: 18px;
+}
+.modal-card.category-create-details .category-create-preview strong {
+  overflow-wrap: anywhere;
+  font: 650 15px/1.4 var(--ws-face);
+}
+.modal-card.category-create-details .category-create-preview button {
+  margin-left: auto;
+  font: 550 13px/1.4 var(--ws-face);
+}
+.modal-card.category-create-details .category-customize-section h3 {
+  font: 650 15px/1.4 var(--ws-face);
+  letter-spacing: -0.025em;
+}
+.modal-card.category-create-details .category-customize-section > p {
+  margin: 1px 0 13px;
+  font-size: 12px;
+  color: var(--ws-muted);
+}
+.modal-card.category-create-details .category-field-label:not(:first-of-type) {
+  margin-top: 13px;
+}
+.modal-card.category-create-details .category-description-input {
+  margin-bottom: 15px;
+}
+.modal-card.category-create-details :is(.category-advanced-options, .category-type-fieldset) {
+  margin-block: 13px 0;
+}
+.modal-card.category-create-details .category-rule-row {
+  gap: 8px;
+  padding: 8px;
+}
+.modal-card.category-create-details .category-type-fieldset label {
+  min-height: 36px;
+}
+.modal-card.category-create-details .category-add-rule {
+  font: 550 12px/1.35 var(--ws-face);
+  color: var(--ws-link);
+}
+.modal-card.account-create-modal:has(> .page-header) {
+  width: min(570px, 100%);
+  padding: 0;
+}
+.modal-card.account-create-modal > .stack-list,
+.modal-card.account-create-modal > .panel-note {
+  margin: 16px 21px 19px;
+  gap: 13px;
+}
+.modal-card.account-create-modal .account-detail-grid {
+  border-color: var(--ws-hair);
+}
+.modal-card.account-create-modal .account-detail-grid span {
+  font: 500 12px/1.35 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ws-muted);
+}
+.modal-card.account-create-modal .stack-list > .modal-actions {
+  padding: 13px 0 0;
+  border-top: 1px solid var(--ws-hair);
+}
+.budget-dialog .budget-transaction-controls {
+  gap: 10px;
+  align-items: center;
+}
+.budget-dialog .budget-transaction-controls > select,
+.budget-dialog .budget-transaction-controls .budget-transaction-search {
+  height: var(--ws-control);
+  min-height: var(--ws-control);
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+  padding: 0 9px;
+  font: 400 13px/1.35 var(--ws-face);
+  background: var(--ws-paper);
+}
+.budget-dialog .budget-transaction-controls .budget-transaction-search .cavalry-glyph {
+  font-size: 15px;
+  color: var(--ws-muted);
+}
+.budget-dialog
+  .budget-transaction-controls
+  .budget-transaction-search
+  > input:not([type='checkbox']) {
+  padding: 0;
+  outline: 0;
+  border: 0;
+  min-height: 0;
+  height: 100%;
+  border-radius: 0;
+}
+.budget-dialog .budget-transaction-controls .budget-transaction-search:focus-within {
+  outline: 2px solid var(--ws-link);
+  outline-offset: 1px;
+}
+.budget-dialog .budget-transaction-table-heading,
+.budget-dialog .budget-transaction-table-heading span {
+  font: 550 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+  text-transform: none;
+  letter-spacing: 0;
+  border-color: var(--ws-rule);
+}
+.budget-dialog .budget-transaction-row :is(strong, b),
+.budget-dialog .budget-transaction-total strong {
+  font: 600 13px/1.4 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.budget-dialog .budget-transaction-row :is(small, .budget-transaction-account) {
+  font: 400 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+}
+.modal-card.settings-account-dialog {
+  padding: 22px;
+}
+.modal-card.settings-account-dialog h2 {
+  font: 660 20px/1.3 var(--ws-face);
+  letter-spacing: -0.035em;
+  text-transform: none;
+}
+.modal-card.settings-account-dialog .settings-account-option {
+  padding: 14px;
+  border: 1px solid var(--ws-rule);
+  border-radius: 8px;
+}
+.modal-card.settings-account-dialog .settings-account-option.is-selected {
+  border-color: var(--ws-link);
+  background: var(--ws-wash);
+}
+.modal-card.settings-account-dialog .settings-account-dialog-note {
+  color: var(--ws-muted);
+  font: 400 12px/1.4 var(--ws-face);
+}
+.modal-card.csv-import-preview .panel-header,
+.modal-card.modal-card-wide .panel-header,
+[data-react-modal='transaction-delete'] .modal-card .panel-header {
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+.modal-card.csv-import-preview .summary-card-grid {
+  gap: 10px;
+}
+.modal-card.csv-import-preview .finance-stat-card {
+  border-radius: 8px;
+  border: 1px solid var(--ws-hair);
+  padding: 12px;
+  box-shadow: none;
+}
+.modal-card.csv-import-preview .finance-stat-copy :is(label, b),
+.modal-card.csv-import-preview .finance-stat-copy strong {
+  font-family: var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.modal-card.csv-import-preview .csv-import-table {
+  border: 1px solid var(--ws-rule);
+  border-radius: 8px;
+}
+.modal-card.csv-import-preview .csv-import-table :is(th, td) {
+  font: 400 13px/1.4 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 9px 10px;
+  border-color: var(--ws-hair);
+}
+.modal-card.csv-import-preview .csv-import-table th {
+  font-weight: 600;
+  background: var(--ws-quiet);
+  color: var(--ws-muted);
+}
+.modal-card.csv-import-preview .modal-actions {
+  border-color: var(--ws-hair);
+}

@@ -37,3 +37,13 @@
 @import './30-legibility-pass.css';
 @import './features/budgets/08-monthly-plan.css';
 @import './features/recurring-bills/14-bills-minimal.css';
+@import './features/recurring-bills/15-bills-agenda.css';
+@import './features/recurring-bills/16-bills-dialogs.css';
+@import './shared/31-workspace.css';
+@import './shell/32-navigation.css';
+@import './features/transactions-import-export/33-register.css';
+@import './features/budgets/34-plan.css';
+@import './features/accounts/35-balances.css';
+@import './features/categories/36-directory.css';
+@import './features/settings/37-preferences.css';
+@import './shared/38-finance-dialogs.css';

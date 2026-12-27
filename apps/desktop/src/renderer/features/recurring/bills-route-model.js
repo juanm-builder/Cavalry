@@ -1,14 +1,25 @@
 import {
+  billNeedsReview,
+  buildBillPaymentTotals,
   buildBillsRouteViewModel,
   buildRecurringCandidates,
   getRecurringAmountConversion,
-  getRecurringOccurrencesForSheet,
   RECURRING_RECONCILIATION_DEFAULTS,
   reconcileRecurringOccurrences
 } from '@cavalry/finance-core';
 import { getRecurringItemForMonth } from '@cavalry/finance-core/application/recurring/recurring-schedule.js';
 
-import { formatCurrencyAmount } from '../../shared/currency-format.js';
+import { billsView, buildAgenda, occurrenceWindow, recordedValues } from './bills-agenda-model.js';
+import { normalizeAgendaDays } from './bills-agenda-options.js';
+import {
+  asArray,
+  asString,
+  normalizeDateKey,
+  dateOrdinal,
+  getNextCandidateDueDate,
+  getSheetMonthKey,
+  formatMoney
+} from './bills-model-values.js';
 import { buildBillsOverview } from './bills-overview-model.js';
 
 const MONTH_NAMES = [
@@ -26,16 +37,8 @@ const MONTH_NAMES = [
   'December'
 ];
 
-function asArray(value) {
-  return Array.isArray(value) ? value : [];
-}
-
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-function asString(value) {
-  return String(value == null ? '' : value).trim();
 }
 
 function cloneSerializable(value) {
@@ -62,33 +65,6 @@ function inferReviewCandidateKind(candidate) {
   return 'bill';
 }
 
-function isLeapYear(year) {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function daysInMonth(year, month) {
-  if (month === 2) return isLeapYear(year) ? 29 : 28;
-  return [4, 6, 9, 11].includes(month) ? 30 : 31;
-}
-
-function normalizeDateKey(value) {
-  let source = value;
-  if (source && typeof source.toISOString === 'function') {
-    try {
-      source = source.toISOString();
-    } catch (_error) {
-      return '';
-    }
-  }
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(asString(source));
-  if (!match) return '';
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return '';
-  return `${match[1]}-${match[2]}-${match[3]}`;
-}
-
 function readToday(dependencies) {
   const source = asObject(dependencies);
   let value = source.currentDate;
@@ -101,98 +77,6 @@ function readToday(dependencies) {
   if (!today)
     throw new TypeError('Bills route models require an injected ISO currentDate or clock.');
   return today;
-}
-
-function dateOrdinal(value) {
-  const date = normalizeDateKey(value);
-  if (!date) return 0;
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
-  const day = Number(date.slice(8, 10));
-  let total =
-    365 * (year - 1) +
-    Math.floor((year - 1) / 4) -
-    Math.floor((year - 1) / 100) +
-    Math.floor((year - 1) / 400);
-  for (let currentMonth = 1; currentMonth < month; currentMonth += 1) {
-    total += daysInMonth(year, currentMonth);
-  }
-  return total + day;
-}
-
-function addDaysToDate(value, amount) {
-  const date = normalizeDateKey(value);
-  if (!date) return '';
-  const next = new Date(
-    Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)))
-  );
-  next.setUTCDate(next.getUTCDate() + Number(amount || 0));
-  return next.toISOString().slice(0, 10);
-}
-
-function addMonthsToDate(value, amount) {
-  const date = normalizeDateKey(value);
-  if (!date) return '';
-  const sourceYear = Number(date.slice(0, 4));
-  const sourceMonth = Number(date.slice(5, 7));
-  const sourceDay = Number(date.slice(8, 10));
-  const target = new Date(Date.UTC(sourceYear, sourceMonth - 1 + Number(amount || 0), 1));
-  const targetYear = target.getUTCFullYear();
-  const targetMonth = target.getUTCMonth() + 1;
-  const targetDay = Math.min(sourceDay, daysInMonth(targetYear, targetMonth));
-  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-${String(
-    targetDay
-  ).padStart(2, '0')}`;
-}
-
-function getNextCandidateDueDate(lastSeenDate, frequency, today) {
-  const anchorDate = normalizeDateKey(lastSeenDate);
-  const currentDate = normalizeDateKey(today);
-  if (!anchorDate) return currentDate;
-  if (!currentDate || anchorDate >= currentDate) return anchorDate;
-
-  const normalizedFrequency = asString(frequency).toLowerCase();
-  const dayInterval =
-    normalizedFrequency === 'weekly'
-      ? 7
-      : ['every 2 weeks', 'biweekly', 'every two weeks'].includes(normalizedFrequency)
-        ? 14
-        : 0;
-  if (dayInterval) {
-    const elapsedDays = Math.max(0, dateOrdinal(currentDate) - dateOrdinal(anchorDate));
-    const intervals = Math.max(1, Math.ceil(elapsedDays / dayInterval));
-    return addDaysToDate(anchorDate, intervals * dayInterval);
-  }
-
-  const monthInterval =
-    normalizedFrequency === 'quarterly'
-      ? 3
-      : ['yearly', 'annual', 'annually'].includes(normalizedFrequency)
-        ? 12
-        : normalizedFrequency === 'one-time' || normalizedFrequency === 'one time'
-          ? 0
-          : 1;
-  if (!monthInterval) return currentDate;
-
-  const monthDifference =
-    (Number(currentDate.slice(0, 4)) - Number(anchorDate.slice(0, 4))) * 12 +
-    (Number(currentDate.slice(5, 7)) - Number(anchorDate.slice(5, 7)));
-  let intervals = Math.max(1, Math.floor(monthDifference / monthInterval));
-  let candidate = addMonthsToDate(anchorDate, intervals * monthInterval);
-  if (candidate < currentDate) {
-    intervals += 1;
-    candidate = addMonthsToDate(anchorDate, intervals * monthInterval);
-  }
-  return candidate || currentDate;
-}
-
-function formatMoney(value, currency) {
-  const code = asString(currency).toUpperCase() || 'PHP';
-  try {
-    return formatCurrencyAmount(Number(value) || 0, code);
-  } catch (_error) {
-    return `${code} ${(Number(value) || 0).toFixed(2)}`;
-  }
 }
 
 function formatDate(value) {
@@ -228,19 +112,6 @@ function getBillIcon(row) {
   if (/internet|wifi|phone/.test(source)) return 'wifi';
   if (/gym|fitness/.test(source)) return 'fitness_center';
   return row.kind === 'subscription' ? 'sync' : 'receipt_long';
-}
-
-function getWorkbookYear(workbook, today) {
-  const candidate = Math.trunc(Number(workbook && workbook.year));
-  return candidate >= 1000 && candidate <= 9999 ? candidate : Number(today.slice(0, 4));
-}
-
-function getSheetMonthKey(workbook, sheet, today = '') {
-  const direct = asString(sheet && sheet.monthKey);
-  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(direct)) return direct;
-  const year = getWorkbookYear(workbook, today || `${new Date().getFullYear()}-01-01`);
-  const monthIndex = Math.max(0, Math.min(11, Number(sheet && sheet.monthIndex) || 0));
-  return `${String(year).padStart(4, '0')}-${String(monthIndex + 1).padStart(2, '0')}`;
 }
 
 function selectSheet(workbook, viewState, today) {
@@ -446,8 +317,8 @@ function transactionSummary(workbook, occurrence, value) {
   };
 }
 
-function buildReconciliationModel(workbook, occurrence, result) {
-  const matchedTransaction = result && result.transaction;
+function buildReconciliationModel(workbook, occurrence, result, recordedAllocation) {
+  const matchedTransaction = recordedAllocation?.transaction || result?.transaction;
   const candidateTransaction = result && result.candidate && result.candidate.transaction;
   const firstAllocation = asArray(result && result.settlement && result.settlement.allocations)[0];
   const proofTransaction =
@@ -455,7 +326,7 @@ function buildReconciliationModel(workbook, occurrence, result) {
   if (result && result.decision === 'matched') {
     const source =
       result.matchType === 'stored'
-        ? asString(firstAllocation && firstAllocation.method) || 'manual'
+        ? asString((recordedAllocation || firstAllocation)?.method) || 'manual'
         : asString(result.matchType) || 'automatic';
     return {
       state: 'matched',
@@ -500,7 +371,7 @@ function buildReconciliationModel(workbook, occurrence, result) {
         : null;
     return {
       state: 'partial',
-      source: asString(firstAllocation && firstAllocation.method) || 'manual',
+      source: asString((recordedAllocation || firstAllocation)?.method) || 'manual',
       statusLabel: getReconciliationStatusLabel(occurrence, proofTransaction, 'partial'),
       title: 'Partial payment recorded',
       detail: `${formatMoney(allocated, workbook.currency)} of ${formatMoney(expected, workbook.currency)}`,
@@ -543,19 +414,19 @@ function buildReconciliationModel(workbook, occurrence, result) {
   };
 }
 
-function buildOccurrenceRows(workbook, sheet, today) {
+function buildOccurrenceRows(workbook, sheet, today, includeAgenda) {
   if (!sheet) return [];
-  const occurrences = getRecurringOccurrencesForSheet(workbook, sheet);
-  if (!occurrences.length) return [];
-  const allOccurrences = asArray(workbook && workbook.sheets).flatMap((candidateSheet) =>
-    candidateSheet === sheet
-      ? occurrences
-      : getRecurringOccurrencesForSheet(workbook, candidateSheet)
+  const { occurrences, allOccurrences, sheets } = occurrenceWindow(
+    workbook,
+    sheet,
+    today,
+    includeAgenda
   );
+  if (!occurrences.length) return [];
   const transactions = asArray(workbook.transactions);
   const transactionCandidatesForOccurrence = createTransactionCandidateSelector(transactions);
   const reconciliationOccurrences = selectCompetingOccurrences(
-    allOccurrences.length ? allOccurrences : occurrences,
+    allOccurrences,
     occurrences,
     transactionCandidatesForOccurrence
   );
@@ -571,12 +442,27 @@ function buildOccurrenceRows(workbook, sheet, today) {
       reconciliation.results[index] || null
     ])
   );
-  return occurrences.map((occurrence, occurrenceIndex) => {
-    const result =
-      reconciliationByOccurrenceId.get(occurrence.id) ||
-      reconciliation.results[occurrenceIndex] ||
-      null;
-    const reconciliationModel = buildReconciliationModel(workbook, occurrence, result);
+  return occurrences.map((occurrence) => {
+    const result = reconciliationByOccurrenceId.get(occurrence.id);
+    const { allocation, ...recorded } = recordedValues(
+      result,
+      workbook.currency,
+      includeAgenda && today
+    );
+    const reconciliationModel = buildReconciliationModel(workbook, occurrence, result, allocation);
+    const allocations = result?.settlement?.allocations;
+    const excessAmount = result?.settlement?.excessBaseAmount || 0;
+    if (allocations?.length > 1) {
+      reconciliationModel.entries = allocations.map((entry) => ({
+        ...transactionSummary(workbook, occurrence, entry.transaction),
+        method: entry.method,
+        appliedCopy: formatMoney(entry.allocatedBaseAmount, workbook.currency)
+      }));
+      if (excessAmount > 0) {
+        reconciliationModel.excessCopy = formatMoney(excessAmount, workbook.currency);
+        reconciliationModel.statusLabel = `Check ${allocations.length} entries`;
+      }
+    }
     const transaction =
       reconciliationModel.state === 'matched' ? reconciliationModel.transaction : null;
     const possibleTransaction =
@@ -620,6 +506,9 @@ function buildOccurrenceRows(workbook, sheet, today) {
         : originalAmount;
     const row = {
       ...occurrence,
+      sheetId: asString(sheets.get(occurrence.dueDate.slice(0, 7))?.id),
+      ...recorded,
+      excessAmount,
       category: category ? { id: category.id, name: category.name, type: category.type } : null,
       categoryName: category ? asString(category.name) : 'Uncategorized',
       status,
@@ -669,6 +558,7 @@ function buildOccurrenceRows(workbook, sheet, today) {
       .join(' • ');
     row.actions = {
       canPay:
+        !!row.sheetId &&
         !!row.recurringItemId &&
         reconciliationModel.state !== 'matched' &&
         reconciliationModel.state !== 'candidate' &&
@@ -868,7 +758,8 @@ function getDueGroups(rows, today) {
 }
 
 export function getBillsRouteBaseCacheKey(viewState = {}, dependencies = {}) {
-  return `${readToday(dependencies)}:${asString(asObject(viewState).sheetId)}`;
+  const state = asObject(viewState);
+  return `${readToday(dependencies)}:${billsView(state)}:${asString(state.sheetId)}`;
 }
 
 export function buildBillsRouteBaseModel(workbook, viewState = {}, dependencies = {}) {
@@ -878,14 +769,19 @@ export function buildBillsRouteBaseModel(workbook, viewState = {}, dependencies 
   const state = asObject(viewState);
   const today = readToday(dependencies);
   const sheet = selectSheet(workbook, state, today);
-  const rows = buildOccurrenceRows(workbook, sheet, today);
+  const view = sheet ? billsView(state) : 'month';
+  const selectedMonth = getSheetMonthKey(workbook, sheet, today);
+  const coveredRows = buildOccurrenceRows(workbook, sheet, today, view === 'agenda');
+  const rows = coveredRows.filter((row) => row.dueDate.startsWith(selectedMonth));
   const recurringRows = buildRecurringTemplateRows(workbook, {
     active: true,
-    monthKey: getSheetMonthKey(workbook, sheet, today)
+    monthKey: selectedMonth
   });
   const filterOptions = getFilterOptions(workbook);
   const currency = asString(workbook.currency).toUpperCase() || 'PHP';
   return {
+    view,
+    agendaRows: view === 'agenda' ? coveredRows : [],
     today,
     sheet,
     rows,
@@ -919,6 +815,7 @@ export function buildBillsRouteModelFromBase(workbook, baseModel, viewState = {}
   const sheet = base.sheet || null;
   const rows = asArray(base.rows);
   const coreModel = buildBillsRouteViewModel(rows, {
+    includeDueInReview: true,
     recurringRows: asArray(base.recurringRows),
     filterKind: state.filterKind,
     accountId: state.accountId,
@@ -946,14 +843,23 @@ export function buildBillsRouteModelFromBase(workbook, baseModel, viewState = {}
     )
     .slice(0, 12);
   const currency = asString(base.currency).toUpperCase() || 'PHP';
-  const attentionTotal =
-    coreModel.summary.totalUnrecorded +
-    coreModel.summary.totalReview +
-    coreModel.summary.totalPartial;
+  const agendaDays = normalizeAgendaDays(state.agendaDays);
+  const scope = rows.filter(
+    (row) => coreModel.filters.filterKind === 'all' || row.kind === coreModel.filters.filterKind
+  );
+  const totals = buildBillPaymentTotals(scope, today);
+  const attentionCount = scope.filter((row) => billNeedsReview(row, today)).length;
+  const paidTotal = buildBillPaymentTotals(
+    scope.filter((row) => row.status === 'Paid'),
+    today
+  ).recorded;
   const overdueTotal = Number(coreModel.summary.totalOverdue) || 0;
   const dueWeekTotal = Number(coreModel.summary.totalDueWeek) || 0;
-  const paidTotal = Number(coreModel.summary.totalPaid) || 0;
   return cloneSerializable({
+    view: base.view || 'month',
+    agendaDays,
+    agenda: base.view === 'agenda' ? buildAgenda(base, state, agendaDays, currency) : null,
+    excessCount: coreModel.rows.filter((row) => row.excessAmount > 0).length,
     header: {
       sheetId: sheet ? asString(sheet.id) : '',
       sheetOptions: asArray(base.sheetOptions),
@@ -982,20 +888,14 @@ export function buildBillsRouteModelFromBase(workbook, baseModel, viewState = {}
     rows: coreModel.pageRows,
     hasRows: coreModel.pageRows.length > 0,
     rowCount: coreModel.rowCount,
-    overview: buildBillsOverview(rows, coreModel.filters.filterKind, (amount) =>
-      formatMoney(amount, currency)
-    ),
+    overview: buildBillsOverview(totals, (amount) => formatMoney(amount, currency)),
     summaryPills: [
       {
-        tone: attentionTotal > 0 ? 'warn' : 'neutral',
+        tone: attentionCount > 0 ? 'warn' : 'neutral',
         status: 'attention',
         label: 'Needs Attention',
-        value: formatMoney(attentionTotal, currency),
-        detail: `${
-          coreModel.summary.unrecordedCount +
-          coreModel.summary.reviewCount +
-          coreModel.summary.partialCount
-        } items`
+        value: formatMoney(totals.review, currency),
+        detail: `${attentionCount} items`
       },
       {
         tone: overdueTotal > 0 ? 'bad' : 'neutral',
@@ -1044,6 +944,7 @@ export function buildBillsRouteModelFromBase(workbook, baseModel, viewState = {}
     },
     subscriptionReview: {
       status: asString(review.status),
+      closed: review.closed === true,
       progressPercent: Math.max(0, Math.min(100, Math.round(Number(review.progressPercent) || 0))),
       error: asString(review.error),
       candidates: reviewCandidates.map((candidate) => ({

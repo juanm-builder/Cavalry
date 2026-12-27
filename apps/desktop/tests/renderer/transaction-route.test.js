@@ -64,8 +64,22 @@ describe('TransactionRoute', () => {
   it('keeps income and expense summaries populated when a type tab is active', () => {
     const html = renderTransactionRoute(makeTransactionModel({ type: 'income' }));
 
-    expect(html).toContain('<label>Total Income</label><b>+₱50,000.00</b>');
-    expect(html).toContain('<label>Total Expenses</label><b>−₱1,850.00</b>');
+    expect(html).toContain(
+      '<span class="workspace-figure-label">Total Income</span><b>+₱50,000.00</b>'
+    );
+    expect(html).toContain(
+      '<span class="workspace-figure-label">Total Expenses</span><b>−₱1,850.00</b>'
+    );
+  });
+
+  it('distinguishes a card charge from cash paid across every page', () => {
+    const workbook = makeTransactionTableWorkbook();
+    workbook.transactions = workbook.transactions.slice(0, 4);
+    const state = createTransactionControllerState({ view: { type: 'income', pageSize: 1 } });
+    const html = renderTransactionRoute(buildTransactionFeatureModel(workbook, state));
+    expect(html).toContain('Total Expenses</span><b>−₱1,450.00');
+    expect(html).toContain('Net cash flow</span><b>+₱49,750.00');
+    expect(html).toContain('Cash in ₱50,000.00 · Cash out ₱250.00');
   });
 
   it('keeps summary totals independent of the current page in the All view', () => {

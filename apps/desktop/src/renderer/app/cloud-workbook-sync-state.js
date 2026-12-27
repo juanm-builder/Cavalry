@@ -45,11 +45,37 @@ function asWorkbook(value, workbookId) {
   }
 }
 
+// Several independent effects check the same revision during a render. Keep
+// just one decoded, immutable anchor per storage object. Always read the raw
+// value first so a different owner, restored cache or same-revision write wins.
+const lastDecodedAnchor = new WeakMap();
+
+function decodeAnchor(storage, key, raw, workbookId) {
+  const previous = lastDecodedAnchor.get(storage);
+  if (previous?.key === key && previous.raw === raw) return previous.anchor;
+  const anchor = normalizedStoredState(JSON.parse(raw), workbookId);
+  const pending = [anchor];
+  while (pending.length) {
+    const item = pending.pop();
+    Object.freeze(item);
+    for (const child of Object.values(item)) {
+      if (child && typeof child === 'object') pending.push(child);
+    }
+  }
+  lastDecodedAnchor.set(storage, { key, raw, anchor });
+  return anchor;
+}
+
 function normalizedStoredState(parsed, workbookId) {
   if (!(parsed && typeof parsed === 'object' && parsed.version === 1)) {
     return { known: false, revision: null, conflict: false };
   }
-  const baseWorkbook = asWorkbook(parsed.baseWorkbook, workbookId);
+  // The JSON decoder already produced a detached copy of the workbook.
+  const base = parsed.baseWorkbook;
+  const baseWorkbook =
+    base && typeof base === 'object' && !Array.isArray(base) && asId(base.id) === asId(workbookId)
+      ? base
+      : null;
   const baseRevision = baseWorkbook ? asRevision(parsed.baseRevision || parsed.revision) : null;
   const conflict = parsed.conflict === true;
   const conflictNoticeId = conflict ? asConflictNoticeId(parsed.conflictNoticeId) : '';
@@ -231,12 +257,12 @@ export function readCloudWorkbookSyncState(storage, userId, workbookId) {
   try {
     const raw = storage.getItem(key) || (fallbackKeys.has(key) ? memoryStorage.getItem(key) : null);
     if (!raw) return { known: false, revision: null, conflict: false };
-    return normalizedStoredState(JSON.parse(raw), workbookId);
+    return decodeAnchor(storage, key, raw, workbookId);
   } catch (_error) {
     try {
       const fallback = memoryStorage.getItem(key);
       if (!fallback) return { known: false, revision: null, conflict: false };
-      return normalizedStoredState(JSON.parse(fallback), workbookId);
+      return decodeAnchor(storage, key, fallback, workbookId);
     } catch (_fallbackError) {
       return { known: false, revision: null, conflict: false };
     }
@@ -304,6 +330,7 @@ export function writeCloudWorkbookSyncState(storage, userId, workbookId, options
 export function removeCloudWorkbookSyncState(storage, userId, workbookId) {
   const key = cloudWorkbookSyncStorageKey(userId, workbookId);
   if (!key || !(storage && typeof storage.removeItem === 'function')) return;
+  lastDecodedAnchor.delete(storage);
   memoryStorage.removeItem(key);
   fallbackKeys.delete(key);
   try {

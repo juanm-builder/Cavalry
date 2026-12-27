@@ -985,13 +985,15 @@ export function AccountEditModal({
         <PrivateValue as="div" className="account-flow-fields">
           {renderFields()}
         </PrivateValue>
-        <button className="btn btn-primary account-flow-save" type="submit">
-          <Icon name="save" />
-          Save Changes
-        </button>
-        <button className="btn account-edit-cancel" onClick={onCancel} type="button">
-          Cancel
-        </button>
+        <footer className="account-flow-actions">
+          <button className="btn" onClick={onCancel} type="button">
+            Cancel
+          </button>
+          <button className="btn btn-primary account-flow-save" type="submit">
+            <Icon name="save" />
+            Save Changes
+          </button>
+        </footer>
       </form>
     </ModalFrame>
   );

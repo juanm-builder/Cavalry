@@ -37,6 +37,39 @@ afterEach(async () => {
 });
 
 describe('durable workbook save ordering', () => {
+  it('keeps a pending handoff only for the verified current recovery copy, outside the portable file', async () => {
+    const { store, options, snapshot } = await setup();
+    const handoff = {
+      accountId: 'example-owner',
+      cloudEnvironment: 'Development',
+      baseRevision: 4
+    };
+    const changed = html('Last edit');
+    await store.save(changed, handoff);
+    await store.save(changed, 'retain');
+    const restored = await createWorkbookRecoveryStore(options).load();
+    expect(restored.syncHandoff).toEqual(handoff);
+    expect(await fs.readFile(snapshot(changed), 'utf8')).not.toContain(handoff.accountId);
+    await store.save(changed);
+    expect((await store.load()).syncHandoff).toBeUndefined();
+    await store.save(changed, handoff);
+    await store.save(html('Different copy'), 'retain');
+    expect((await store.load()).syncHandoff).toBeUndefined();
+  });
+
+  it('never forwards a handoff from a corrupt or earlier copy', async () => {
+    const { store, options, snapshot } = await setup();
+    const handoff = { accountId: 'owner', cloudEnvironment: 'Development', baseRevision: 6 };
+    await store.save(html('First'), handoff);
+    const second = html('Second');
+    await store.save(second, handoff);
+    await fs.writeFile(snapshot(second), 'broken');
+    const restored = await createWorkbookRecoveryStore(options).load();
+    expect(restored.recoveredFromHistory).toBe(true);
+    expect(restored.syncHandoff).toBeUndefined();
+    expect(book(restored).id).toMatch(/^workbook-recovered-/);
+  });
+
   it('keeps the last acknowledged save after clock rollback with a full retention window', async () => {
     const { store, options, folder, snapshot } = await setup();
     for (let index = 0; index < 30; index += 1) await store.save(html(`Earlier ${index}`));

@@ -76,10 +76,20 @@ export function getRowReconciliation(row) {
 }
 
 export function getReconciliationTone(reconciliation, fallbackTone) {
+  if (reconciliation.excessCopy) return 'warn';
   if (reconciliation.state === 'matched') return 'good';
   if (reconciliation.state === 'candidate') return 'info';
   if (reconciliation.state === 'partial') return 'warn';
   return fallbackTone || 'warn';
+}
+
+export function canPost(row, reconciliation = getRowReconciliation(row)) {
+  return (
+    row.actions?.canPay &&
+    row.sheetId !== '' &&
+    ['unmatched', 'partial'].includes(reconciliation.state) &&
+    !reconciliation.pendingCandidate
+  );
 }
 
 function getReconciliationTitle(reconciliation) {

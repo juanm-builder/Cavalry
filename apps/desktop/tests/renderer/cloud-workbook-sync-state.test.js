@@ -79,6 +79,28 @@ describe('cloud workbook sync state', () => {
     });
   });
 
+  it('reuses an immutable merge base until the actual stored contents change', () => {
+    const storage = createStorage();
+    const read = () => readCloudWorkbookSyncState(storage, 'user-1', 'book');
+    const baseWorkbook = { id: 'book', transactions: [{ id: '1', amount: 10 }] };
+    writeCloudWorkbookSyncState(storage, 'user-1', 'book', { revision: 2, baseWorkbook });
+    const saved = read();
+    expect(read()).toBe(saved);
+    expect(Object.isFrozen(saved.baseWorkbook.transactions[0])).toBe(true);
+    expect(() => saved.baseWorkbook.transactions.push({ id: 'new' })).toThrow();
+    expect(Object.isFrozen(baseWorkbook)).toBe(false);
+    expect(readCloudWorkbookSyncState(storage, 'other-user', 'book').known).toBe(false);
+
+    const key = cloudWorkbookSyncStorageKey('user-1', 'book');
+    const restored = JSON.parse(storage.getItem(key));
+    restored.baseWorkbook.transactions[0].amount = 20;
+    storage.setItem(key, JSON.stringify(restored));
+    expect(read().baseWorkbook.transactions[0].amount).toBe(20);
+    expect(saved.baseWorkbook.transactions[0].amount).toBe(10);
+    storage.removeItem(key);
+    expect(read().known).toBe(false);
+  });
+
   it('persists account-scoped acknowledged revisions and conflict latches', () => {
     const storage = createStorage();
 

@@ -1,6 +1,7 @@
 import {
   confirmRecurringReconciliationCommand,
   getRecurringOccurrenceDatesForMonth,
+  makeEmptyBudgetSheet,
   normalizeRecurringItemForCommand,
   normalizeRecurringKind,
   rejectRecurringReconciliationCommand
@@ -15,12 +16,15 @@ import {
   buildBillsRouteModelFromBase,
   getBillsRouteBaseCacheKey
 } from './bills-route-model.js';
+import { normalizeAgendaDays } from './bills-agenda-options.js';
+import { getSheetMonthKey } from './bills-model-values.js';
 
 export const BILLS_ACTIONS = Object.freeze({
   saveRecurring: 'save-recurring-item',
   archiveRecurring: 'archive-recurring-item',
   restoreRecurring: 'restore-recurring-item',
   scan: 'scan-subscription-review',
+  startMonth: 'start-billing-month',
   confirmMatch: 'confirm-recurring-transaction-match',
   rejectMatch: 'reject-recurring-transaction-match',
   undoMatch: 'undo-recurring-transaction-match'
@@ -358,6 +362,24 @@ function saveRecurringItem(workbook, payload, dependencies) {
   ]);
 }
 
+function startBillingMonth(workbook, payload) {
+  const monthKey = normalizeRecurringMonthKey(payload.monthKey);
+  if (!monthKey || Number(monthKey.slice(0, 4)) < 1000) {
+    return fail(workbook, 'recurring.month-invalid', 'Choose a valid billing month.');
+  }
+  const sheets = asArray(workbook.sheets);
+  // An incoming sync or a second click may have started this month already.
+  if (sheets.some((sheet) => getSheetMonthKey(workbook, sheet) === monthKey)) {
+    return ok(workbook);
+  }
+  const sheet = makeEmptyBudgetSheet(workbook, monthKey);
+  const next = [...sheets, sheet].sort((a, b) =>
+    getSheetMonthKey(workbook, a).localeCompare(getSheetMonthKey(workbook, b))
+  );
+  const events = sheets.length ? [] : [viewStateEvent({ view: 'agenda', sheetId: '', page: 1 })];
+  return ok({ ...workbook, sheets: next }, [...events, { type: 'schedule-save' }]);
+}
+
 function archiveRecurringItem(workbook, payload) {
   const target = recurringScope(payload);
   if (target.error) return fail(workbook, ...target.error);
@@ -530,11 +552,19 @@ export function createBillsController(dependencies = {}) {
         if ([BILLS_ACTIONS.restoreRecurring, 'recurring/restore'].includes(type)) {
           return restoreRecurringItem(workbook, payload);
         }
+        if (type === BILLS_ACTIONS.startMonth) return startBillingMonth(workbook, payload);
         if (type === BILLS_ACTIONS.confirmMatch) {
           return decideRecurringMatch(workbook, payload, 'matched', dependencies);
         }
         if (type === BILLS_ACTIONS.rejectMatch || type === BILLS_ACTIONS.undoMatch) {
           return decideRecurringMatch(workbook, payload, 'rejected', dependencies);
+        }
+        if (type === 'close-subscription-review') {
+          return ok(workbook, [
+            viewStateEvent({
+              subscriptionReview: { ...viewState.subscriptionReview, closed: true }
+            })
+          ]);
         }
         if (type === BILLS_ACTIONS.scan) {
           const event = advisorIntent('recurring-scan', {
@@ -551,7 +581,20 @@ export function createBillsController(dependencies = {}) {
               );
         }
         if (type === 'set-bills-sheet')
-          return ok(workbook, [viewStateEvent({ sheetId: asString(payload.value), page: 1 })]);
+          return ok(workbook, [
+            viewStateEvent({ view: 'month', sheetId: asString(payload.value), date: '', page: 1 })
+          ]);
+        if (type === 'set-bills-agenda') {
+          return ok(workbook, [
+            viewStateEvent({
+              view: 'agenda',
+              sheetId: '',
+              ...(payload.days == null ? { date: '' } : {}),
+              agendaDays: normalizeAgendaDays(payload.days ?? viewState.agendaDays),
+              page: 1
+            })
+          ]);
+        }
         if (type === 'set-bills-kind')
           return ok(workbook, [
             viewStateEvent({ filterKind: asString(payload.billsKind), page: 1 })
@@ -579,12 +622,20 @@ export function createBillsController(dependencies = {}) {
           ]);
         }
         if (type === 'apply-bills-filter') {
+          // An exact due date can fall outside the displayed forecast.
+          const date = normalizeRecurringDateKey(payload.date);
+          const sheet =
+            date &&
+            asArray(workbook.sheets).find(
+              (item) => getSheetMonthKey(workbook, item) === date.slice(0, 7)
+            );
           return ok(workbook, [
             viewStateEvent({
+              ...(sheet ? { view: 'month', sheetId: sheet.id } : {}),
               accountId: asString(payload.accountId),
               categoryId: asString(payload.categoryId),
               status: asString(payload.status) || 'all',
-              date: asString(payload.date),
+              date,
               search: asString(payload.search),
               page: 1
             })

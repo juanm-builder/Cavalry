@@ -1,0 +1,379 @@
+/* A stable selection alongside the account register. Keep the list usable
+   when there is too little room for both views, including in split view. */
+[data-workspace] .workspace-figures.accounts-summary-grid {
+  grid-template-columns: 1.2fr 1fr 1.2fr 0.6fr;
+  min-height: 0;
+  border: 0;
+  border-bottom: 1px solid var(--ws-hair);
+  background: transparent;
+}
+.accounts-summary-grid .workspace-figure {
+  min-height: 0;
+}
+[data-workspace] .accounts-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 31cqi, 390px);
+  gap: clamp(14px, 2cqi, 26px);
+  align-items: start;
+  margin-top: var(--ws-gap);
+}
+[data-workspace] .accounts-layout-grid > article.reference-card {
+  container: account-register / inline-size;
+  display: block;
+  overflow: visible;
+  min-width: 0;
+}
+[data-workspace] .accounts-layout-grid .accounts-register-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 0 14px;
+  margin: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.accounts-register-toolbar .accounts-register-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.accounts-register-toolbar .accounts-register-heading small {
+  font: 400 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+}
+.accounts-register-toolbar .accounts-register-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 390px;
+  min-width: 0;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.accounts-register-filters .cavalry-select {
+  width: auto;
+  min-width: 122px;
+  flex: 0 1 auto;
+}
+.accounts-register-filters .accounts-search {
+  flex: 1 1 160px;
+  max-width: none;
+  min-width: min(130px, 100%);
+}
+[data-workspace] .active-only-toggle {
+  color: var(--ws-muted);
+  font: 500 12px/1.35 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+}
+[data-workspace] .active-only-toggle input {
+  accent-color: var(--ws-accent);
+}
+[data-workspace] .account-collection[data-account-view] {
+  margin: 0;
+  gap: 20px;
+}
+[data-workspace] .account-collection .account-group-heading {
+  padding: 8px 5px;
+  gap: 8px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--ws-rule);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+[data-workspace] .account-group .account-group-heading h4 {
+  font: 640 15px/1.35 var(--ws-face);
+  color: var(--ws-ink);
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+[data-workspace] .account-group .account-group-heading :is(small, .account-group-count) {
+  font: 400 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-workspace] .account-group-heading small {
+  margin-left: auto;
+}
+[data-workspace] .account-compact-list .account-list-card {
+  border-color: var(--ws-hair);
+  background: none;
+}
+[data-workspace] .account-compact-list .account-list-card-main {
+  width: 100%;
+  min-height: var(--ws-row);
+  padding: 7px 8px;
+  gap: 10px;
+  box-shadow: none;
+  border: none;
+  background: none;
+  align-items: center;
+}
+[data-workspace] .account-list-card-copy strong {
+  font: 600 13.5px/1.4 var(--ws-face);
+  color: var(--ws-ink);
+}
+[data-workspace]
+  .account-list-card
+  :is(.account-list-card-financial, .account-list-card-copy)
+  small {
+  font: 400 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+}
+[data-workspace] .account-compact-list .account-list-card-financial b {
+  font: 650 14px/1.35 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+}
+[data-workspace] .account-compact-list .account-list-card-main:hover {
+  background: var(--ws-quiet);
+}
+[data-workspace] .account-compact-list .account-list-card.is-selected .account-list-card-main {
+  box-shadow: inset 3px 0 var(--ws-accent);
+  background: var(--ws-wash);
+}
+[data-workspace] .account-compact-list .account-create-entry {
+  width: 100%;
+  min-height: 36px;
+  border-color: var(--ws-hair);
+  background: none;
+  gap: 9px;
+  color: var(--ws-link);
+  text-align: left;
+}
+[data-workspace] .account-compact-list .account-create-entry .cavalry-glyph {
+  width: 24px;
+  height: 24px;
+  padding: 5px;
+  border: 0;
+  background: var(--ws-wash);
+  color: inherit;
+}
+[data-workspace] .account-compact-list .account-create-entry strong {
+  font: 550 13px/1.3 var(--ws-face);
+  color: inherit;
+}
+[data-workspace] .account-compact-list .account-create-entry:hover {
+  background: var(--ws-quiet);
+}
+[data-workspace] .account-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+[data-workspace] .account-card-grid :is(.account-list-card, .account-create-card) {
+  border-color: var(--ws-rule);
+  border-radius: 10px;
+  box-shadow: none;
+  min-height: 126px;
+}
+[data-workspace] .account-card-grid .account-list-card.is-selected {
+  outline: 2px solid var(--ws-link);
+  outline-offset: 1px;
+}
+[data-workspace] .account-card-grid .account-list-card-main {
+  min-height: 126px;
+  padding: 13px;
+}
+[data-workspace] .account-card-grid .account-list-card-financial b {
+  font: 700 21px/1.25 var(--ws-number);
+  letter-spacing: -0.025em;
+}
+[data-workspace] .account-card-grid .account-create-card {
+  background: var(--ws-quiet);
+  color: var(--ws-link);
+  border: 1px dashed var(--ws-rule);
+}
+[data-workspace] .account-card-grid .account-create-card strong {
+  font: 600 14px/1.3 var(--ws-face);
+  text-transform: none;
+  color: inherit;
+}
+[data-workspace] .accounts-register-footer {
+  margin: 0;
+  padding: 12px 0;
+  font: 400 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+  text-align: left;
+}
+[data-workspace] .accounts-layout-grid .account-detail-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  position: sticky;
+  top: calc(var(--topbar-height) + 12px);
+  scroll-margin-top: calc(var(--topbar-height) + 8px);
+  width: 100%;
+  padding: 17px;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100dvh - var(--topbar-height) - 26px);
+  overflow: auto;
+  border: 1px solid var(--ws-rule);
+  box-shadow: none;
+  border-radius: 10px;
+  background: var(--ws-paper);
+}
+.account-detail-card > * {
+  flex-shrink: 0;
+}
+[data-workspace] .account-detail-card .account-return {
+  display: none;
+}
+[data-workspace] .account-detail-card .selected-account-hero {
+  padding: 14px 17px;
+  margin: -17px -17px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ws-rule);
+  background: var(--ws-wash);
+  gap: 10px;
+}
+[data-workspace] .account-detail-card .selected-account-copy h3 {
+  font: 660 17px/1.35 var(--ws-face);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--ws-ink);
+}
+[data-workspace] .account-detail-card .selected-account-balance {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  border: none;
+  padding: 1px 0;
+  margin: 0;
+}
+[data-workspace] .account-detail-card .selected-account-balance b.amount {
+  font: 700 26px/1.25 var(--ws-number);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-workspace]
+  .account-detail-card
+  :is(
+    .selected-account-balance span,
+    .selected-account-copy small,
+    .account-detail-grid span,
+    .account-history-summary,
+    .tag
+  ) {
+  color: var(--ws-muted);
+  font: 400 12px/1.4 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-workspace] .account-detail-card .selected-account-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+  align-items: center;
+}
+[data-workspace] .account-detail-card .selected-account-actions .btn {
+  padding: 6px 9px;
+}
+[data-workspace] .account-detail-card .account-primary-action {
+  background: var(--ws-wash);
+  color: var(--ws-link);
+}
+[data-workspace] .account-detail-card .account-subtitle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--ws-hair);
+  margin: 0;
+}
+[data-workspace] .account-detail-card .tag {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+[data-workspace] .account-detail-card .account-detail-grid {
+  font: 400 12px/1.4 var(--ws-face);
+  padding-top: 12px;
+  gap: 8px;
+  border-top: 1px solid var(--ws-hair);
+}
+[data-workspace] .account-detail-card .account-detail-grid b {
+  overflow-wrap: anywhere;
+  font-weight: 550;
+  color: var(--ws-ink);
+}
+@container ledger-workspace (width < 870px) {
+  [data-workspace] .accounts-layout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-workspace] .accounts-layout-grid .account-detail-card {
+    --stacked: 1;
+    position: relative;
+    top: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  [data-workspace] .account-detail-card .account-return {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-bottom: 12px;
+  }
+  [data-workspace] .workspace-figures.accounts-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+  [data-workspace] .accounts-summary-grid .workspace-figure:nth-child(3) {
+    border-left: 0;
+  }
+}
+[data-workspace] .account-detail-card .selected-account-balance b.amount {
+  text-align: left;
+  justify-self: start;
+}
+[data-workspace] .account-detail-card .account-history-visual {
+  border: 1px solid var(--ws-hair);
+  border-radius: 8px;
+  background: var(--ws-quiet);
+  box-shadow: none;
+}
+[data-workspace] .account-detail-card .account-history-summary {
+  border-color: var(--ws-hair);
+}
+[data-workspace] .account-detail-card .selected-account-actions {
+  gap: 4px;
+}
+[data-workspace] .account-detail-card .selected-account-actions .btn {
+  padding-inline: 7px;
+  gap: 4px;
+}
+[data-workspace] .account-detail-card .account-detail-menu {
+  margin-left: auto;
+}
+[data-workspace] .account-detail-card .selected-account-hero {
+  border-radius: 0;
+}
+[data-workspace] .account-detail-card .account-subtitle-row {
+  border-bottom: 0;
+}
+[data-workspace] .account-detail-card .selected-account-hero {
+  display: flex;
+  align-items: center;
+}
+[data-workspace] .account-detail-card .selected-account-copy {
+  min-width: 0;
+  flex: 1;
+}
+[data-workspace] .account-detail-card .selected-account-actions .btn {
+  flex: 1 1 auto;
+}
+[data-workspace] .account-detail-card .selected-account-mark {
+  flex-shrink: 0;
+}

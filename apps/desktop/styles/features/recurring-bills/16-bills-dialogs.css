@@ -1,0 +1,446 @@
+/* Bills dialogs portal to the body, outside the agenda. */
+body > .modal-backdrop:has(> .bills-dialog) {
+  background: rgb(11 29 49 / 27%);
+  backdrop-filter: none;
+}
+
+.modal-card.bills-dialog {
+  --dialog-pad: clamp(15px, 3vw, 22px);
+  --dialog-edge: color-mix(in srgb, var(--bills-dim) 24%, var(--bills-rule));
+  background: var(--bills-paper);
+  color: var(--bills-ink);
+  border: 1px solid var(--dialog-edge);
+  border-radius: 10px;
+  box-shadow:
+    0 14px 48px rgb(6 29 59 / 14%),
+    0 1px 4px rgb(6 29 59 / 5%);
+  padding: var(--dialog-pad);
+  font: 400 13px/1.4 var(--bills-sans);
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+.bills-dialog h3 {
+  margin: 0;
+  color: var(--bills-ink);
+  font: 670 18px/1.25 var(--bills-sans);
+  letter-spacing: -0.035em;
+  text-transform: none;
+}
+
+.bills-dialog :is(.bill-detail-header, .bill-form-header) {
+  background: var(--bills-pale);
+  align-items: center;
+  padding: 14px calc(var(--dialog-pad) - 6px) 14px var(--dialog-pad);
+  margin: calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)) 18px;
+  border-bottom: 1px solid var(--bills-rule);
+  gap: 10px;
+}
+
+.bills-dialog .btn {
+  font: 560 13px/1.25 var(--bills-sans);
+  letter-spacing: inherit;
+  text-transform: none;
+  min-height: 35px;
+  border-radius: 5px;
+}
+
+.bills-dialog .btn:not(:is(.btn-primary, .btn-danger)) {
+  background: var(--bills-paper);
+  border-color: var(--dialog-edge);
+  color: var(--bills-ink);
+}
+
+.bills-dialog .btn.btn-icon {
+  border-color: transparent;
+  background: transparent;
+  min-width: 32px;
+  width: 32px;
+  min-height: 32px;
+}
+
+.bills-dialog .btn .cavalry-glyph {
+  font-size: 15px;
+}
+
+.bills-dialog .btn.btn-primary {
+  background: var(--bills-blue);
+  border-color: var(--bills-blue);
+  color: #fff;
+}
+
+.bills-dialog .btn.btn-primary:is(:hover, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--bills-blue), black 14%);
+  border-color: transparent;
+  color: #fff;
+}
+
+.bills-dialog .btn:not(:is(.btn-primary, .btn-danger)):is(:hover, :focus-visible):not(:disabled) {
+  background: var(--bills-pale);
+  border-color: var(--bills-link);
+  color: var(--bills-link);
+}
+
+.bills-dialog :is(.bill-detail-footer, .bill-form-footer) {
+  margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+  padding: 14px var(--dialog-pad);
+  border-top: 1px solid var(--bills-rule);
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bills-dialog .modal-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+  border-color: var(--bills-rule);
+}
+
+.bills-dialog
+  :is(
+    .bill-form-header p,
+    .bill-active-toggle small,
+    .bill-auto-renew-toggle small,
+    .bill-detail-label,
+    .bill-detail-facts dt,
+    .bill-detail-transaction small,
+    .bill-preview-row small,
+    .bill-detail-evidence,
+    .bill-preview-footer,
+    .field small
+  ) {
+  color: var(--bills-dim);
+  font: 400 12px/1.4 var(--bills-sans);
+}
+
+.bills-dialog :is(.bill-detail-amount, .bill-preview-details .amount) {
+  color: var(--bills-ink);
+  font:
+    700 32px/1.15 Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.04em;
+}
+
+/* Schedule editor */
+.bills-dialog.bill-form-modal {
+  width: min(100%, 730px);
+}
+
+.bills-dialog .bill-kind-toggle {
+  gap: 0;
+  padding: 0;
+  border-color: var(--dialog-edge);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.bills-dialog .bill-kind-toggle label {
+  border: 0;
+  border-radius: 0;
+  color: var(--bills-ink);
+  font-weight: 550;
+  min-height: 36px;
+  gap: 7px;
+}
+
+.bills-dialog .bill-kind-toggle label:has(input:checked) {
+  background: var(--bills-blue);
+  color: #fff;
+}
+
+.bills-dialog .bill-kind-toggle label:has(input:checked:focus-visible) {
+  outline-color: #fff;
+}
+
+.bills-dialog .bill-form-body {
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 29%);
+  gap: 20px;
+}
+
+.bills-dialog .bill-form-grid {
+  gap: 13px 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.bills-dialog :is(.field, .bill-form-grid, .bill-preview-panel) {
+  min-width: 0;
+}
+
+.bills-dialog .field label {
+  color: var(--bills-dim);
+  font: 550 12px/1.4 var(--bills-sans);
+  text-transform: none;
+  letter-spacing: inherit;
+}
+
+.bills-dialog .field :is(input, textarea, .categorized-select-trigger) {
+  border: 1px solid var(--dialog-edge);
+  border-radius: 5px;
+  background: var(--bills-paper);
+  color: var(--bills-ink);
+  min-height: 36px;
+  padding: 7px 9px;
+  font: 400 13.5px/1.4 var(--bills-sans);
+}
+
+.bills-dialog
+  .field
+  :is(input, textarea, .categorized-select-trigger):is(:hover, :focus, [aria-expanded='true']) {
+  border-color: var(--bills-link);
+}
+
+.bills-dialog .field :is(input, textarea, button)[aria-invalid='true'] {
+  border-color: var(--bills-negative);
+}
+
+.bills-dialog .field textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+
+.bills-dialog .bill-auto-renew-toggle {
+  border: 0;
+  gap: 8px;
+  padding: 0;
+  min-height: 0;
+}
+
+.bills-dialog :is(.bill-auto-renew-toggle, .bill-active-toggle) input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--bills-blue);
+  flex-shrink: 0;
+}
+
+.bills-dialog .bill-preview-panel {
+  padding: 2px 0 8px 18px;
+  gap: 13px;
+  border: 0;
+  border-left: 1px solid var(--bills-rule);
+  border-radius: 0;
+  background: transparent;
+}
+
+.bills-dialog .bill-preview-row strong {
+  font-size: 14px;
+  white-space: normal;
+}
+
+.bills-dialog .bill-preview-details {
+  padding: 0;
+  border: 0;
+}
+
+.bills-dialog .bill-preview-details .amount {
+  font-size: 23px;
+}
+
+.bills-dialog .bill-preview-footer {
+  border-top: 1px solid var(--bills-hair);
+  padding-top: 12px;
+}
+
+.bills-dialog .bill-preview-footer time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bills-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bills-dialog .bill-preview-footer .cavalry-glyph {
+  font-size: 13px;
+  color: var(--bills-dim);
+}
+
+.bills-dialog :is(.bill-preview-footer strong, .bill-detail-match-heading h4) {
+  color: var(--bills-dim);
+  font: 650 11px/1.4 var(--bills-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Individual charge and reconciliation */
+.bills-dialog.bill-occurrence-modal {
+  width: min(100%, 490px);
+}
+
+.bills-dialog .bill-detail-recurring-icon {
+  color: var(--bills-link);
+  font-size: 20px;
+}
+
+.bills-dialog .bill-detail-amount {
+  margin-top: 4px;
+}
+
+.bills-dialog .bill-detail-facts {
+  gap: 14px 20px;
+  margin: 16px 0;
+}
+
+.bills-dialog .bill-detail-facts dt {
+  margin-top: 0;
+}
+
+.bills-dialog .bill-detail-facts dd {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 530;
+}
+
+.bills-dialog .bill-detail-match {
+  margin: 16px 0;
+  padding-top: 15px;
+  border-color: var(--bills-hair);
+}
+
+.bills-dialog .bill-detail-match-heading {
+  justify-content: space-between;
+}
+.bills-dialog .bill-linked-entry {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+}
+.bills-dialog .bill-linked-entry + .bill-linked-entry {
+  border-top: 1px solid var(--bills-hair);
+}
+.bills-dialog .bill-linked-entry .bill-detail-review-actions {
+  margin: 0;
+}
+
+.bills-dialog .bill-detail-transaction {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.bills-dialog .bill-detail-transaction-amount {
+  font-family: var(--bills-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.bills-dialog :is(.bill-detail-evidence summary, .bill-detail-status.info) {
+  color: var(--bills-link);
+}
+
+.bills-dialog :is(.bill-detail-status.good, .bill-detail-match-source.good) {
+  color: var(--bills-positive);
+}
+
+.bills-dialog :is(.bill-detail-status.warn, .bill-detail-partial) {
+  color: var(--bills-amber);
+}
+
+.bills-dialog .bill-detail-unmatched {
+  margin: 0 0 18px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bills-pale);
+  padding: 11px 13px;
+  color: var(--bills-dim);
+}
+
+.bills-dialog .bill-detail-unmatched strong {
+  display: block;
+  color: var(--bills-ink);
+}
+
+.bills-dialog .bill-detail-footer .btn-quiet {
+  margin-right: auto;
+  color: var(--bills-link);
+  border-color: transparent;
+  padding-inline: 0;
+}
+
+@media (max-width: 710px) {
+  .bills-dialog .bill-form-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bills-dialog .bill-preview-panel {
+    border: 0;
+    border-top: 1px solid var(--bills-rule);
+    padding: 12px 0 0;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .bills-dialog .bill-preview-footer {
+    flex: 1 1 100%;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .bills-dialog .bill-form-footer {
+    flex-direction: row;
+  }
+}
+
+@media (max-width: 465px) {
+  .bills-dialog .bill-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bills-dialog .bill-kind-toggle label {
+    gap: 4px;
+    font-size: 12px;
+  }
+}
+.modal-card.bills-suggestions {
+  width: min(610px, calc(100vw - 28px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+.bills-suggestions .bill-form-header {
+  display: flex;
+  justify-content: space-between;
+}
+.bills-suggestions p,
+.bills-suggestions small {
+  margin: 0;
+  color: var(--bills-dim);
+}
+.bills-suggestions h4 {
+  font: 620 13px/1.4 var(--bills-sans);
+  color: var(--bills-ink);
+  margin: 18px 0 6px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.bills-suggestions article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 11px;
+  border-top: 1px solid var(--bills-hair);
+}
+.bills-suggestions article > svg {
+  color: var(--bills-link);
+}
+.bills-suggestions small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.bills-suggestions > .btn {
+  margin-top: 12px;
+}
+@media (max-width: 520px) {
+  .bills-suggestions article {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .bills-suggestions article b {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .bills-suggestions article .btn-icon {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+}

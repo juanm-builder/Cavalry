@@ -9,6 +9,8 @@ import {
 } from './cloud-workbook-sync-state.js';
 import { createCloudWorkbookAutoSyncScheduler } from './cloud-workbook-auto-sync.js';
 import { createDurableCloudWorkbookSyncStorage } from './durable-cloud-workbook-sync-storage.js';
+import { useCloudWorkbookDownloads } from './use-cloud-workbook-downloads.js';
+import { useCloudWorkbookSavedSnapshot } from './use-cloud-workbook-saved-snapshot.js';
 import { useCloudWorkbookAutomaticSync } from './use-cloud-workbook-automatic-sync.js';
 import { useCloudWorkbookAutoSyncStatus } from './use-cloud-workbook-auto-sync-status.js';
 import { useCloudWorkbookOperations } from './use-cloud-workbook-operations.js';
@@ -18,6 +20,7 @@ import {
 } from './use-cloud-workbook-save-acknowledgement.js';
 import { useCloudWorkbookMergePersistence } from './use-cloud-workbook-merge-persistence.js';
 import { useCloudWorkbookRemoteState } from './use-cloud-workbook-remote-state.js';
+import { useCloudLibraryRefresh } from './use-cloud-library-refresh.js';
 import { reconcileCloudWorkbookBranches } from './cloud-workbook-branch-reconciler.js';
 import { useCloudWorkbookConflictEffects } from './cloud-workbook-conflict-effects.js';
 import { useCloudWorkbookConflictState } from './use-cloud-workbook-conflict-state.js';
@@ -25,10 +28,13 @@ import {
   EMPTY_CLOUD_STATE,
   asObject,
   asRevision,
+  cloudRevisionRegressed,
   asString,
   buildCloudSettingsModel,
   errorDetailsFromResult,
   errorMessageFromResult,
+  isQueuedDownload,
+  WAIT_FOR_ICLOUD,
   isRetryableAutomaticSyncFailure,
   normalizeCloudState,
   stateFromResult
@@ -65,6 +71,8 @@ export function useCloudWorkbookController({
   syncStorage,
   saveStatus,
   localSaveSequence = 0,
+  recoveryHandoff,
+  savedWorkbookSyncRef,
   saveWorkbook,
   setWorkbook,
   navigate,
@@ -104,13 +112,10 @@ export function useCloudWorkbookController({
   const workbookRef = useRef(workbook);
   const saveStatusRef = useRef(saveStatus);
   const pendingOperationRef = useRef('');
-  const previousLocalSaveSequenceRef = useRef(Math.max(0, Number(localSaveSequence) || 0));
   const suppressNextAutoSyncRef = useRef(null);
   const initialEnrollmentRef = useRef('');
-  const remoteRefreshInFlightRef = useRef(null);
   const remoteIntegrityCheckInFlightRef = useRef(null);
   const handledRemoteDeletionSequenceRef = useRef(0);
-  const deferredRemoteRefreshRef = useRef('');
   const conflictNoticePublicationRef = useRef('');
   const conflictReviewInFlightRef = useRef('');
   const resolvedConflictAdoptionRef = useRef('');
@@ -146,9 +151,6 @@ export function useCloudWorkbookController({
     stateRef,
     workbookRef
   });
-  // These counters deliberately trigger reads from the external durable
-  // repository without making its mutable maps part of React state.
-  void syncHydrationEpoch;
   void autoSyncPreferenceEpoch;
   const uiContextRef = useRef({
     workbookId: localWorkbookId,
@@ -304,7 +306,9 @@ export function useCloudWorkbookController({
   );
 
   const refreshState = useCallback(async () => {
+    const previous = stateRef.current;
     const result = await invoke('getState');
+    if (stateRef.current !== previous) return result;
     const nextState = stateFromResult(result) || result;
     if (nextState && typeof nextState === 'object') applyRemoteState(nextState);
     return result;
@@ -323,25 +327,13 @@ export function useCloudWorkbookController({
       updateWorkbookConflict
     });
 
-  useEffect(() => {
-    let active = true;
-    invoke('getState').then((result) => {
-      if (!active) return;
-      const nextState = stateFromResult(result) || result;
-      if (nextState && typeof nextState === 'object') applyRemoteState(nextState);
-    });
-    const dispose =
-      cloud && typeof cloud.subscribe === 'function'
-        ? cloud.subscribe((payload) => {
-            if (!active) return;
-            applyRemoteState(stateFromResult(payload) || payload);
-          })
-        : () => {};
-    return () => {
-      active = false;
-      if (typeof dispose === 'function') dispose();
-    };
-  }, [applyRemoteState, cloud, invoke]);
+  const libraryCheckOverdue = useCloudLibraryRefresh({
+    cloud,
+    stateRef,
+    invoke,
+    applyRemoteState,
+    cloudState
+  });
 
   useEffect(() => {
     if (
@@ -501,8 +493,9 @@ export function useCloudWorkbookController({
   });
 
   const reconcileWorkbookBranches = useCallback(
-    ({ userId, workbookId, localWorkbook, syncState }) =>
+    ({ userId, workbookId, localWorkbook, syncState, verifiedDownload }) =>
       reconcileCloudWorkbookBranches({
+        verifiedDownload,
         userId,
         workbookId,
         localWorkbook,
@@ -559,11 +552,19 @@ export function useCloudWorkbookController({
       const operation = (async () => {
         const exact = await invoke('downloadWorkbook', {
           workbookId: targetId,
+          ...(listedRevision && listedRevision < anchorRevision ? { refresh: true } : {}),
           expectedUserId: ownerId
         });
         const exactState = stateFromResult(exact);
         if (exactState) applyRemoteState(exactState);
 
+        if (
+          asString(stateRef.current.user?.id) !== ownerId ||
+          asString(workbookRef.current?.id) !== targetId
+        ) {
+          return { ok: false, retry: false, code: 'cloud_sync_scope_changed' };
+        }
+        if (isQueuedDownload(exact)) return WAIT_FOR_ICLOUD;
         if (exact && exact.code === 'cloud_workbook_not_found') {
           return markRemoteWorkbookDeleted(ownerId, targetId);
         }
@@ -582,7 +583,12 @@ export function useCloudWorkbookController({
             failedOperation: 'refresh',
             failedWorkbookId: targetId
           });
-          return { ...(exact || {}), ok: false, retry: false, error };
+          return {
+            ...(exact || {}),
+            ok: false,
+            retry: isRetryableAutomaticSyncFailure(exact),
+            error
+          };
         }
         if (asString(exact.workbook.id) !== targetId) {
           const error = 'The verified iCloud workbook identity did not match.';
@@ -644,6 +650,8 @@ export function useCloudWorkbookController({
         );
         if (
           exactRevision > anchorRevision &&
+          autoSyncEnabled &&
+          readCloudWorkbookAutoSyncPreference(resolvedSyncStorage, ownerId, targetId) &&
           ['saved', 'cache'].includes(asString(saveStatusRef.current)) &&
           !pendingOperationRef.current &&
           !autoSyncSchedulerRef.current?.hasWork()
@@ -652,6 +660,7 @@ export function useCloudWorkbookController({
             userId: ownerId,
             workbookId: targetId,
             localWorkbook: workbookRef.current,
+            verifiedDownload: exact,
             syncState
           });
         }
@@ -666,6 +675,8 @@ export function useCloudWorkbookController({
     },
     [
       applyRemoteState,
+      autoSyncEnabled,
+      resolvedSyncStorage,
       invoke,
       latchWorkbookConflict,
       markRemoteWorkbookDeleted,
@@ -714,7 +725,9 @@ export function useCloudWorkbookController({
       }
     });
     autoSyncSchedulerRef.current = scheduler;
+    window.addEventListener('online', scheduler.resumeRetry);
     return () => {
+      window.removeEventListener('online', scheduler.resumeRetry);
       if (autoSyncSchedulerRef.current === scheduler) autoSyncSchedulerRef.current = null;
       scheduler.stop();
     };
@@ -774,63 +787,34 @@ export function useCloudWorkbookController({
     workbook
   ]);
 
-  useEffect(() => {
-    const previousSequence = previousLocalSaveSequenceRef.current;
-    const nextSequence = Math.max(0, Number(localSaveSequence) || 0);
-    previousLocalSaveSequenceRef.current = nextSequence;
-    if (nextSequence <= previousSequence) return;
-
-    const currentWorkbook = workbookRef.current;
-    const workbookId = asString(currentWorkbook && currentWorkbook.id);
-    const userId = asString(stateRef.current.user && stateRef.current.user.id);
-    const suppression = suppressNextAutoSyncRef.current;
-    if (
-      suppression &&
-      suppression.workbookId === workbookId &&
-      suppression.workbook === currentWorkbook
-    ) {
-      suppressNextAutoSyncRef.current = null;
-      return;
-    }
-    if (
-      (accountBoundaryRef.current?.userId === userId &&
-        accountBoundaryRef.current?.workbookId === workbookId) ||
-      !syncAnchorHydrated ||
-      pendingSaveAcknowledgement ||
-      !readCloudWorkbookAutoSyncPreference(resolvedSyncStorage, userId, workbookId) ||
-      stateRef.current.status !== 'signed_in' ||
-      !(userId && workbookId && currentWorkbook)
-    ) {
-      return;
-    }
-    const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, userId, workbookId);
-    if (syncState.remoteDeleted === true) return;
-    autoSyncSchedulerRef.current?.enqueue({
-      userId,
-      workbookId,
-      workbook: currentWorkbook
-    });
-  }, [
+  useCloudWorkbookSavedSnapshot({
+    cloudState,
+    savedWorkbookSyncRef,
+    recoveryHandoff,
+    pendingOperationRef,
+    stateRef,
+    workbook,
     localSaveSequence,
+    accountChangePending,
+    syncAnchorHydrated,
     pendingSaveAcknowledgement,
     resolvedSyncStorage,
-    syncAnchorHydrated,
-    workbook
-  ]);
+    suppressNextAutoSyncRef,
+    autoSyncSchedulerRef
+  });
 
+  const runDownload = useCloudWorkbookDownloads(
+    currentSyncScope,
+    autoSyncEnabled,
+    setAutoSyncEpoch
+  );
   const refreshCurrentWorkbookFromCloud = useCallback(
     async (userId, remote) => {
       const workbookId = asString(remote && remote.id);
       const revision = asRevision(remote && remote.revision);
       const refreshKey =
         userId && workbookId && revision ? `${userId}:${workbookId}:${revision}` : '';
-      if (
-        !refreshKey ||
-        remoteRefreshInFlightRef.current ||
-        deferredRemoteRefreshRef.current === refreshKey
-      ) {
-        return;
-      }
+      if (!refreshKey) return;
       const localWorkbook = workbookRef.current;
       const stillCurrent = asString(localWorkbook && localWorkbook.id) === workbookId;
       const stillClean = ['saved', 'cache'].includes(asString(saveStatusRef.current));
@@ -843,24 +827,16 @@ export function useCloudWorkbookController({
         return;
       }
       const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, userId, workbookId);
-      remoteRefreshInFlightRef.current = { workbookId, revision };
-      try {
-        const result = await reconcileWorkbookBranches({
+      return runDownload(refreshKey, () =>
+        reconcileWorkbookBranches({
           userId,
           workbookId,
           localWorkbook,
           syncState
-        });
-        if (result?.code === 'cloud_workbook_changed_again') {
-          deferredRemoteRefreshRef.current = refreshKey;
-        } else if (result?.ok && deferredRemoteRefreshRef.current === refreshKey) {
-          deferredRemoteRefreshRef.current = '';
-        }
-      } finally {
-        remoteRefreshInFlightRef.current = null;
-      }
+        })
+      );
     },
-    [reconcileWorkbookBranches, resolvedSyncStorage]
+    [reconcileWorkbookBranches, resolvedSyncStorage, runDownload]
   );
 
   useEffect(() => {
@@ -889,12 +865,14 @@ export function useCloudWorkbookController({
     if (syncState.remoteDeleted === true) return;
     if (!remote) {
       if (syncState.known && syncState.revision) {
-        void verifyRemoteWorkbookIntegrity({
-          userId: cloudUserId,
-          workbookId: localWorkbookId,
-          listedRemote: null,
-          syncState
-        });
+        void runDownload('missing:' + syncState.revision, () =>
+          verifyRemoteWorkbookIntegrity({
+            userId: cloudUserId,
+            workbookId: localWorkbookId,
+            listedRemote: null,
+            syncState
+          })
+        );
       } else if (syncState.conflict) {
         updateWorkbookConflict(localWorkbookId, true);
       }
@@ -904,13 +882,16 @@ export function useCloudWorkbookController({
       updateWorkbookConflict(localWorkbookId, true);
       return;
     }
-    if (syncState.revision && remote.revision < syncState.revision) {
-      void verifyRemoteWorkbookIntegrity({
-        userId: cloudUserId,
-        workbookId: localWorkbookId,
-        listedRemote: remote,
-        syncState
-      });
+    if (remote.pending && !remote.conflict) return;
+    if (cloudRevisionRegressed(remote, syncState)) {
+      void runDownload('verify:' + syncState.revision + ':' + remote.revision, () =>
+        verifyRemoteWorkbookIntegrity({
+          userId: cloudUserId,
+          workbookId: localWorkbookId,
+          listedRemote: remote,
+          syncState
+        })
+      );
       return;
     }
     if (!autoSyncEnabled) return;
@@ -966,7 +947,10 @@ export function useCloudWorkbookController({
     markRemoteWorkbookDeleted,
     pendingSaveAcknowledgement,
     refreshCurrentWorkbookFromCloud,
+    runDownload,
     resolvedSyncStorage,
+    saveStatus,
+    uiState.pendingOperation,
     syncAnchorHydrated,
     updateWorkbookConflict,
     verifyRemoteWorkbookIntegrity
@@ -1033,11 +1017,14 @@ export function useCloudWorkbookController({
   });
 
   const model = useMemo(() => {
+    // Reread the durable sync state when its external storage finishes hydrating.
+    void syncHydrationEpoch;
     const workbookId = asString(workbook && workbook.id);
     const userId = asString(cloudState.user && cloudState.user.id);
     const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, userId, workbookId);
     return buildCloudSettingsModel(cloudState, workbook, {
       ...uiState,
+      libraryCheckOverdue,
       autoSyncEnabled,
       autoSyncPhase:
         autoSyncStatus.userId === userId && autoSyncStatus.workbookId === workbookId
@@ -1045,7 +1032,9 @@ export function useCloudWorkbookController({
             ? 'idle'
             : autoSyncStatus.phase
           : 'idle',
+      verifying: !syncAnchorHydrated || pendingSaveAcknowledgement,
       anchorRevision: syncState.revision,
+      baseRevision: syncState.baseRevision,
       remoteDeleted: syncState.remoteDeleted === true,
       conflict: conflictedWorkbookIds.has(workbookId),
       conflictNotice: localConflictNotice
@@ -1055,8 +1044,12 @@ export function useCloudWorkbookController({
     autoSyncStatus,
     cloudState,
     conflictedWorkbookIds,
+    libraryCheckOverdue,
     localConflictNotice,
+    pendingSaveAcknowledgement,
     resolvedSyncStorage,
+    syncAnchorHydrated,
+    syncHydrationEpoch,
     uiState,
     workbook
   ]);

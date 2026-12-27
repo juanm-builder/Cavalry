@@ -153,7 +153,7 @@ export function createTauriBridge() {
     cloud: chatPreview
       ? undefined
       : {
-          getState: () => invoke('cavalry-cloud:get-state'),
+          getState: (payload) => invoke('cavalry-cloud:get-state', payload),
           setConnection: (payload) => invoke('cavalry-cloud:set-connection', payload),
           selectAccount: (payload) => invoke('cavalry-cloud:select-account', payload),
           signOut: () => invoke('cavalry-cloud:sign-out'),

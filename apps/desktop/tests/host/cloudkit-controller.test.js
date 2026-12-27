@@ -608,6 +608,156 @@ describe('iCloud background refresh', () => {
     }
   );
 
+  it.each(['system', 'browser'])(
+    'advances a %s check on return without creating a second polling loop',
+    async (source) => {
+      vi.useFakeTimers();
+      const h = pollingFixture(source);
+      const wake = () =>
+        h.invoke(CLOUD_IPC_CHANNELS.getState, { foreground: true, expectedUserId: 'owner-a' });
+      try {
+        await h.controller.initialize();
+        const first = h.controller.getState().lastLibraryCheckAt;
+        expect(first).toBe(new Date().toISOString());
+        h.cloudKit.request.mockClear();
+        await vi.advanceTimersByTimeAsync(3000);
+        await wake();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(h.cloudKit.request).not.toHaveBeenCalled();
+        h.setLibrary([{ id: 'book-a', name: 'Phone edit', revision: 2, currency: 'PHP' }]);
+        await h.invoke(CLOUD_IPC_CHANNELS.getState, {
+          foreground: true,
+          expectedUserId: 'owner-b'
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(h.cloudKit.request).not.toHaveBeenCalled();
+        const held = h.hold('list');
+        await Promise.all([wake(), wake(), wake()]);
+        vi.advanceTimersByTime(0);
+        await held.started.promise;
+        await wake();
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(h.cloudKit.request).toHaveBeenCalledTimes(2);
+        expect(h.controller.getState().lastLibraryCheckAt).toBe(first);
+        held.response.resolve({
+          ok: true,
+          workbooks: [{ id: 'book-a', name: 'Phone edit', revision: 2, currency: 'PHP' }]
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(h.sent.at(-1)).toMatchObject({
+          lastLibraryCheckAt: new Date().toISOString(),
+          workbookChange: { eventType: 'UPDATE', revision: 2 }
+        });
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(h.cloudKit.request).toHaveBeenCalledTimes(4);
+      } finally {
+        h.controller.dispose();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('never treats a cache event as a completed check or resumes a paused account on focus', async () => {
+    vi.useFakeTimers();
+    const h = pollingFixture('system');
+    try {
+      await h.controller.initialize();
+      const checked = h.controller.getState().lastLibraryCheckAt;
+      await vi.advanceTimersByTimeAsync(6000);
+      h.controller.handleNativeEvent('cloudkit', { reason: 'fetched' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.cloudKit.request).toHaveBeenLastCalledWith({ operation: 'list', refresh: false });
+      expect(h.controller.getState().lastLibraryCheckAt).toBe(checked);
+      await h.invoke(CLOUD_IPC_CHANNELS.setConnection, { enabled: false });
+      h.cloudKit.request.mockClear();
+      await h.invoke(CLOUD_IPC_CHANNELS.getState, { foreground: true });
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(h.cloudKit.request).not.toHaveBeenCalled();
+      expect(h.controller.getState().syncPaused).toBe(true);
+    } finally {
+      h.controller.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['temporarily_unavailable', 'could_not_determine'])(
+    'recovers system iCloud after starting with %s and receives a full library without a push',
+    async (status) => {
+      vi.useFakeTimers();
+      const h = pollingFixture('system');
+      try {
+        h.cloudKit.request.mockResolvedValueOnce({ ok: true, account: { status } });
+        await h.controller.initialize();
+        expect(h.controller.getState()).toMatchObject({ status: 'unavailable', user: null });
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(h.controller.getState()).toMatchObject({
+          status: 'signed_in',
+          user: { id: 'owner-a' },
+          workbooks: [{ id: 'book-a' }]
+        });
+        expect(h.sent.at(-1).workbooks).toHaveLength(1);
+      } finally {
+        h.controller.dispose();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('publishes account loss on Mac and does not keep checking a signed-out account', async () => {
+    vi.useFakeTimers();
+    const h = pollingFixture('system');
+    try {
+      await h.controller.initialize();
+      h.cloudKit.request.mockResolvedValueOnce({ ok: true, account: { status: 'no_account' } });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(h.sent.at(-1)).toMatchObject({ status: 'signed_out', user: null, workbooks: [] });
+      const count = h.cloudKit.request.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(90000);
+      expect(h.cloudKit.request).toHaveBeenCalledTimes(count);
+    } finally {
+      h.controller.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a cached library usable and respects a longer iCloud retry delay', async () => {
+    vi.useFakeTimers();
+    const h = pollingFixture('system');
+    try {
+      await h.controller.initialize();
+      const initialCheck = h.controller.getState().lastLibraryCheckAt;
+      h.cloudKit.request
+        .mockResolvedValueOnce({
+          ok: true,
+          account: { status: 'available', userId: 'owner-a' },
+          cloudEnvironment: 'Production'
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          workbooks: [{ id: 'book-a', name: 'Personal', revision: 1, currency: 'PHP' }],
+          code: 'cloud_busy',
+          error: 'Please wait',
+          retryable: true,
+          retryAfterSeconds: 90
+        });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(h.controller.getState()).toMatchObject({
+        errorCode: 'cloud_busy',
+        workbooks: [{ id: 'book-a' }]
+      });
+      const count = h.cloudKit.request.mock.calls.length;
+      expect(h.controller.getState().lastLibraryCheckAt).toBe(initialCheck);
+      await h.invoke(CLOUD_IPC_CHANNELS.getState, { foreground: true });
+      await vi.advanceTimersByTimeAsync(89999);
+      expect(h.cloudKit.request).toHaveBeenCalledTimes(count);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.controller.getState()).toMatchObject({ error: '', workbooks: [{ id: 'book-a' }] });
+    } finally {
+      h.controller.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('waits for a slow refresh before scheduling another check', async () => {
     vi.useFakeTimers();
     const h = pollingFixture();

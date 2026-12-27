@@ -95,6 +95,106 @@ function createAutoSyncTimers() {
 }
 
 describe('cloud workbook controller interactions', () => {
+  it.each(['saved', 'dirty'])(
+    'recovers missed broadcasts on return with a %s workbook',
+    async (saveStatus) => {
+      const local = syncWorkbook('From Mac');
+      const phone = syncWorkbook('From phone');
+      const changed = {
+        ...signedInState(),
+        workbooks: [{ ...signedInState().workbooks[0], revision: 3 }]
+      };
+      const cloud = {
+        invoke: vi.fn(async (command, args) => {
+          if (command === 'getState')
+            return { ok: true, state: args.foreground ? changed : signedInState() };
+          if (command === 'downloadWorkbook')
+            return {
+              ok: true,
+              workbook: phone,
+              metadata: changed.workbooks[0],
+              state: changed
+            };
+          return { ok: false };
+        }),
+        subscribe: () => () => {}
+      };
+      const syncStorage = createSyncStorage(2, false, local);
+      const saveWorkbook = vi.fn(async () => ({ ok: true }));
+      const setWorkbook = vi.fn();
+      const hook = renderHook(() =>
+        useCloudWorkbookController({
+          cloud,
+          workbook: local,
+          saveStatus,
+          syncStorage,
+          saveWorkbook,
+          setWorkbook
+        })
+      );
+      await waitFor(() => expect(hook.result.current.model.current.revision).toBe(2));
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new Event('pageshow'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(hook.result.current.model.current.revision).toBe(3));
+      const wakes = () =>
+        cloud.invoke.mock.calls.filter(
+          ([command, args]) => command === 'getState' && args.foreground
+        );
+      expect(wakes()).toHaveLength(1);
+      expect(wakes()[0][1].expectedUserId).toBe('user-1');
+      if (saveStatus === 'saved') {
+        await waitFor(() => expect(saveWorkbook).toHaveBeenCalledWith(phone));
+        expect(setWorkbook).toHaveBeenCalledTimes(1);
+      } else {
+        expect(setWorkbook).not.toHaveBeenCalled();
+        expect(saveWorkbook).not.toHaveBeenCalled();
+        expect(cloud.invoke).not.toHaveBeenCalledWith('downloadWorkbook', expect.anything());
+      }
+      expect(cloud.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
+      hook.unmount();
+      window.dispatchEvent(new Event('online'));
+      expect(wakes()).toHaveLength(1);
+    }
+  );
+
+  it('expires a stalled check and clears it only on a newer verified library read', async () => {
+    vi.useFakeTimers();
+    const state = { ...signedInState(), lastLibraryCheckAt: new Date().toISOString() };
+    let update;
+    const cloud = {
+      invoke: vi.fn(async () => ({ ok: true, state })),
+      subscribe(callback) {
+        update = callback;
+      }
+    };
+    const workbook = syncWorkbook('Unchanged');
+    const syncStorage = createSyncStorage(2, false, workbook);
+    const hook = renderHook(() =>
+      useCloudWorkbookController({ cloud, workbook, syncStorage, saveStatus: 'saved' })
+    );
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(hook.result.current.model.libraryCheckOverdue).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(45000);
+      });
+      expect(hook.result.current.model.libraryCheckOverdue).toBe(true);
+      act(() => update({ ...state, lastSyncAt: new Date().toISOString() }));
+      expect(hook.result.current.model.libraryCheckOverdue).toBe(true);
+      act(() => update({ ...state, lastLibraryCheckAt: new Date().toISOString() }));
+      expect(hook.result.current.model.libraryCheckOverdue).toBe(false);
+      expect(cloud.invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      hook.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the open workbook local when the verified account changes, including later saves and restart', async () => {
     let state = { ...signedInState(), workbooks: [] };
     let update;
@@ -445,7 +545,7 @@ describe('cloud workbook controller interactions', () => {
   );
 
   it('clears a failed queued save only after the host confirms that workbook', async () => {
-    const workbook = { id: 'cloud-workbook', name: 'Cloud Plan' };
+    const workbook = syncWorkbook('Cloud Plan');
     let listener;
     const pendingState = {
       ...signedInState(),
@@ -455,6 +555,15 @@ describe('cloud workbook controller interactions', () => {
     };
     const cloud = {
       invoke: vi.fn(async (command) => {
+        if (command === 'downloadWorkbook') {
+          const metadata = { id: workbook.id, revision: 3, pending: false, inCloud: true };
+          return {
+            ok: true,
+            metadata,
+            workbook,
+            state: { ...signedInState(), workbooks: [metadata] }
+          };
+        }
         if (command === 'uploadWorkbook') {
           return {
             ok: false,
@@ -472,7 +581,9 @@ describe('cloud workbook controller interactions', () => {
       }
     };
     const syncStorage = createSyncStorage(2, false, workbook);
-    const hook = renderHook(() => useCloudWorkbookController({ cloud, workbook, syncStorage }));
+    const hook = renderHook(() =>
+      useCloudWorkbookController({ cloud, workbook, syncStorage, saveStatus: 'saved' })
+    );
     await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
     await act(async () => {
       expect(await hook.result.current.execute('upload')).toMatchObject({ ok: false });
@@ -487,6 +598,7 @@ describe('cloud workbook controller interactions', () => {
       })
     );
     expect(hook.result.current.model.errorCode).toBe('cloudkit_request_failed');
+    expect(readCloudWorkbookSyncState(syncStorage, 'user-1', workbook.id).baseRevision).toBe(2);
 
     act(() =>
       listener({
@@ -502,6 +614,48 @@ describe('cloud workbook controller interactions', () => {
         current: { status: 'synced', revision: 3 }
       })
     );
+    expect(readCloudWorkbookSyncState(syncStorage, 'user-1', workbook.id).baseRevision).toBe(3);
+  });
+
+  it('keeps a durable edit that finished before the first Apple Account response', async () => {
+    const timers = createAutoSyncTimers();
+    const initial = Promise.withResolvers();
+    const base = syncWorkbook('Before');
+    const edited = syncWorkbook('Saved before signing in');
+    const syncStorage = createSyncStorage(2, false, base);
+    const cloud = {
+      invoke: vi.fn(async (name) => {
+        if (name === 'getState') return initial.promise;
+        if (name === 'uploadWorkbook') {
+          const metadata = { id: base.id, revision: 3 };
+          return { ok: true, metadata, state: { ...signedInState(), workbooks: [metadata] } };
+        }
+        throw Error(name);
+      }),
+      subscribe: () => () => {}
+    };
+    const hook = renderHook(
+      ({ sequence }) =>
+        useCloudWorkbookController({
+          cloud,
+          workbook: sequence ? edited : base,
+          syncStorage,
+          localSaveSequence: sequence,
+          saveStatus: 'saved',
+          autoSyncSchedulerOptions: timers.options
+        }),
+      { initialProps: { sequence: 0 } }
+    );
+    hook.rerender({ sequence: 1 });
+    expect(timers.hasPending()).toBe(false);
+    await act(async () => initial.resolve({ ok: true, state: signedInState() }));
+    await waitFor(() => expect(timers.hasPending()).toBe(true));
+    await act(async () => timers.runLatest());
+    expect(cloud.invoke).toHaveBeenCalledWith(
+      'uploadWorkbook',
+      expect.objectContaining({ expectedUserId: 'user-1', expectedRevision: 2, workbook: edited })
+    );
+    hook.unmount();
   });
 
   it('automatically uploads the latest workbook after its local file save succeeds', async () => {

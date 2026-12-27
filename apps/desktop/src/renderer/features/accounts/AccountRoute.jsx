@@ -1,3 +1,4 @@
+import { WorkspaceHeader, WorkspaceFigure } from '../../shared/WorkspaceHeader.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -42,47 +43,6 @@ function withClick(binding, callback) {
       callback?.(event);
     }
   };
-}
-
-function PageHeader({ title, subtitle, children }) {
-  return (
-    <section className="page-header">
-      <div>
-        <PrivateValue as="h1">{title}</PrivateValue>
-        {subtitle ? (
-          <PrivateValue as="p" className="page-subtitle">
-            {subtitle}
-          </PrivateValue>
-        ) : null}
-      </div>
-      <PrivateValue as="div" className="page-actions">
-        {children}
-      </PrivateValue>
-    </section>
-  );
-}
-
-function StatCard({ label, value, subtitle, icon, tone, binding }) {
-  const body = (
-    <>
-      <div className="finance-stat-copy">
-        <PrivateValue as="label">{label}</PrivateValue>
-        <PrivateValue as="b">{value}</PrivateValue>
-        <PrivateValue as="span">{subtitle || ''}</PrivateValue>
-      </div>
-      {icon ? <Icon className="finance-stat-icon" name={icon} /> : null}
-    </>
-  );
-  const className = `finance-stat-card ${tone || ''}${binding ? ' finance-stat-action' : ''}`;
-  return binding ? (
-    <PrivateValue as="button" className={className} type="button" {...binding}>
-      {body}
-    </PrivateValue>
-  ) : (
-    <PrivateValue as="article" className={className}>
-      {body}
-    </PrivateValue>
-  );
 }
 
 const ACCOUNT_TYPE_FILTERS = Object.freeze([
@@ -138,7 +98,9 @@ function AccountCard({ row, index, total, groupLabel, view, actions, onSelect })
         aria-label={accessibleLabel}
         className="account-list-card-main"
         type="button"
-        {...withClick(actions.action('select-account', payload), () => onSelect(row.id))}
+        {...withClick(actions.action('select-account', payload), (event) =>
+          onSelect(row.id, event)
+        )}
       >
         <InstitutionMark
           className={`mini-icon ${row.tone || 'info'}`}
@@ -519,7 +481,7 @@ function AccountDetailMenu({ selected, actions, onOpenModal }) {
       >
         <Icon name="more_vert" />
       </summary>
-      <div className="account-detail-menu-popover">
+      <div className="account-detail-menu-popover action-menu-popover">
         {selected.canCheckStatement ? (
           <button
             className="account-detail-menu-item"
@@ -592,6 +554,12 @@ function AccountDetail({
           <PrivateValue as="h3">{selected.name}</PrivateValue>
           <PrivateValue as="small">{selected.institution}</PrivateValue>
         </div>
+        <AccountDetailMenu
+          key={selected.id}
+          actions={actions}
+          onOpenModal={onOpenModal}
+          selected={selected}
+        />
       </div>
       <div className="selected-account-balance">
         <PrivateValue as="b" className={`amount ${selected.balanceTone || ''}`}>
@@ -635,12 +603,6 @@ function AccountDetail({
             <Icon name="edit" /> Edit Account
           </button>
         ) : null}
-        <AccountDetailMenu
-          key={selected.id}
-          actions={actions}
-          onOpenModal={onOpenModal}
-          selected={selected}
-        />
       </div>
       {selected.latestStatement ? (
         <div className="panel-note" aria-label="Last checked statement">
@@ -722,6 +684,8 @@ function AccountRouteController({
   const [showArchived, setShowArchived] = useState(() =>
     Boolean(model?.showArchived || initialShowArchived)
   );
+  const detailRef = React.useRef(null);
+  const selectionRef = React.useRef(null);
   const [selectedAccountId, setSelectedAccountId] = useState(
     () => model?.selectedAccount?.id || initialSelectedAccountId
   );
@@ -818,37 +782,61 @@ function AccountRouteController({
     : activeModal?.account;
 
   return (
-    <section data-react-route="accounts">
-      <PageHeader title="Accounts" />
-      <section className="summary-card-grid accounts-summary-grid">
-        <StatCard
+    <section data-react-route="accounts" data-workspace="">
+      <WorkspaceHeader title="Accounts" icon="account_balance_wallet">
+        <PrivateValue as="span" className="workspace-period">
+          {resolvedModel.asOfLabel}
+        </PrivateValue>
+        <div className="accounts-register-actions">
+          <div aria-label="Account view" className="account-view-toggle" role="group">
+            <button
+              aria-label="Grid view"
+              title="Grid view"
+              aria-pressed={accountView === 'grid'}
+              className={`btn btn-icon${accountView === 'grid' ? ' active' : ''}`}
+              onClick={() => setAccountView('grid')}
+              type="button"
+            >
+              <Icon name="grid_view" />
+            </button>
+            <button
+              aria-label="List view"
+              title="List view"
+              aria-pressed={accountView === 'list'}
+              className={`btn btn-icon${accountView === 'list' ? ' active' : ''}`}
+              onClick={() => setAccountView('list')}
+              type="button"
+            >
+              <Icon name="view_list" />
+            </button>
+          </div>
+        </div>
+      </WorkspaceHeader>
+      <section className="workspace-figures accounts-summary-grid" aria-label="Account balances">
+        <WorkspaceFigure
           binding={actions.action('open-dashboard-account-group', { accountGroup: 'net-worth' })}
           icon="account_balance"
           label="Net Worth"
-          subtitle={resolvedModel.asOfLabel}
           tone={resolvedModel.summary?.netWorthTone}
           value={resolvedModel.summary?.netWorthCopy}
         />
-        <StatCard
+        <WorkspaceFigure
           binding={actions.action('open-dashboard-account-group', { accountGroup: 'asset' })}
           icon="payments"
           label="Assets"
-          subtitle={resolvedModel.asOfLabel}
           tone={resolvedModel.summary?.assetTone || 'neutral'}
           value={resolvedModel.summary?.assetCopy}
         />
-        <StatCard
+        <WorkspaceFigure
           binding={actions.action('open-dashboard-account-group', { accountGroup: 'liability' })}
           icon="credit_card"
           label="Credit Card Outstanding"
-          subtitle={resolvedModel.asOfLabel}
           tone={resolvedModel.summary?.creditTone || 'neutral'}
           value={resolvedModel.summary?.creditCopy}
         />
-        <StatCard
+        <WorkspaceFigure
           icon="group"
           label="Accounts"
-          subtitle="Across all types"
           value={String(allRows.filter((row) => !row.isArchived).length)}
         />
       </section>
@@ -860,30 +848,6 @@ function AccountRouteController({
               <PrivateValue as="small" role="status">
                 {rows.length} account{rows.length === 1 ? '' : 's'}
               </PrivateValue>
-            </div>
-            <div className="accounts-register-actions">
-              <div aria-label="Account view" className="account-view-toggle" role="group">
-                <button
-                  aria-label="Grid view"
-                  title="Grid view"
-                  aria-pressed={accountView === 'grid'}
-                  className={`btn btn-icon${accountView === 'grid' ? ' active' : ''}`}
-                  onClick={() => setAccountView('grid')}
-                  type="button"
-                >
-                  <Icon name="grid_view" />
-                </button>
-                <button
-                  aria-label="List view"
-                  title="List view"
-                  aria-pressed={accountView === 'list'}
-                  className={`btn btn-icon${accountView === 'list' ? ' active' : ''}`}
-                  onClick={() => setAccountView('list')}
-                  type="button"
-                >
-                  <Icon name="view_list" />
-                </button>
-              </div>
             </div>
             <div className="accounts-register-filters">
               <CavalrySelect
@@ -932,7 +896,15 @@ function AccountRouteController({
                   }
                 : undefined
             }
-            onSelect={setSelectedAccountId}
+            onSelect={(id, event) => {
+              selectionRef.current = event?.currentTarget;
+              setSelectedAccountId(id);
+              const detail = detailRef.current;
+              if (detail && getComputedStyle(detail).getPropertyValue('--stacked').trim() === '1') {
+                detail.focus({ preventScroll: true });
+                detail.scrollIntoView?.({ block: 'start' });
+              }
+            }}
             rows={rows}
             view={accountView}
           />
@@ -940,7 +912,25 @@ function AccountRouteController({
             Showing {rows.length ? `1 to ${rows.length}` : '0'} of {allRows.length} accounts
           </PrivateValue>
         </article>
-        <aside className="reference-card account-detail-card">
+        <aside
+          className="reference-card account-detail-card"
+          ref={detailRef}
+          tabIndex={-1}
+          aria-label="Selected account"
+        >
+          <button
+            className="btn account-return"
+            type="button"
+            onClick={() => {
+              const source = selectionRef.current;
+              (source?.isConnected
+                ? source
+                : detailRef.current?.previousElementSibling?.querySelector('input')
+              )?.focus();
+            }}
+          >
+            <Icon name="arrow_upward" /> Back to accounts
+          </button>
           <AccountDetail
             actions={actions}
             editBinding={actions.action('open-account-editor', { accountId: selected?.id || '' })}

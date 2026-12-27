@@ -8,6 +8,7 @@ import {
 import {
   asObject,
   asRevision,
+  cloudRevisionRegressed,
   asString,
   isRetryableAutomaticSyncFailure,
   normalizeCloudState,
@@ -66,7 +67,7 @@ export function useCloudWorkbookAutomaticSync({
       if (!remote && syncState.known && syncState.revision) {
         return { ok: false, retry: false, code: 'cloud_workbook_missing' };
       }
-      if (remote && syncState.revision && remote.revision < syncState.revision) {
+      if (cloudRevisionRegressed(remote, syncState)) {
         // A lower server revision can be a stale library projection or a
         // recreated record. Never use it as a merge base or report success;
         // the controller performs an exact-record verification first.

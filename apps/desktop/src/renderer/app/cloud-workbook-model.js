@@ -182,6 +182,7 @@ export function normalizeCloudState(value) {
   const source = asObject(value);
   const workbookChange = normalizeCloudWorkbookChange(source.workbookChange);
   const configured = source.configured === true;
+  const checkedAt = Date.parse(asString(source.lastLibraryCheckAt));
   const workbookSaveAcknowledgements = (
     Array.isArray(source.workbookSaveAcknowledgements) ? source.workbookSaveAcknowledgements : []
   )
@@ -215,6 +216,7 @@ export function normalizeCloudState(value) {
     sessionGeneration: Math.max(0, Number(source.sessionGeneration) || 0),
     pendingCount: Math.max(0, Number(source.pendingCount) || 0),
     lastSyncAt: asString(source.lastSyncAt),
+    lastLibraryCheckAt: Number.isFinite(checkedAt) ? new Date(checkedAt).toISOString() : '',
     ...(workbookSaveAcknowledgements.length ? { workbookSaveAcknowledgements } : {}),
     workbooks: (Array.isArray(source.workbooks) ? source.workbooks : [])
       .map(normalizeCloudWorkbook)
@@ -279,6 +281,20 @@ export function isRetryableAutomaticSyncFailure(result) {
   return !source.ok;
 }
 
+// The native outbox can serve its own offline copy on a download. Only use
+// server-confirmed contents when comparing branches or accepting a receipt.
+export function isQueuedDownload(result) {
+  return result?.pending === true || result?.metadata?.pending === true;
+}
+
+export const WAIT_FOR_ICLOUD = Object.freeze({
+  ok: false,
+  code: 'cloud_workbook_pending',
+  error: 'This Mac has a queued save. Wait for iCloud to confirm it before comparing copies.',
+  retryable: true,
+  retry: true
+});
+
 export function isCloudWorkbookSyncError(value, workbookId) {
   const source = asObject(value);
   const operation = asString(source.errorOperation || source.failedOperation);
@@ -290,6 +306,14 @@ export function isCloudWorkbookSyncError(value, workbookId) {
   );
 }
 
+// Offline writes can advance the local proposal several times before iCloud
+// accepts one. Only a native record conflict and a newer server version than
+// the last confirmed base can explain a lower number without a rollback.
+export function cloudRevisionRegressed(remote, { revision, baseRevision } = {}) {
+  if (!remote || !revision || remote.revision >= revision) return false;
+  return !(remote.conflict === true && baseRevision && remote.revision > baseRevision);
+}
+
 export function buildCloudSettingsModel(cloudState, workbook, uiState = {}) {
   const state = normalizeCloudState(cloudState);
   const workbookId = asString(workbook && workbook.id);
@@ -299,14 +323,20 @@ export function buildCloudSettingsModel(cloudState, workbook, uiState = {}) {
     ? state.workbooks.filter((item) => item.id !== workbookId)
     : state.workbooks;
   const remote = workbooks.find((item) => item.id === workbookId) || null;
-  const revisionRegressed =
-    !!remote && !!anchorRevision && (!remote.revision || remote.revision < anchorRevision);
+  const revisionRegressed = cloudRevisionRegressed(remote, {
+    revision: anchorRevision,
+    baseRevision: asRevision(uiState.baseRevision)
+  });
   const pendingOperation = asString(uiState.pendingOperation);
   const autoSyncPhase = ['failed', 'idle', 'retrying', 'syncing', 'waiting'].includes(
     asString(uiState.autoSyncPhase)
   )
     ? asString(uiState.autoSyncPhase)
     : 'idle';
+  const awaitingRemote =
+    uiState.autoSyncEnabled !== false &&
+    remote &&
+    (uiState.verifying || remote.conflict || (anchorRevision && remote.revision > anchorRevision));
   const conflict = uiState.conflict === true;
   const conflictNotice =
     normalizeConflictNotice(uiState.conflictNotice, workbookId) || remote?.conflictNotice || null;
@@ -326,6 +356,7 @@ export function buildCloudSettingsModel(cloudState, workbook, uiState = {}) {
     isCloudWorkbookSyncError(uiState, workbookId) || isCloudWorkbookSyncError(state, workbookId);
   return {
     ...state,
+    libraryCheckOverdue: uiState.libraryCheckOverdue === true,
     workbooks,
     pendingOperation,
     notice: asString(uiState.notice),
@@ -388,9 +419,11 @@ export function buildCloudSettingsModel(cloudState, workbook, uiState = {}) {
                       ? 'attention'
                       : remote?.pending === true
                         ? 'pending'
-                        : remote
-                          ? 'synced'
-                          : 'local_only',
+                        : awaitingRemote
+                          ? 'waiting'
+                          : remote
+                            ? 'synced'
+                            : 'local_only',
       cloudUpdatedAt: remote ? remote.updatedAt : ''
     }
   };

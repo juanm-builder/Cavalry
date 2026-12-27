@@ -10,6 +10,8 @@ export function ApplicationFrame({
   activeRouteId,
   assistantOpen = false,
   save = {},
+  cloud,
+  onOpenCloudSettings,
   pendingDraftCount = 0,
   userInitials,
   userLabel,
@@ -81,6 +83,8 @@ export function ApplicationFrame({
           onOpenSetupGuide={onOpenSetupGuide}
           onToggleNavigation={toggleNavigation}
           save={save}
+          cloud={cloud}
+          onOpenCloudSettings={onOpenCloudSettings}
           setupProgress={setupProgress}
           workbook={workbook}
         />

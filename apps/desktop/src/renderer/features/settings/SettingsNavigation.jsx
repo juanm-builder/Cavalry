@@ -6,26 +6,31 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'settings-general',
     label: 'Workbook',
+    description: 'Name, rates and people',
     icon: 'tune'
   },
   {
     id: 'settings-appearance',
     label: 'Appearance',
+    description: 'Theme and density',
     icon: 'palette'
   },
   {
     id: 'settings-advisor',
     label: 'Assistant',
+    description: 'Connection and model',
     icon: 'auto_awesome'
   },
   {
     id: 'settings-account',
     label: 'Account & sync',
+    description: 'iCloud and recovery',
     icon: 'cloud'
   },
   {
     id: 'settings-files',
     label: 'Files & Data',
+    description: 'Imports and backups',
     icon: 'folder_open'
   }
 ];
@@ -88,6 +93,7 @@ export function SettingsSectionNav({ activeSection, onSelect }) {
               </span>
               <span className="settings-section-nav-copy">
                 <PrivateValue as="strong">{section.label}</PrivateValue>
+                <small>{section.description}</small>
               </span>
             </PrivateValue>
           );

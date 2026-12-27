@@ -307,7 +307,7 @@ async function setBudget(environment) {
   }
   const targets = budgetTargets(environment, { allowMissing: true, requireActive: true });
   if (!targets.ok) return resolutionFailure(environment, targets.resolution);
-  const controller = createBudgetController(environment.services);
+  const controller = createBudgetController();
   const existing = asArray(targets.sheet.value && targets.sheet.value.budgets).find(
     (budget) => asText(budget && budget.categoryId) === targets.category.id
   );
@@ -416,7 +416,7 @@ async function archiveBudget(environment) {
       )
     });
   }
-  const controller = createBudgetController(environment.services);
+  const controller = createBudgetController();
   const result = controller.handleAction(
     {
       type: 'archive-budget',

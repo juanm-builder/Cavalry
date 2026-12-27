@@ -94,13 +94,18 @@ function getSheetMonthKey(workbook, sheet) {
 
 function selectSheet(workbook, viewState, currentDate) {
   const sheets = asArray(workbook && workbook.sheets);
+  const requestedRange = normalizeRange(viewState.range);
   const requestedId = asString(viewState.sheetId || viewState.activeSheetId);
   if (requestedId) {
     const requested = sheets.find((sheet) => asString(sheet && sheet.id) === requestedId);
-    if (requested) return requested;
+    if (
+      requested &&
+      (!requestedRange ||
+        requestedRange.start.slice(0, 7) === getSheetMonthKey(workbook, requested))
+    )
+      return requested;
   }
 
-  const requestedRange = normalizeRange(viewState.range);
   const requestedMonthKey = requestedRange
     ? requestedRange.start.slice(0, 7)
     : currentDate.slice(0, 7);
@@ -211,7 +216,17 @@ export function buildBudgetRouteModel(workbook, viewState = {}, dependencies = {
       ? getMonthRangeFromKey(getSheetMonthKey(workbook, selectedSheet))
       : getMonthRangeFromKey(currentDate.slice(0, 7)));
   const sheet = toSheetModel(workbook, selectedSheet);
-  const coreModel = buildBudgetRouteViewModel(workbook, { range, currentDate });
+  // Older devices could independently create more than one plan for a month.
+  // Keep the full workbook intact and scope the displayed totals to the edit target.
+  const monthlyPlans =
+    sheet && range.start.slice(0, 7) === range.end.slice(0, 7)
+      ? asArray(workbook.sheets).filter(
+          (entry) => getSheetMonthKey(workbook, entry) === sheet.monthKey
+        )
+      : [];
+  const planWorkbook =
+    monthlyPlans.length > 1 ? { ...workbook, sheets: [selectedSheet] } : workbook;
+  const coreModel = buildBudgetRouteViewModel(planWorkbook, { range, currentDate });
   const categoryOptions = buildCategoryOptions(workbook, selectedSheet);
 
   return cloneSerializable({
@@ -221,6 +236,7 @@ export function buildBudgetRouteModel(workbook, viewState = {}, dependencies = {
     periodLabel: formatVisibleDateRangeLabel(range),
     monthKey: range.start.slice(0, 7),
     sheet,
+    monthlyPlans: monthlyPlans.map((entry) => toSheetModel(workbook, entry)),
     categoryOptions,
     canAddBudget: categoryOptions.length > 0,
     viewState: { sheetId: sheet ? sheet.id : '', range },

@@ -112,6 +112,23 @@ struct CloudKitDurabilityTests {
     print("PASS: A/B/A storage isolates pending uploads, deletes, and colliding filenames; migration failures preserve originals; corrupt and wrong-owner stores fail closed")
   }
 
+  static func verifyCacheIsolation(root: URL) {
+    let mac = "com.juanmbuilder.cavalry.mac"
+    func cache(_ bundle: String?, _ environment: String) -> String {
+      cavalryCloudKitCacheRoot(
+        applicationSupport: root, bundleIdentifier: bundle, environment: environment
+      ).path
+    }
+    let existing = root.appendingPathComponent(mac).appendingPathComponent("CloudKit").path
+    precondition(cache(mac, "Development") == existing)
+    precondition(cache(mac, "Production") == existing + "/environments/production")
+    let paths = [mac, "test.cavalry.mac", nil].flatMap { bundle in
+      ["Development", "Production", "Invalid"].map { cache(bundle, $0) }
+    }
+    precondition(Set(paths).count == 9)
+    print("PASS: separate bundles and CloudKit environments keep distinct caches and outboxes")
+  }
+
   static func main() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("cavalry-durability-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -160,6 +177,7 @@ struct CloudKitDurabilityTests {
     precondition(!FileManager.default.fileExists(atPath: payloads.appendingPathComponent("old.html").path))
     precondition(FileManager.default.fileExists(atPath: payloads.appendingPathComponent("next.html").path))
     precondition(retired.isEmpty)
+    verifyCacheIsolation(root: root)
     try verifyOwnerIsolation(root: root)
     print("PASS: failed manifest commit preserves workbooks; recovery payloads survive until safely retired")
   }

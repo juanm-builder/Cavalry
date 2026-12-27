@@ -1,3 +1,4 @@
+import { formatUiDateTime } from '../../shared/date-format.js';
 import { renderInBody } from '../../shared/render-in-body.js';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
@@ -218,7 +219,9 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                           <span>
                             <PrivateValue as="strong">{commitment.name}</PrivateValue>
                             <PrivateValue as="small">
-                              {commitment.dueDate || commitment.frequency}
+                              {commitment.dueDate
+                                ? formatUiDateTime(commitment.dueDate)
+                                : commitment.frequency}
                             </PrivateValue>
                           </span>
                           <PrivateValue as="b">
@@ -348,7 +351,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                         transactionId: transaction.id
                       })}
                     >
-                      <PrivateValue as="small">{transaction.date}</PrivateValue>
+                      <PrivateValue as="small">{formatUiDateTime(transaction.date)}</PrivateValue>
                       <span>
                         <PrivateValue as="strong">{transaction.description}</PrivateValue>
                         {transaction.nativeCurrency && transaction.nativeCurrency !== currency ? (
@@ -401,7 +404,7 @@ export function BudgetTransactionsModal({ row, currency, onClose, periodLabel, s
                     className="budget-transaction-row unresolved"
                     key={`unresolved:${transaction.transactionId}`}
                   >
-                    <PrivateValue as="small">{transaction.date}</PrivateValue>
+                    <PrivateValue as="small">{formatUiDateTime(transaction.date)}</PrivateValue>
                     <span>
                       <PrivateValue as="strong">{transaction.description}</PrivateValue>
                       <small>Needs review · excluded from total</small>

@@ -27,6 +27,40 @@ async function createTestStorage() {
 }
 
 describe('desktop host secure-storage compatibility layer', () => {
+  it.each([
+    'com.juanmbuilder.cavalry.mac',
+    'com.juanmbuilder.cavalry.chatpreview',
+    'test.cavalry.mac'
+  ])('keeps both Keychain reads and writes in the %s bundle', (identifier) => {
+    const spawnSync = vi
+      .fn()
+      .mockReturnValueOnce({ status: 44 })
+      .mockReturnValueOnce({ status: 0 });
+    const storage = createSafeStorage({
+      identifier,
+      platform: 'darwin',
+      isPackaged: true,
+      spawnSync
+    });
+    expect(storage.isEncryptionAvailable()).toBe(true);
+    expect(spawnSync).toHaveBeenCalledTimes(2);
+    for (const [, args] of spawnSync.mock.calls) {
+      expect(args[args.indexOf('-s') + 1]).toBe(`${identifier}.credentials`);
+    }
+  });
+
+  it('does not fall back to live credentials for a malformed bundle identifier', () => {
+    const spawnSync = vi.fn();
+    const storage = createSafeStorage({
+      identifier: '',
+      platform: 'darwin',
+      isPackaged: true,
+      spawnSync
+    });
+    expect(storage.isEncryptionAvailable()).toBe(false);
+    expect(spawnSync).not.toHaveBeenCalled();
+  });
+
   it('reuses an existing Keychain master key without replacing it', () => {
     const spawnSync = vi.fn(() => ({ status: 0, stdout: Buffer.alloc(32, 7).toString('base64') }));
     const storage = createSafeStorage({ platform: 'darwin', isPackaged: true, spawnSync });

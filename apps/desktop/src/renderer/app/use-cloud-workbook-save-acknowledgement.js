@@ -4,7 +4,7 @@ import {
   readCloudWorkbookSyncState,
   writeCloudWorkbookSyncState
 } from './cloud-workbook-sync-state.js';
-import { asString, stateFromResult } from './cloud-workbook-model.js';
+import { asString, isQueuedDownload, stateFromResult } from './cloud-workbook-model.js';
 
 export function isCloudWorkbookSyncReady({
   state,
@@ -142,6 +142,7 @@ export function useCloudWorkbookSaveAcknowledgement({
       if (remoteState) applyRemoteState(remoteState);
       if (!scopeCurrent()) return;
       if (!result?.ok) return fail(result);
+      if (isQueuedDownload(result)) return;
       if (result.metadata?.id !== workbookId || result.workbook?.id !== workbookId) return fail();
       if (result.metadata.revision !== acknowledgement.revision) {
         // Another device changed the record after this save. Keep the existing

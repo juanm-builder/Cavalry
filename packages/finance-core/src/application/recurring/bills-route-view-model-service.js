@@ -1,4 +1,5 @@
-import { roundMoney } from '../../domain/money.js';
+import { normalizeDateKey, roundMoney } from '../../domain/money.js';
+import { getLedgerTransactionBaseAmount } from '../../domain/ledger/transactions.js';
 
 function asString(value) {
   return String(value == null ? '' : value).trim();
@@ -87,6 +88,79 @@ function sumRows(rows) {
 
 function sumRemainingRows(rows) {
   return roundMoney(asArray(rows).reduce((sum, row) => sum + remainingAmount(row), 0));
+}
+
+// A payment schedule also needs to surface today's bills and overdue items.
+// Callers reviewing transaction matches alone keep the narrower filter.
+export function billNeedsReview(row, today, includeDue = true) {
+  if (row.excessAmount > 0) return true;
+  if (row.status === 'Overdue') return includeDue;
+  if (row.status === 'Upcoming') return Boolean(includeDue && today && row.dueDate === today);
+  return ['Review match', 'Partial', 'Expected charge not recorded'].includes(row.status);
+}
+
+// A billing month shows every payment on an occurrence. With a cutoff, count
+// only the money actually posted this month, even on an unfinished bill.
+export function billPaymentActivity(result, throughDate) {
+  if (result?.decision !== 'matched' && result?.decision !== 'partial') return null;
+  const allocations = asArray(result.settlement?.allocations);
+  const start = throughDate && throughDate.slice(0, 7) + '-01';
+  const inPeriod = (date) => !throughDate || (date >= start && date <= throughDate);
+  if (!allocations.length) {
+    // Only a confirmed full match can have a payment without stored allocations.
+    if (result.decision !== 'matched' || !result.transaction) return null;
+    const date = normalizeDateKey(result.transaction.date);
+    if (!inPeriod(date)) return null;
+    return {
+      recordedDate: date,
+      recordedAmount: getLedgerTransactionBaseAmount(result.transaction)
+    };
+  }
+  let allocation;
+  let recordedDate = '';
+  let cents = 0;
+  for (const entry of allocations) {
+    const date = normalizeDateKey(entry.transaction?.date);
+    if (!inPeriod(date) || !(entry.allocatedBaseAmount > 0)) continue;
+    cents += Math.round(entry.allocatedBaseAmount * 100);
+    if (!allocation || date > recordedDate) {
+      allocation = entry;
+      recordedDate = date;
+    }
+  }
+  return allocation ? { allocation, recordedDate, recordedAmount: cents / 100 } : null;
+}
+
+export function billInAgenda(row, today, endDate) {
+  const first = today.slice(0, 7) + '-01';
+  if (row.recordedDate >= first && row.recordedDate <= today) return true;
+  return row.status !== 'Paid' && row.dueDate >= first && row.dueDate <= endDate;
+}
+
+export function buildBillPaymentTotals(rows, today) {
+  let scheduled = 0;
+  let recorded = 0;
+  let review = 0;
+  for (const row of rows) {
+    if (row.baseAmountVerified === false) continue;
+    const amount = numericAmount(row);
+    scheduled += amount;
+    if (row.status === 'Paid') {
+      recorded += Number(row.recordedAmount ?? amount);
+      review += Number(row.excessAmount) || 0;
+    } else if (row.status === 'Partial') {
+      const remaining = remainingAmount(row);
+      recorded += Math.max(0, amount - remaining);
+      review += remaining;
+    } else if (billNeedsReview(row, today)) {
+      review += amount;
+    }
+  }
+  return {
+    scheduled: roundMoney(scheduled),
+    recorded: roundMoney(recorded),
+    review: roundMoney(review)
+  };
 }
 
 function frequencyMonthlyFactor(frequency) {
@@ -196,7 +270,7 @@ export function applyBillsFiltersAndSort(rows, options = {}) {
       if (status === 'partial' && row.status !== 'Partial') return false;
       if (
         status === 'attention' &&
-        !['Review match', 'Partial', 'Expected charge not recorded'].includes(row.status)
+        !billNeedsReview(row, options.today, options.includeDueInReview === true)
       ) {
         return false;
       }
@@ -254,6 +328,8 @@ export function buildBillsRouteViewModel(rows, options = {}) {
     filterKind
   );
   const billRows = applyBillsFiltersAndSort(kindRows, {
+    includeDueInReview: options.includeDueInReview,
+    today: options.today,
     accountId: options.accountId,
     categoryId: options.categoryId,
     status: options.status,

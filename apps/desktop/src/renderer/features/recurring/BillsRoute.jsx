@@ -1,17 +1,19 @@
 import { renderInBody } from '../../shared/render-in-body.js';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useEffect, useState } from 'react';
-
+import React, { useEffect, useRef, useState } from 'react';
+import { BillsAgenda, BillsPeriod, BillAgendaItem } from './BillsAgenda.jsx';
 import { CavalryIcon, CavalryIconDisc } from '../../shared/CavalryIcon.jsx';
-
 import { ActionMenu } from '../../shared/ActionMenu.jsx';
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
+import { StartBillingMonth } from './StartBillingMonth.jsx';
+import { BillsSuggestionsDialog } from './BillsSuggestionsDialog.jsx';
 import { BillsEditorModal } from './BillsEditorModal.jsx';
 import { BillOccurrenceModal } from './BillOccurrenceModal.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import {
+  canPost,
   getReconciliationPayload,
   getReconciliationTone,
   getRowReconciliation
@@ -38,20 +40,6 @@ function emit(onAction, type, payload = {}) {
   return typeof onAction === 'function' ? onAction({ type, payload }) : undefined;
 }
 
-function PageHeader({ title, subtitle, children }) {
-  return (
-    <section className="page-header bills-page-header">
-      <div>
-        <PrivateValue as="h1">{title}</PrivateValue>
-        {subtitle ? <PrivateValue as="p">{subtitle}</PrivateValue> : null}
-      </div>
-      <PrivateValue as="div" className="page-actions">
-        {children}
-      </PrivateValue>
-    </section>
-  );
-}
-
 function ControlSelect({ id, icon, label, options = [], value, className = '', onChange }) {
   return (
     <CavalrySelect
@@ -64,17 +52,6 @@ function ControlSelect({ id, icon, label, options = [], value, className = '', o
       showLeadingIcon={Boolean(icon)}
       value={value || ''}
     />
-  );
-}
-
-function SummaryValue({ label, value }) {
-  return (
-    <div className="bill-overview-value">
-      <PrivateValue as="span">{label}</PrivateValue>
-      <PrivateValue as="strong" className="amount neutral">
-        {value}
-      </PrivateValue>
-    </div>
   );
 }
 
@@ -113,7 +90,7 @@ function BillActionMenu({ children, name }) {
         title={`Bill actions for ${name}`}
         aria-label="Bill actions"
       >
-        <Icon name="more_vert" />
+        <Icon name="more_horiz" />
       </PrivateValue>
       <PrivateValue as="div" className="action-menu-popover">
         {children}
@@ -151,7 +128,7 @@ function ArchiveModal({ row, onAction, onClose }) {
   return renderInBody(
     <div className="modal-backdrop" data-modal-backdrop="true" onMouseDown={dismiss}>
       <div
-        className="modal-card"
+        className="modal-card bills-dialog bills-archive-dialog"
         role="dialog"
         aria-modal="true"
         ref={manageDialogFocus}
@@ -197,7 +174,7 @@ function ArchiveModal({ row, onAction, onClose }) {
   );
 }
 
-function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
+function BillRow({ row, group, agenda, today, onAction, onEdit, onArchive, onSelect, onPay }) {
   const reconciliation = getRowReconciliation(row);
   const reconciliationTransaction = reconciliation.transaction;
   const linkedTransaction =
@@ -213,83 +190,33 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
           ? 'Not recorded'
           : row.status;
   const reconciliationPayload = getReconciliationPayload(row, reconciliation);
-  const openMain = () => {
-    if (typeof onSelect === 'function') onSelect(row);
-  };
   return (
     <div className={`bill-register-row ${displayTone || ''}`}>
-      <button
-        className="bill-register-main"
-        aria-haspopup="dialog"
-        type="button"
-        onClick={openMain}
-      >
-        <IconDisc className={`mini-icon ${displayTone || ''}`} name={row.icon || 'receipt_long'} />
-        <span>
-          <PrivateValue as="strong" title={row.name}>
-            {row.name}
-          </PrivateValue>
-          <PrivateValue as="small">
-            {[row.frequency, row.paymentMethod].filter(Boolean).join(' · ') || row.metaLabel}
-          </PrivateValue>
-        </span>
-      </button>
-      <div className="bill-register-due">
-        <PrivateValue as="span" title={row.dueDateCopy}>
-          {row.dueDateCopy?.replace(/^([A-Za-z]{3})[a-z]+ /, '$1 ').replace(/, \d{4}$/, '') ||
-            row.dueDate}
-        </PrivateValue>
-      </div>
-      <PrivateValue as="b" className="bill-register-amount amount neutral">
-        {row.amountCopy}
-      </PrivateValue>
-      <div className="bill-register-status">
-        <PrivateValue
-          as="button"
-          aria-haspopup="dialog"
-          className={`bill-status-link ${displayTone}`}
-          type="button"
-          onClick={openMain}
-          aria-label={`${displayStatus || 'Upcoming'}: ${row.name}`}
-        >
-          {reconciliation.state === 'matched' ? <Icon name="check" /> : null}
-          <PrivateValue as="span">{displayStatus || 'Upcoming'}</PrivateValue>
-          {reconciliation.state === 'candidate' || reconciliation.pendingCandidate ? (
-            <Icon name="chevron_right" />
-          ) : null}
-        </PrivateValue>
-      </div>
-      <div className="bill-register-actions">
+      <BillAgendaItem
+        row={row}
+        group={group}
+        agenda={agenda}
+        today={today}
+        status={displayStatus || 'Upcoming'}
+        reconciliation={reconciliation}
+        onSelect={onSelect}
+      />
+      <div className="bills-actions">
         <BillActionMenu name={row.name}>
-          {row.actions && row.actions.canPay && reconciliation.state !== 'candidate' ? (
+          {canPost(row, reconciliation) ? (
             <BillMenuButton
               label="Post linked transaction"
-              onClick={() =>
-                emit(onAction, 'pay-bill-row', {
-                  sheetId,
-                  recurringItemId: row.recurringItemId,
-                  dueDate: row.dueDate,
-                  billRowId: row.id,
-                  amount: Number(row.paymentAmount) || row.amount,
-                  currency: row.currency,
-                  description: row.name,
-                  categoryId: row.categoryId,
-                  primaryAccountId:
-                    row.expectedTransactionKind === 'liability_payment'
-                      ? row.fundingAccountId || ''
-                      : row.accountId,
-                  secondaryAccountId:
-                    row.expectedTransactionKind === 'liability_payment' ? row.accountId : '',
-                  template: row.paymentTemplate,
-                  sourceRoute: 'bills',
-                  recurringTrackingMode: 'link',
-                  recurringOccurrenceDate: row.dueDate
-                })
-              }
+              onClick={() => onPay(row)}
               icon="payments"
             />
           ) : null}
-          {row.actions && row.actions.canOpenTransaction && linkedTransaction ? (
+          {reconciliation.entries ? (
+            <BillMenuButton
+              label="Review linked transactions"
+              onClick={() => onSelect(row)}
+              icon="visibility"
+            />
+          ) : row.actions && row.actions.canOpenTransaction && linkedTransaction ? (
             <BillMenuButton
               label={
                 reconciliation.state === 'unmatched'
@@ -313,7 +240,9 @@ function BillRow({ row, sheetId, onAction, onEdit, onArchive, onSelect }) {
               icon="rule"
             />
           ) : null}
-          {reconciliation.canUndo && reconciliationPayload.transactionId ? (
+          {!reconciliation.entries &&
+          reconciliation.canUndo &&
+          reconciliationPayload.transactionId ? (
             <BillMenuButton
               label="Undo matched transaction"
               onClick={() =>
@@ -393,60 +322,79 @@ function Pagination({ pagination, onAction }) {
   );
 }
 
-function FilterPanel({ filters, options, header, onAction }) {
+function FilterPanel({ filters, options, model, onAction }) {
+  const [searching, setSearching] = useState(Boolean(filters.search || !model.view));
   const [changes, setDraft] = useState({});
   const draft = { ...filters, ...changes };
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const toggleRef = useRef(null);
+  function toggleSearch() {
+    if (searching) {
+      update('search', filters.search || '');
+      toggleRef.current?.focus();
+    }
+    setSearching(!searching);
+  }
   return (
     <form
-      className="bills-filter-shell"
+      className="bills-controls"
       id="bills-filter-form"
       onSubmit={(event) => {
         event.preventDefault();
         emit(onAction, 'apply-bills-filter', draft);
       }}
     >
-      <div className="bills-minimal-toolbar">
-        <KindTabs activeKind={filters.filterKind || 'all'} onAction={onAction} />
-        <div className="bills-filter-row">
-          <div className="bill-search-field">
-            <Icon name="search" />
-            <input
-              aria-label="Search bills"
-              type="search"
-              name="search"
-              value={draft.search || ''}
-              onChange={(event) => update('search', event.currentTarget.value)}
-              placeholder="Search items"
-            />
-            <button className="bill-search-submit" type="submit" aria-label="Apply bill search">
-              <Icon name="chevron_right" />
-            </button>
-          </div>
+      <div className="bills-toolbar">
+        <BillsPeriod model={model} onAction={onAction} />
+        <div className="bills-tools">
           <button
-            className="btn btn-quiet bills-scan-button"
-            disabled={!header.sheetId || header.scanDisabled}
-            onClick={() =>
-              emit(onAction, 'scan-subscription-review', { sheetId: header.sheetId || '' })
-            }
+            className="bills-icon"
             type="button"
+            onClick={toggleSearch}
+            ref={toggleRef}
+            aria-label="Search items"
+            aria-expanded={searching}
+            aria-controls={searching ? 'bills-search' : undefined}
           >
-            <Icon name={header.scanIcon || 'manage_search'} />
-            {header.scanDisabled ? header.scanLabel : 'Find recurring'}
+            <Icon name="search" />
           </button>
           <button
-            className="btn btn-quiet btn-icon"
             type="button"
+            className="bills-link"
             onClick={() => emit(onAction, 'toggle-bills-filter')}
             aria-expanded={draft.filterOpen}
             aria-controls={draft.filterOpen ? 'bill-filters' : undefined}
             title="Filter and sort bills"
             aria-label="Filter and sort bills"
           >
-            <Icon name="filter_alt" />
+            <Icon name="tune" /> <span>Filter</span>
           </button>
         </div>
       </div>
+      {searching && (
+        <div className="bill-search-field">
+          <Icon name="search" />
+          <input
+            id="bills-search"
+            aria-label="Search bills"
+            autoFocus={!filters.search && Boolean(model.view)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                toggleSearch();
+              }
+            }}
+            type="search"
+            name="search"
+            value={draft.search || ''}
+            onChange={(event) => update('search', event.currentTarget.value)}
+            placeholder="Search items"
+          />
+          <button className="bill-search-submit" type="submit" aria-label="Apply bill search">
+            <Icon name="chevron_right" />
+          </button>
+        </div>
+      )}
       {draft.filterOpen ? (
         <div className="bill-filter-panel" id="bill-filters">
           <div className="field">
@@ -532,8 +480,9 @@ function InactiveRecurring({ items, onAction }) {
   return (
     <details className="bill-inactive-section">
       <summary>
-        <Icon name="chevron_right" />
+        <Icon name="archive" />
         <PrivateValue as="span">Inactive ({items.length})</PrivateValue>
+        <Icon name="expand_more" />
       </summary>
       <div className="bill-due-queue">
         {items.map((item) => (
@@ -569,74 +518,6 @@ function InactiveRecurring({ items, onAction }) {
   );
 }
 
-function SubscriptionSuggestions({ review, onReview }) {
-  const candidates = asArray(review && review.candidates);
-  if (!candidates.length) {
-    if (review && review.status === 'complete' && !review.error) {
-      return (
-        <aside className="subscription-suggestion-empty" role="status">
-          <Icon name="check_circle" />
-          <span>
-            <strong>No new recurring charges found</strong>
-            <small>
-              Your existing bills and subscriptions already cover the patterns Cavalry found.
-            </small>
-          </span>
-        </aside>
-      );
-    }
-    return null;
-  }
-
-  return (
-    <section className="reference-card subscription-suggestion-panel">
-      <div className="subscription-suggestion-heading">
-        <div>
-          <span className="subscription-suggestion-kicker">
-            <Icon name="auto_awesome" /> Suggestions
-          </span>
-          <h3>Possible recurring charges</h3>
-          <p>Review each suggestion before Cavalry adds anything.</p>
-        </div>
-        <PrivateValue as="span" className="tag">
-          {candidates.length}
-        </PrivateValue>
-      </div>
-      <div className="subscription-suggestion-list">
-        {candidates.map((candidate) => (
-          <article className="subscription-suggestion-row" key={candidate.id}>
-            <span className="subscription-suggestion-icon">
-              <Icon name={candidate.kind === 'subscription' ? 'subscriptions' : 'receipt_long'} />
-            </span>
-            <span className="subscription-suggestion-copy">
-              <PrivateValue as="strong">{candidate.name}</PrivateValue>
-              <PrivateValue as="small">
-                {candidate.frequency || 'Monthly'} · {candidate.transactionCount} similar charge
-                {candidate.transactionCount === 1 ? '' : 's'}
-              </PrivateValue>
-              <PrivateValue as="em">
-                {candidate.confidenceLabel || 'Possible recurring'}
-              </PrivateValue>
-            </span>
-            <PrivateValue as="b" className="amount neutral">
-              {candidate.amountCopy}
-            </PrivateValue>
-            <PrivateValue
-              as="button"
-              aria-label={`Review ${candidate.name} recurring suggestion`}
-              className="btn subscription-suggestion-review"
-              onClick={() => onReview(candidate)}
-              type="button"
-            >
-              Review
-            </PrivateValue>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function BillsRoute({
   model,
   onAction,
@@ -655,6 +536,7 @@ export function BillsRoute({
   };
   const [editor, setEditor] = useState(null);
   const [editorInstanceKey, setEditorInstanceKey] = useState(0);
+  const [dismissed, setDismissed] = useState([]);
   const [archiveRow, setArchiveRow] = useState(null);
   const [detailRow, setDetailRow] = useState(null);
 
@@ -664,6 +546,7 @@ export function BillsRoute({
     queueMicrotask(() => {
       if (cancelled) return;
       setArchiveRow(null);
+      setDetailRow(null);
       setEditor({ ...initialTargetRecurringItem });
       setEditorInstanceKey((current) => current + 1);
       onTargetHandled?.(targetRequestKey);
@@ -747,126 +630,199 @@ export function BillsRoute({
     if (notify) emit(onAction, 'close-modal');
   }
 
+  function pay(row) {
+    if (!canPost(row)) return;
+    setDetailRow(null);
+    return emit(onAction, 'pay-bill-row', {
+      sheetId: row.sheetId ?? header.sheetId,
+      recurringItemId: row.recurringItemId,
+      dueDate: row.dueDate,
+      billRowId: row.id,
+      amount: Number(row.paymentAmount) || row.amount,
+      currency: row.currency,
+      description: row.name,
+      categoryId: row.categoryId,
+      primaryAccountId:
+        row.expectedTransactionKind === 'liability_payment'
+          ? row.fundingAccountId || ''
+          : row.accountId,
+      secondaryAccountId: row.expectedTransactionKind === 'liability_payment' ? row.accountId : '',
+      template: row.paymentTemplate,
+      sourceRoute: 'bills',
+      recurringTrackingMode: 'link',
+      recurringOccurrenceDate: row.dueDate
+    });
+  }
+
+  function handleDetailAction(action) {
+    const result = onAction?.(action);
+    if (
+      result?.ok &&
+      [
+        'confirm-recurring-transaction-match',
+        'reject-recurring-transaction-match',
+        'undo-recurring-transaction-match'
+      ].includes(action.type)
+    ) {
+      setDetailRow(null);
+    }
+    return result;
+  }
+
+  const needsMonth = !header.sheetId && !header.sheetOptions?.length && Boolean(data.today);
+  const agenda = data.agenda;
+  const detail =
+    detailRow &&
+    ([
+      ...asArray(agenda?.reviewRows),
+      ...asArray(agenda?.upcomingRows),
+      ...asArray(agenda?.recordedRows),
+      ...asArray(data.rows)
+    ].find((row) => row.id === detailRow.id) ||
+      detailRow);
+  const filtered = asArray(data.filterChips).some((chip) => chip !== 'All recurring items');
+  const review = data.subscriptionReview;
+  const candidates = asArray(review?.candidates);
+  const suggestions = candidates.filter((candidate) => !dismissed.includes(candidate.id));
+  const reviewCount = suggestions.length;
+  const finderOpen = review?.status === 'complete' && !review.closed && !review.error;
   return (
-    <section data-react-route="bills" className="bills-minimal-page">
-      <PageHeader title="Bills & Subscriptions">
-        <ControlSelect
-          icon="calendar_month"
-          label="Bills month"
-          options={header.sheetOptions}
-          value={header.sheetId}
-          className="bill-month-picker"
-          onChange={(value) => emit(onAction, 'set-bills-sheet', { value })}
-        />
-        <button
-          aria-label="Create bill or subscription"
-          className="btn btn-primary"
-          disabled={!header.sheetId}
-          onClick={() => openEditor(null)}
-          type="button"
-        >
-          <Icon name="add" /> Add item
-        </button>
-      </PageHeader>
-      {data.feedback && data.feedback.error ? (
-        <PrivateValue as="div" className="panel-note status-bad" role="alert">
-          {data.feedback.error}
-        </PrivateValue>
-      ) : null}
-      {data.subscriptionReview && data.subscriptionReview.error ? (
-        <PrivateValue as="div" className="panel-note status-bad" role="alert">
-          {data.subscriptionReview.error}
-        </PrivateValue>
-      ) : null}
-      <section className="bills-overview" aria-label="Billing overview">
-        {(
-          data.overview || [
-            { label: 'Scheduled', value: '—' },
-            { label: 'Recorded', value: '—' },
-            { label: 'To review', value: '—' }
-          ]
-        ).map((item) => (
-          <SummaryValue key={item.label} {...item} />
-        ))}
-      </section>
-      <article className="reference-card bills-minimal-register">
-        <FilterPanel
-          key={[
-            filters.search,
-            filters.status,
-            filters.categoryId,
-            filters.accountId,
-            filters.date,
-            header.sheetId
-          ].join('|')}
-          filters={{ ...filters, filterOpen: data.filterOpen === true }}
-          header={header}
-          options={options}
-          onAction={onAction}
-        />
-        {asArray(data.filterChips).some((chip) => chip !== 'All recurring items') ? (
-          <div className="bills-active-filter-note">
-            <PrivateValue as="span">
-              {asArray(data.filterChips)
-                .filter((chip) => chip !== 'All recurring items')
-                .join(' · ')}
-            </PrivateValue>
+    <section data-react-route="bills" className="bills-route">
+      <header className="bills-title">
+        <h1>
+          <Icon name="calendar_month" />
+          Bills &amp; Subscriptions
+        </h1>
+        {!needsMonth && (
+          <div className="bills-head-tools">
+            <KindTabs activeKind={filters.filterKind || 'all'} onAction={onAction} />
             <button
-              className="btn btn-quiet"
+              aria-label="Create bill or subscription"
+              className="bills-primary"
+              disabled={!header.sheetId}
+              onClick={() => openEditor(null)}
               type="button"
-              onClick={() => emit(onAction, 'reset-bills-filter')}
             >
-              Clear
+              <Icon name="add" /> Add item
             </button>
           </div>
-        ) : null}
-        <div className="bill-register-head" aria-hidden="true">
-          <span>Item</span>
-          <span>Due</span>
-          <span>Amount</span>
-          <span>Status</span>
-          <span />
-        </div>
-        {asArray(data.rows).length ? (
-          <div className="bill-register-list">
-            {data.rows.map((row) => (
-              <BillRow
-                key={row.id}
-                row={row}
-                sheetId={header.sheetId}
-                onAction={onAction}
-                onEdit={openEditor}
-                onArchive={setArchiveRow}
-                onSelect={setDetailRow}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state compact-empty" role="status">
-            <strong>No bills match this view.</strong>
-            <p>
-              {!header.sheetId
-                ? 'Choose a billing month to get started.'
-                : asArray(data.filterChips).some((chip) => chip !== 'All recurring items')
-                  ? 'Try another search or clear the filters.'
-                  : 'Add an item or use Find recurring to review past charges.'}
-            </p>
-          </div>
         )}
-        <Pagination pagination={data.pagination} onAction={onAction} />
-      </article>
-      <SubscriptionSuggestions review={data.subscriptionReview} onReview={openCandidate} />
-      <InactiveRecurring items={data.inactiveItems} onAction={onAction} />
-      {detailRow ? (
+      </header>
+      <div className="bills-body">
+        {data.feedback && data.feedback.error ? (
+          <PrivateValue as="div" className="panel-note status-bad" role="alert">
+            {data.feedback.error}
+          </PrivateValue>
+        ) : null}
+        {data.subscriptionReview && data.subscriptionReview.error ? (
+          <PrivateValue as="div" className="panel-note status-bad" role="alert">
+            {data.subscriptionReview.error}
+          </PrivateValue>
+        ) : null}
+        {needsMonth ? (
+          <section className="bills-start-month">
+            <Icon name="calendar_month" />
+            <h2>Start your first billing month</h2>
+            <p>
+              Create a blank month for bills and budgets. Your existing schedules will appear here.
+            </p>
+            <StartBillingMonth date={data.today} onAction={onAction} className="bills-primary" />
+          </section>
+        ) : (
+          <>
+            <FilterPanel
+              key={[
+                filters.search,
+                filters.status,
+                filters.categoryId,
+                filters.accountId,
+                filters.date,
+                header.sheetId
+              ].join('|')}
+              filters={{ ...filters, filterOpen: data.filterOpen === true }}
+              model={data}
+              options={options}
+              onAction={onAction}
+            />
+            {filtered ? (
+              <div className="bills-active-filter-note">
+                <PrivateValue as="span">
+                  {asArray(data.filterChips)
+                    .filter((chip) => chip !== 'All recurring items')
+                    .join(' · ')}
+                </PrivateValue>
+                <button
+                  className="btn btn-quiet"
+                  type="button"
+                  onClick={() => emit(onAction, 'reset-bills-filter')}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
+            <BillsAgenda
+              key={[data.view, header.sheetId, filters.status].join('|')}
+              model={data}
+              filtered={filtered}
+              onAction={onAction}
+              renderRow={(row, group) => (
+                <BillRow
+                  key={row.id}
+                  row={row}
+                  group={group}
+                  agenda={Boolean(agenda)}
+                  today={data.today}
+                  onAction={onAction}
+                  onEdit={openEditor}
+                  onArchive={setArchiveRow}
+                  onSelect={setDetailRow}
+                  onPay={pay}
+                />
+              )}
+            />
+            <Pagination pagination={agenda?.pagination || data.pagination} onAction={onAction} />
+          </>
+        )}
+        <footer className="bills-footer">
+          <InactiveRecurring items={data.inactiveItems} onAction={onAction} />
+          {!needsMonth && (
+            <button
+              className="bills-link bills-scan-button"
+              disabled={!header.sheetId || header.scanDisabled}
+              onClick={() =>
+                emit(onAction, 'scan-subscription-review', { sheetId: header.sheetId || '' })
+              }
+              type="button"
+            >
+              <Icon name={header.scanDisabled ? header.scanIcon : 'auto_awesome'} />
+              {header.scanDisabled ? header.scanLabel : 'Find recurring'}
+              {reviewCount > 0 && !header.scanDisabled ? <span>{reviewCount}</span> : null}
+            </button>
+          )}
+        </footer>
+      </div>
+      {finderOpen && !editor && !archiveRow && !detail && (
+        <BillsSuggestionsDialog
+          candidates={suggestions}
+          hiddenCount={candidates.length - reviewCount}
+          onDismiss={(id) => setDismissed((current) => [...current, id])}
+          onRestore={() => setDismissed([])}
+          onReview={openCandidate}
+          onClose={() => emit(onAction, 'close-subscription-review')}
+        />
+      )}
+      {detail ? (
         <BillOccurrenceModal
-          row={asArray(data.rows).find((row) => row.id === detailRow.id) || detailRow}
-          onAction={onAction}
+          row={detail}
+          onPay={pay}
+          onAction={handleDetailAction}
           onEdit={openEditor}
           onClose={closeDetail}
         />
       ) : null}
       {editor ? (
         <BillsEditorModal
+          today={data.today}
           key={`${editor.recurringItemId || 'new'}:${editorInstanceKey}`}
           initialValues={editor}
           options={

@@ -105,16 +105,16 @@ describe('Tauri desktop security and compatibility boundary', () => {
     );
   });
 
-  it('isolates CKSyncEngine state between development and production', () => {
+  it('scopes CKSyncEngine state to the installed bundle and CloudKit environment', () => {
     const cloudKitStore = readFileSync(
       resolve(desktopRoot, 'src-tauri/src/cloudkit/CavalryCloudKitStore.swift'),
       'utf8'
     );
     expect(cloudKitStore).toContain('CavalryCloudKitEnvironment');
     expect(cloudKitStore).toContain('.appendingPathComponent("environments"');
-    expect(cloudKitStore).toContain(
-      'configuredCloudEnvironment == "Invalid" ? "invalid" : "production"'
-    );
+    expect(cloudKitStore).toContain('bundleIdentifier: Bundle.main.bundleIdentifier');
+    expect(cloudKitStore).toContain('environment: configuredCloudEnvironment');
+    expect(cloudKitStore).toContain('environment == "Production" ? "production" : "invalid"');
   });
 
   it('keeps manual CloudKit recovery bounded and cache-independent', () => {

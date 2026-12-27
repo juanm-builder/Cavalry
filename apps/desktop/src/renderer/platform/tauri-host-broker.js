@@ -118,10 +118,6 @@ async function handleNativeRequest(messageValue) {
     return { ok: true };
   }
 
-  if (method === 'cloudkit.request') {
-    return tauri.core.invoke('cloudkit_request', { request: payload });
-  }
-
   throw new Error(`Unsupported native Cavalry request: ${method || 'unknown'}`);
 }
 

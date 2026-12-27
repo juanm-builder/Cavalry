@@ -1,7 +1,9 @@
 import { renderInBody } from '../../shared/render-in-body.js';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { getRecurringScheduleSummary } from '@cavalry/finance-core';
+import { normalizeRecurringDateKey } from '@cavalry/finance-core/application/recurring/recurring-schedule.js';
 
 import { CategorizedSelect } from '../../shared/CategorizedSelect.jsx';
 import { CavalrySelect } from '../../shared/CavalrySelect.jsx';
@@ -20,15 +22,75 @@ function emit(onAction, type, payload = {}) {
   return typeof onAction === 'function' ? onAction({ type, payload }) : undefined;
 }
 
-function StatusPill({ status, tone }) {
+const previewDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC'
+});
+
+function SchedulePreview({ values, today, options }) {
+  const { dueDate, frequency, endDate, isActive } = values;
+  const dates = useMemo(() => {
+    if (isActive === false || !dueDate) return [];
+    // Preview the usual rule only. Per-month exceptions are kept when the editor saves.
+    const rule = { anchorDate: dueDate, frequency, endDate };
+    const start = today || dueDate;
+    let schedule = getRecurringScheduleSummary(rule, start);
+    const next = schedule.currentOccurrenceDate === start ? [start] : [];
+    while (next.length < 3 && normalizeRecurringDateKey(schedule.nextExpectedDate)) {
+      const date = schedule.nextExpectedDate;
+      next.push(date);
+      if (next.length === 3) break;
+      schedule = getRecurringScheduleSummary(rule, date);
+    }
+    return next;
+  }, [today, dueDate, frequency, endDate, isActive]);
+  const subscription = values.kind === 'subscription';
+  const account = asArray(options.accounts).find((item) => item.value === values.accountId);
   return (
-    <PrivateValue as="span" className={`status-pill ${tone || 'info'}`}>
-      {status || 'Upcoming'}
-    </PrivateValue>
+    <aside className="bill-preview-panel" aria-label="Schedule preview">
+      <div className="bill-preview-row">
+        <CavalryIconDisc className="mini-icon info" name={subscription ? 'sync' : 'receipt_long'} />
+        <span>
+          <PrivateValue as="strong">
+            {values.name || (subscription ? 'Subscription' : 'Bill')}
+          </PrivateValue>
+          <PrivateValue as="small">{frequency || 'Monthly'}</PrivateValue>
+        </span>
+      </div>
+      <div className="bill-preview-details">
+        <PrivateValue as="b" amount className="amount neutral">
+          {formatFinancialValue(values.amount || 0)} {values.currency || options.currency}
+        </PrivateValue>
+      </div>
+      <div className="bill-preview-footer" aria-live="polite">
+        {dates.length ? (
+          <>
+            <strong>{dates.length === 1 ? 'Next date' : 'Next dates'}</strong>
+            {dates.map((date) => (
+              <time key={date} dateTime={date}>
+                <CavalryIcon name="calendar_month" />
+                {previewDate.format(new Date(date + 'T00:00:00Z'))}
+              </time>
+            ))}
+          </>
+        ) : (
+          <span>
+            {isActive === false
+              ? 'Inactive schedule'
+              : dueDate
+                ? 'No upcoming dates'
+                : 'Choose a date'}
+          </span>
+        )}
+      </div>
+      {account ? <PrivateValue as="small">{account.label}</PrivateValue> : null}
+    </aside>
   );
 }
 
-export function BillsEditorModal({ initialValues, options, onAction, onClose }) {
+export function BillsEditorModal({ initialValues, today, options, onAction, onClose }) {
   const dismiss = useModalDismiss(() => onClose(true));
   const [values, setValues] = useState(initialValues);
   const [error, setError] = useState(null);
@@ -92,7 +154,7 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
         aria-modal="true"
         ref={manageDialogFocus}
         tabIndex={-1}
-        className="modal-card modal-card-wide bill-form-modal"
+        className="modal-card modal-card-wide bill-form-modal bills-dialog"
         role="dialog"
       >
         <div className="bill-form-header">
@@ -280,33 +342,7 @@ export function BillsEditorModal({ initialValues, options, onAction, onClose }) 
                 />
               </div>
             </div>
-            <aside className="bill-preview-panel">
-              <span className="tag">Preview</span>
-              <div className="bill-preview-row">
-                <CavalryIconDisc
-                  className={`mini-icon ${isSubscription ? 'info' : 'warn'}`}
-                  name={isSubscription ? 'sync' : 'receipt_long'}
-                />
-                <span>
-                  <PrivateValue as="strong">
-                    {values.name || (isSubscription ? 'Netflix' : 'Internet')}
-                  </PrivateValue>
-                  <PrivateValue as="small">{values.frequency || 'Monthly'}</PrivateValue>
-                </span>
-              </div>
-              <div className="bill-preview-details">
-                <PrivateValue as="span">{values.dueDate || 'Due date'}</PrivateValue>
-                <PrivateValue as="b" className="amount neutral">
-                  {formatFinancialValue(values.amount || 0)} {values.currency || options.currency}
-                </PrivateValue>
-              </div>
-              <div className="bill-preview-footer">
-                <StatusPill
-                  status={values.isActive === false ? 'Inactive' : 'Upcoming'}
-                  tone={values.isActive === false ? 'neutral' : 'warn'}
-                />
-              </div>
-            </aside>
+            <SchedulePreview values={values} today={today} options={options} />
           </div>
           <div className="bill-form-footer">
             <label className="bill-active-toggle">

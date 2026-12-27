@@ -233,6 +233,92 @@ describe('durable cloud workbook controller integration', () => {
     expect(host.stored()).toEqual(durableEnvelope());
   });
 
+  it.each([
+    ['the same confirmed branch', {}, true],
+    ['another owner', { accountId: 'user-2' }, false],
+    ['another environment', { cloudEnvironment: 'Development' }, false],
+    ['an already acknowledged write', { baseRevision: 1 }, false],
+    ['paused autosave', {}, false, true]
+  ])(
+    'resumes a local save after an interrupted close only for %s',
+    async (_label, patch, shouldSend, paused = false) => {
+      const timers = autoSyncTimers();
+      const base = workbook();
+      const edited = workbook('Edit before closing');
+      const handoff = {
+        accountId: ACCOUNT_ID,
+        cloudEnvironment: CLOUD_ENVIRONMENT,
+        baseRevision: 2,
+        ...patch
+      };
+      const h = durableCloudHarness({
+        initialEnvelope: durableEnvelope({
+          revision: 2,
+          baseWorkbook: base,
+          autoSyncEnabled: !paused
+        }),
+        initialState: cloudState(2),
+        handleCloudCommand(command, payload, host) {
+          if (command === 'uploadWorkbook') {
+            host.setState(cloudState(3));
+            return { ok: true, metadata: { id: WORKBOOK_ID, revision: 3 }, state: host.getState() };
+          }
+        }
+      });
+      const hook = renderHook(() =>
+        useCloudWorkbookController({
+          cloud: h.cloud,
+          workbook: edited,
+          saveStatus: 'saved',
+          recoveryHandoff: handoff,
+          autoSyncSchedulerOptions: timers.options
+        })
+      );
+      await waitFor(() =>
+        expect(h.invoke.mock.calls.some(([op]) => op === 'loadSyncState')).toBe(true)
+      );
+      await act(async () => {});
+      if (shouldSend) {
+        await waitFor(() => expect(hook.result.current.model.current.status).toBe('waiting'));
+        await act(async () => timers.runLatest());
+        await waitFor(() => expect(h.stored().syncState.baseRevision).toBe(3));
+        expect(h.stored().syncState.baseWorkbook.name).toBe(edited.name);
+      }
+      expect(h.invoke.mock.calls.filter(([op]) => op === 'uploadWorkbook')).toHaveLength(
+        shouldSend ? 1 : 0
+      );
+      expect(timers.hasPending()).toBe(false);
+      hook.unmount();
+    }
+  );
+
+  it('rechecks a pending launch handoff once a temporarily unavailable account is healthy', async () => {
+    const timers = autoSyncTimers();
+    const base = workbook();
+    const edited = workbook('New local edit');
+    const handoff = { accountId: ACCOUNT_ID, cloudEnvironment: CLOUD_ENVIRONMENT, baseRevision: 2 };
+    const h = durableCloudHarness({
+      initialEnvelope: durableEnvelope({ revision: 2, baseWorkbook: base }),
+      initialState: { ...cloudState(2), error: 'Offline', errorRetryable: true }
+    });
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: h.cloud,
+        workbook: edited,
+        saveStatus: 'saved',
+        recoveryHandoff: handoff,
+        autoSyncSchedulerOptions: timers.options
+      })
+    );
+    await waitFor(() =>
+      expect(h.invoke.mock.calls.some(([op]) => op === 'loadSyncState')).toBe(true)
+    );
+    expect(timers.hasPending()).toBe(false);
+    act(() => h.publish(cloudState(2)));
+    await waitFor(() => expect(timers.hasPending()).toBe(true));
+    hook.unmount();
+  });
+
   it('does not enroll a saved workbook before durable anchor hydration finishes', async () => {
     const pendingLoad = deferred();
     const timers = autoSyncTimers();
@@ -633,6 +719,124 @@ describe('durable cloud workbook controller integration', () => {
     expect(setWorkbook).not.toHaveBeenCalled();
   });
 
+  it('reuses a single exact lookup when a stale list hides a newer copy', async () => {
+    const local = workbook('Revision three');
+    const latest = workbook('Revision four');
+    const saveWorkbook = vi.fn(async () => ({ ok: true }));
+    const host = durableCloudHarness({
+      initialState: cloudState(2),
+      initialEnvelope: durableEnvelope({ revision: 3, baseWorkbook: local }),
+      handleCloudCommand(command, payload, controls) {
+        if (command !== 'downloadWorkbook') return null;
+        controls.setState(cloudState(4));
+        return {
+          ok: true,
+          workbook: latest,
+          metadata: { id: WORKBOOK_ID, revision: 4 },
+          state: cloudState(4)
+        };
+      }
+    });
+    renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: local,
+        saveStatus: 'saved',
+        saveWorkbook,
+        setWorkbook: vi.fn()
+      })
+    );
+    await waitFor(() => expect(host.stored().syncState.baseRevision).toBe(4));
+    expect(host.invoke.mock.calls.filter(([command]) => command === 'downloadWorkbook')).toEqual([
+      ['downloadWorkbook', { workbookId: WORKBOOK_ID, expectedUserId: ACCOUNT_ID, refresh: true }]
+    ]);
+    expect(saveWorkbook).toHaveBeenCalledTimes(1);
+    expect(saveWorkbook).toHaveBeenCalledWith(latest);
+  });
+
+  it('does not auto-apply a recovered record when automatic sync is paused', async () => {
+    const local = workbook('Local');
+    const saveWorkbook = vi.fn();
+    const host = durableCloudHarness({
+      initialState: cloudState(),
+      initialEnvelope: durableEnvelope({
+        revision: 2,
+        baseWorkbook: local,
+        autoSyncEnabled: false
+      }),
+      handleCloudCommand(command) {
+        if (command === 'downloadWorkbook')
+          return {
+            ok: true,
+            workbook: workbook('New'),
+            metadata: { id: WORKBOOK_ID, revision: 3 },
+            state: cloudState(3)
+          };
+      }
+    });
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: local,
+        saveStatus: 'saved',
+        saveWorkbook,
+        setWorkbook: vi.fn()
+      })
+    );
+    await waitFor(() => expect(hook.result.current.model.current.revision).toBe(3));
+    expect(saveWorkbook).not.toHaveBeenCalled();
+    expect(host.stored().syncState.revision).toBe(2);
+  });
+
+  it('merges a confirmed phone edit with several higher, unconfirmed local proposals', async () => {
+    const base = workbook();
+    const local = workbook('New name on Mac');
+    const phone = workbook();
+    phone.transactions = [transaction('Paid on phone')];
+    const envelope = durableEnvelope({ revision: 6, baseWorkbook: base });
+    envelope.syncState.baseRevision = 3;
+    const remote = cloudState(4);
+    remote.workbooks[0].conflict = true;
+    const saveWorkbook = vi.fn(async () => ({ ok: true }));
+    const host = durableCloudHarness({
+      initialState: remote,
+      initialEnvelope: envelope,
+      handleCloudCommand(command, payload, controls) {
+        if (command === 'downloadWorkbook')
+          return {
+            ok: true,
+            workbook: phone,
+            metadata: { id: WORKBOOK_ID, revision: 4 },
+            state: cloudState(4)
+          };
+        if (command === 'uploadWorkbook') {
+          controls.setState(cloudState(5));
+          return { ok: true, metadata: { id: WORKBOOK_ID, revision: 5 }, state: cloudState(5) };
+        }
+      }
+    });
+    renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: local,
+        saveStatus: 'saved',
+        saveWorkbook,
+        setWorkbook: vi.fn()
+      })
+    );
+    await waitFor(() => expect(host.stored().syncState.baseRevision).toBe(5));
+    const both = expect.objectContaining({ name: local.name, transactions: phone.transactions });
+    expect(host.invoke).toHaveBeenCalledWith(
+      'uploadWorkbook',
+      expect.objectContaining({ expectedRevision: 4, workbook: both })
+    );
+    expect(host.stored().syncState).toMatchObject({
+      revision: 5,
+      conflict: false,
+      baseWorkbook: both
+    });
+  });
+
   it('fails closed when an exact iCloud revision is below the durable anchor', async () => {
     const localWorkbook = workbook('Mac revision two');
     const remoteWorkbook = workbook('Recreated iCloud revision one');
@@ -732,5 +936,216 @@ describe('durable cloud workbook controller integration', () => {
       syncState: { remoteDeleted: true },
       autoSyncEnabled: false
     });
+  });
+
+  it.each([true, false])(
+    'retains the newest save while restoring a revision, respecting autosave %s',
+    async (autoSyncEnabled) => {
+      const firstLoad = deferred();
+      const timers = autoSyncTimers();
+      const base = workbook();
+      const host = durableCloudHarness({
+        firstLoad,
+        initialState: cloudState(4),
+        handleCloudCommand(command) {
+          if (command === 'uploadWorkbook')
+            return { ok: true, metadata: { id: WORKBOOK_ID, revision: 5 }, state: cloudState(5) };
+        }
+      });
+      const hook = renderHook(
+        ({ local, sequence }) =>
+          useCloudWorkbookController({
+            cloud: host.cloud,
+            workbook: local,
+            localSaveSequence: sequence,
+            saveStatus: 'saved',
+            autoSyncSchedulerOptions: timers.options
+          }),
+        { initialProps: { local: base, sequence: 0 } }
+      );
+      await waitFor(() =>
+        expect(host.invoke).toHaveBeenCalledWith('loadSyncState', expect.anything())
+      );
+      hook.rerender({ local: workbook('First edit'), sequence: 1 });
+      const latest = workbook('Second edit');
+      hook.rerender({ local: latest, sequence: 2 });
+      expect(timers.hasPending()).toBe(false);
+      await act(async () => {
+        firstLoad.resolve({
+          ok: true,
+          status: 'loaded',
+          envelope: durableEnvelope({ revision: 4, baseWorkbook: base, autoSyncEnabled })
+        });
+        await firstLoad.promise;
+      });
+      expect(timers.hasPending()).toBe(autoSyncEnabled);
+      if (!autoSyncEnabled) {
+        expect(host.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
+        return;
+      }
+      await act(async () => {
+        timers.runLatest();
+      });
+      expect(host.invoke).toHaveBeenCalledWith('uploadWorkbook', {
+        expectedRevision: 4,
+        expectedUserId: ACCOUNT_ID,
+        workbook: latest
+      });
+      expect(host.stored().syncState.baseRevision).toBe(5);
+    }
+  );
+
+  it('never establishes a comparison base from a queued download, even at a newer revision', async () => {
+    const base = workbook();
+    const setWorkbook = vi.fn();
+    const started = deferred();
+    const host = durableCloudHarness({
+      initialState: cloudState(2),
+      initialEnvelope: durableEnvelope({ revision: 1, baseWorkbook: base }),
+      handleCloudCommand(command) {
+        if (command !== 'downloadWorkbook') return;
+        started.resolve();
+        return {
+          ok: true,
+          pending: true,
+          metadata: { id: WORKBOOK_ID, revision: 2 },
+          workbook: workbook('Queued'),
+          state: {
+            ...cloudState(2),
+            pendingCount: 1,
+            workbooks: [{ id: WORKBOOK_ID, revision: 2, pending: true }]
+          }
+        };
+      }
+    });
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: base,
+        saveStatus: 'saved',
+        setWorkbook
+      })
+    );
+    await waitFor(() => expect(hook.result.current.model.current.status).toBe('pending'));
+    await started.promise;
+    expect(setWorkbook).not.toHaveBeenCalled();
+    expect(host.stored().syncState.baseRevision).toBe(1);
+    expect(host.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
+  });
+
+  it('backs off an offline download once and applies the next attempt without a push', async () => {
+    vi.useFakeTimers();
+    const base = workbook();
+    const latest = workbook('Phone update');
+    let attempts = 0;
+    const saveWorkbook = vi.fn(async () => ({ ok: true }));
+    const host = durableCloudHarness({
+      initialState: cloudState(2),
+      initialEnvelope: durableEnvelope({ revision: 1, baseWorkbook: base }),
+      handleCloudCommand(command) {
+        if (command !== 'downloadWorkbook') return;
+        attempts += 1;
+        if (attempts < 3)
+          return {
+            ok: false,
+            code: 'cloud_unavailable',
+            retryable: true,
+            error: 'Service busy',
+            ...(attempts === 1 ? { retryAfterSeconds: 30 } : {}),
+            state: cloudState(2)
+          };
+        return {
+          ok: true,
+          metadata: { id: WORKBOOK_ID, revision: 2 },
+          workbook: latest,
+          state: cloudState(2)
+        };
+      }
+    });
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: base,
+        saveStatus: 'saved',
+        saveWorkbook,
+        setWorkbook: vi.fn()
+      })
+    );
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(attempts).toBe(1);
+      await act(async () => {
+        host.publish(cloudState(2));
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(29999);
+      });
+      expect(attempts).toBe(1);
+      expect(hook.result.current.model.current.status).not.toBe('synced');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(attempts).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9999);
+      });
+      expect(attempts).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(attempts).toBe(3);
+      expect(saveWorkbook).toHaveBeenCalledExactlyOnceWith(latest);
+      expect(host.stored().syncState.baseRevision).toBe(2);
+      expect(hook.result.current.model.current.status).toBe('synced');
+    } finally {
+      hook.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('checks again if a second phone edit arrives while the first is being saved locally', async () => {
+    const base = workbook();
+    const firstSave = deferred();
+    let revision = 2;
+    const host = durableCloudHarness({
+      initialState: cloudState(2),
+      initialEnvelope: durableEnvelope({ revision: 1, baseWorkbook: base }),
+      handleCloudCommand(command) {
+        if (command === 'downloadWorkbook')
+          return {
+            ok: true,
+            workbook: workbook('Edit ' + revision),
+            metadata: { id: WORKBOOK_ID, revision },
+            state: cloudState(revision)
+          };
+      }
+    });
+    const saveWorkbook = vi
+      .fn(async () => ({ ok: true }))
+      .mockImplementationOnce(() => firstSave.promise);
+    const setWorkbook = vi.fn((value) => value);
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: host.cloud,
+        workbook: base,
+        saveStatus: 'saved',
+        saveWorkbook,
+        setWorkbook
+      })
+    );
+    await waitFor(() => expect(saveWorkbook).toHaveBeenCalledTimes(1));
+    revision = 3;
+    act(() => host.publish(cloudState(3)));
+    expect(saveWorkbook).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      firstSave.resolve({ ok: true });
+      await firstSave.promise;
+    });
+    await waitFor(() => expect(saveWorkbook).toHaveBeenCalledTimes(2));
+    expect(saveWorkbook).toHaveBeenLastCalledWith(workbook('Edit 3'));
+    expect(hook.result.current.model.current.status).toBe('synced');
+    expect(host.stored().syncState.baseRevision).toBe(3);
+    expect(host.invoke).not.toHaveBeenCalledWith('uploadWorkbook', expect.anything());
   });
 });

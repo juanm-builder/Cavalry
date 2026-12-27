@@ -3,10 +3,9 @@ import {
   createCategoryWithLinkedAccount,
   deleteCategory,
   getCategoryUsageSummary,
-  getTransactionContributions,
+  buildCategoryActivity,
   renameCategory,
   replaceCategoryLinkedAccount,
-  roundMoney,
   setCategoryActive,
   updateCategoryLinkedAccount
 } from '@cavalry/finance-core';
@@ -15,7 +14,6 @@ import {
   commandError,
   commandOk
 } from '@cavalry/finance-core/application/types/command-result.js';
-import { getTransactionCategoryAllocations } from '@cavalry/finance-core/domain/ledger/category-splits.js';
 import { isSupportedCategoryIcon, matchCategoryIcon } from './category-options.js';
 
 export const CATEGORY_ACTIONS = Object.freeze({
@@ -360,68 +358,32 @@ function titleCase(value, fallback = 'Category') {
   return text ? text.replace(/\b\w/g, (character) => character.toUpperCase()) : fallback;
 }
 
-function transactionCategoryActivity(workbook, transaction, categoryType) {
-  const contribution = getTransactionContributions(workbook, transaction);
-  if (categoryType === 'income') return Number(contribution.metrics.income) || 0;
-  if (categoryType === 'expense') return Number(contribution.metrics.categoryBudget) || 0;
-  if (categoryType === 'savings') return Number(contribution.metrics.savings) || 0;
-  if (categoryType === 'debt') return Number(contribution.metrics.debt) || 0;
-  return 0;
-}
-
 export function buildCategoriesFeatureModel(workbook, options = {}) {
   const currency = asText(workbook?.currency).toUpperCase() || 'PHP';
   const coreModel = buildCategoryRouteViewModel(workbook || {}, {
     includeHidden: options.showHidden === true
   });
-  const transactions = asArray(workbook?.transactions).filter((transaction) => {
-    const date = asText(transaction?.date);
-    if (options.rangeStart && date && date < options.rangeStart) return false;
-    if (options.rangeEnd && date && date > options.rangeEnd) return false;
-    return true;
-  });
+  const activity = buildCategoryActivity(workbook, options);
+  const byId = new Map(activity.rows.map((row) => [row.id, row]));
   const categories = asArray(coreModel.categories)
     .map((item) => getCategory(workbook, item.value))
     .filter(Boolean);
-  const categoryById = new Map(categories.map((category) => [asText(category.id), category]));
-  const spendByCategory = transactions.reduce((totals, transaction) => {
-    const category = categoryById.get(asText(transaction?.categoryId));
-    // The first category of a split receipt may be hidden from this view.
-    const type = transaction.categorySplits?.length ? 'expense' : category?.type;
-    if (type) {
-      const activity = transactionCategoryActivity(workbook, transaction, type);
-      for (const { categoryId, baseAmount } of getTransactionCategoryAllocations(
-        transaction,
-        activity
-      )) {
-        if (categoryById.has(categoryId)) {
-          totals[categoryId] = roundMoney((totals[categoryId] || 0) + baseAmount);
-        }
-      }
-    }
-    return totals;
-  }, {});
   const spendingRows = categories
     .filter((category) => category.type !== 'income')
     .map((category) => ({
       category: { id: category.id, name: category.name },
-      total: spendByCategory[category.id] || 0
+      total: byId.get(category.id)?.spent || 0
     }))
     .filter((row) => row.total > 0)
     .sort((left, right) => right.total - left.total);
-  const totalActivity = roundMoney(
-    Object.values(spendByCategory).reduce(
-      (total, amount) => total + Math.abs(Number(amount) || 0),
-      0
-    )
-  );
-
   return {
     currency,
     periodLabel: options.periodLabel || 'Current workbook',
     showHidden: options.showHidden === true,
     hiddenCount: coreModel.hiddenCount,
     spendingRows,
+    totals: activity.totals,
+    unverifiedCount: activity.unverifiedCount,
     categoryRows: categories.map((category, index) => {
       const usage = getCategoryUsageSummary(workbook, category.id);
       const linkedAccount =
@@ -431,7 +393,7 @@ export function buildCategoriesFeatureModel(workbook, options = {}) {
         asArray(workbook?.plannerBuckets).find(
           (bucket) => bucket?.id === category.plannerBucketId
         ) || null;
-      const spent = roundMoney(spendByCategory[category.id] || 0);
+      const contribution = byId.get(category.id);
       const isSystem = category.isSystem === true;
       return {
         id: category.id,
@@ -449,34 +411,11 @@ export function buildCategoriesFeatureModel(workbook, options = {}) {
                 ? 'info'
                 : 'bad',
         typeLabel: titleCase(category.type),
-        amountTone:
-          spent === 0
-            ? 'neutral'
-            : category.type === 'expense'
-              ? spent < 0
-                ? 'good'
-                : 'bad'
-              : ['income', 'savings', 'debt'].includes(category.type)
-                ? spent > 0
-                  ? 'good'
-                  : 'bad'
-                : 'neutral',
-        activityLabel:
-          category.type === 'income'
-            ? 'Received'
-            : category.type === 'savings'
-              ? 'Saved'
-              : category.type === 'debt'
-                ? 'Paid down'
-                : spent < 0
-                  ? 'Refunded'
-                  : 'Spent',
+        ...contribution,
         bucketLabel:
           plannerBucket?.name ||
           (category.plannerBucketId ? titleCase(category.plannerBucketId) : 'Unassigned'),
         transactionCount: usage.transactionCount,
-        spent,
-        percent: totalActivity ? Math.round((Math.abs(spent) / totalActivity) * 1000) / 10 : 0,
         isArchived: category.isActive === false,
         isSystem,
         linkedAccountName: linkedAccount?.name || '',

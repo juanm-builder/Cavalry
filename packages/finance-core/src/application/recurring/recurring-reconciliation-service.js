@@ -743,6 +743,13 @@ function storedSettlement(workbook, occurrence, transactions, options) {
     allocations.reduce((sum, allocation) => sum + allocation.allocatedBaseAmount, 0)
   );
   const remainingBaseAmount = roundMoney(Math.max(0, expectedBaseAmount - allocatedBaseAmount));
+  // Two devices can independently post the same occurrence while offline.
+  // Surface the difference for review. Distinct payments and legitimate
+  // installments must retain their own postings, dates and identities.
+  const excessBaseAmount =
+    allocations.length > 1 && expectedBaseAmount > 0 && occurrence?.baseAmountVerified !== false
+      ? roundMoney(Math.max(0, allocatedBaseAmount - expectedBaseAmount))
+      : 0;
   const state =
     allocatedBaseAmount <= 0 ? 'unmatched' : remainingBaseAmount <= 0.01 ? 'matched' : 'partial';
   return {
@@ -750,6 +757,7 @@ function storedSettlement(workbook, occurrence, transactions, options) {
     expectedBaseAmount,
     allocatedBaseAmount,
     remainingBaseAmount,
+    excessBaseAmount,
     allocations,
     invalidAllocations: evaluatedAllocations
       .filter(

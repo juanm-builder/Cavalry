@@ -34,6 +34,29 @@ describe('desktop durable recovery port', () => {
     });
   });
 
+  it('carries the scoped handoff only through native recovery storage', async () => {
+    const files = {
+      saveRecoveryWorkbook: vi.fn(async () => ({ ok: true })),
+      loadRecoveryWorkbook: vi.fn()
+    };
+    const ports = createDesktopRendererPorts({ files }, {});
+    const syncHandoff = {
+      accountId: 'private-owner',
+      cloudEnvironment: 'Development',
+      baseRevision: 3
+    };
+    await ports.browserCache.save(workbook, syncHandoff);
+    const payload = files.saveRecoveryWorkbook.mock.calls[0][0];
+    expect(payload.syncHandoff).toEqual(syncHandoff);
+    expect(payload.html).not.toContain('private-owner');
+    files.loadRecoveryWorkbook.mockResolvedValue({ ok: true, text: payload.html, syncHandoff });
+    expect(await ports.browserCache.load()).toMatchObject({
+      source: 'recovery',
+      syncHandoff,
+      workbook
+    });
+  });
+
   it('does not downgrade a native disk error to a successful browser-only save', async () => {
     const ports = createDesktopRendererPorts(
       {

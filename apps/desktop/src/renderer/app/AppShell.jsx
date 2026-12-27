@@ -237,6 +237,8 @@ function SessionContent({ routeId, routeModels, onAction }) {
       workbook={state.workbook}
       activeRouteId={state.routeId}
       save={state.save}
+      cloud={application.cloud.model}
+      onOpenCloudSettings={() => application.assistant.openSettings('settings-account')}
       pendingDraftCount={pendingDraftCount}
       update={autoUpdate}
       onNavigate={navigate}

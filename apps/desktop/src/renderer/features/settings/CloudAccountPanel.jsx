@@ -1,3 +1,4 @@
+import { workbookCloudStatus } from '../../shared/workbook-cloud-status.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
 
@@ -494,33 +495,18 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
             ? 'Saved to browser cache'
             : 'Local save not yet confirmed';
   const cloudUpdatedAt = formatCloudTimestamp(current.cloudUpdatedAt);
+  const lastCheckedAt = formatCloudTimestamp(cloud.lastLibraryCheckAt);
   const currentCloudItem = asArray(cloud.workbooks).find(
     (item) => asString(item?.id || item?.workbookId) === currentWorkbookId
   );
   const cloudCopyAvailable = !!currentCloudItem;
 
-  const status = remoteDeleted
-    ? { label: 'Removed from iCloud', tone: 'warn', icon: 'cloud_off' }
-    : !connected
-      ? { label: 'On this Mac', tone: 'neutral', icon: 'computer' }
-      : legacyConflict || syncBlocked
-        ? { label: 'Needs attention', tone: 'warn', icon: 'sync_problem' }
-        : retrying
-          ? { label: 'Retrying', tone: 'info', icon: 'sync' }
-          : uploading
-            ? { label: 'Syncing', tone: 'info', icon: 'cloud_upload' }
-            : queued || localChangesWaiting
-              ? { label: 'Waiting', tone: 'info', icon: 'cloud_upload' }
-              : linked && autoSyncEnabled
-                ? { label: 'Synced', tone: 'good', icon: 'cloud_done' }
-                : linked
-                  ? { label: 'iCloud paused', tone: 'neutral', icon: 'pause_circle' }
-                  : { label: 'On this Mac', tone: 'neutral', icon: 'computer' };
+  const status = workbookCloudStatus(cloud, localSave);
   const detail = remoteDeleted
     ? 'Mac copy is safe'
     : legacyConflict
       ? 'Previous sync needs recovery.'
-      : syncBlocked
+      : status.tone === 'warn'
         ? 'Sync needs attention'
         : retrying
           ? 'Waiting for iCloud'
@@ -530,11 +516,13 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
               ? 'Waiting for local save'
               : queued
                 ? 'Waiting for iCloud'
-                : linked && cloudUpdatedAt
-                  ? `Updated ${cloudUpdatedAt}`
-                  : linked
-                    ? 'Available on your Apple devices'
-                    : 'Not in iCloud';
+                : connected && linked && autoSyncEnabled && lastCheckedAt
+                  ? `Last checked ${lastCheckedAt}`
+                  : linked && cloudUpdatedAt
+                    ? `Updated ${cloudUpdatedAt}`
+                    : linked
+                      ? 'Available on your Apple devices'
+                      : 'Not in iCloud';
 
   const runConfirmedAction = async () => {
     const result =
@@ -576,21 +564,7 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
             </time>
           ) : null}
         </div>
-        <div
-          className={
-            linked &&
-            connected &&
-            locallySaved &&
-            !legacyConflict &&
-            !syncBlocked &&
-            !queued &&
-            !uploading &&
-            !retrying &&
-            !remoteDeleted
-              ? 'is-saved'
-              : ''
-          }
-        >
+        <div className={status.tone === 'good' && locallySaved ? 'is-saved' : ''}>
           <Icon name="cloud" />
           <span>
             {!connected
@@ -599,21 +573,25 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
                 : 'iCloud not connected'
               : remoteDeleted
                 ? 'Removed from iCloud'
-                : legacyConflict || syncBlocked
+                : status.tone === 'warn'
                   ? 'iCloud needs attention'
-                  : uploading
-                    ? 'Saving to iCloud…'
-                    : retrying
-                      ? 'Retrying iCloud save'
-                      : queued
-                        ? 'Waiting to save to iCloud'
-                        : locallyPending
-                          ? 'Waiting for local save'
-                          : linked
-                            ? locallySaved
-                              ? 'Saved to iCloud'
-                              : 'iCloud copy available'
-                            : 'Not saved to iCloud'}
+                  : linked && !autoSyncEnabled
+                    ? 'iCloud autosave paused'
+                    : uploading
+                      ? 'Saving to iCloud…'
+                      : retrying
+                        ? 'Retrying iCloud save'
+                        : queued
+                          ? 'Waiting to save to iCloud'
+                          : locallyPending
+                            ? 'Waiting for local save'
+                            : linked && cloud.libraryCheckOverdue
+                              ? 'Waiting for iCloud check'
+                              : linked
+                                ? locallySaved
+                                  ? 'Saved to iCloud'
+                                  : 'iCloud copy available'
+                                : 'Not saved to iCloud'}
           </span>
           {cloudUpdatedAt ? <time dateTime={current.cloudUpdatedAt}>{cloudUpdatedAt}</time> : null}
         </div>
@@ -786,15 +764,17 @@ function ICloudWorkspace({ cloud, signedIn, workbook, localSave }) {
       ? 'Syncing paused'
       : needsAttention
         ? 'Needs attention'
-        : connected
-          ? counts.queued
-            ? 'Syncing'
-            : 'Connected'
-          : cloud.status === 'unavailable'
-            ? 'Unavailable'
-            : cloud.status === 'disconnected'
-              ? 'Disconnected'
-              : 'Sign in needed';
+        : connected && cloud.libraryCheckOverdue
+          ? 'Check delayed'
+          : connected
+            ? counts.queued
+              ? 'Syncing'
+              : 'Connected'
+            : cloud.status === 'unavailable'
+              ? 'Unavailable'
+              : cloud.status === 'disconnected'
+                ? 'Disconnected'
+                : 'Sign in needed';
 
   return (
     <SettingsCard
@@ -813,7 +793,13 @@ function ICloudWorkspace({ cloud, signedIn, workbook, localSave }) {
                   ? 'cloud_done'
                   : 'cloud_off'
           }
-          tone={connected && !needsAttention ? (counts.queued ? 'info' : 'good') : 'warn'}
+          tone={
+            connected && !needsAttention
+              ? counts.queued || cloud.libraryCheckOverdue
+                ? 'info'
+                : 'good'
+              : 'warn'
+          }
         >
           {headerLabel}
         </StatusPill>

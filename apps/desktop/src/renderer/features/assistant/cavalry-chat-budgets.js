@@ -1,5 +1,6 @@
 import {
   getConfiguredFxRate,
+  nextBudgetSheetId,
   normalizeBudgetLineItem,
   normalizeDateKey
 } from '@cavalry/finance-core';
@@ -38,7 +39,7 @@ function targetSheet(workbook, args) {
 }
 
 function budgetCommand(archive) {
-  return (workbook, args, { today, services }) => {
+  return (workbook, args, { today }) => {
     const { sheet, error } = targetSheet(workbook, args);
     if (error) return invalid(error);
     if (archive && !sheet) return invalid('No budget sheet exists for this month.');
@@ -59,7 +60,7 @@ function budgetCommand(archive) {
         note: args.note ?? existing?.note ?? ''
       });
     }
-    const result = createBudgetController(services).handleAction(
+    const result = createBudgetController().handleAction(
       { type: archive ? 'archive-budget' : 'save-budget', payload },
       { workbook }
     );
@@ -193,9 +194,7 @@ function lineCommand(operation) {
         : items.map((item) => (item === existing ? next : item));
       sheets = workbook.sheets.map((s) => (s === sheet ? { ...s, budgetLineItems: nextItems } : s));
     } else {
-      const sheetId = services.createId?.('sheet') || crypto.randomUUID();
-      if (workbook.sheets.some((s) => s.id === sheetId))
-        return invalid('The sheet ID already exists.');
+      const sheetId = nextBudgetSheetId(workbook, args.month);
       sheets = [
         ...workbook.sheets,
         {

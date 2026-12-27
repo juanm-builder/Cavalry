@@ -10,10 +10,17 @@ const ENVELOPE_PREFIX = Buffer.from('CAVALRY1', 'ascii');
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
-const KEYCHAIN_SERVICE =
-  process.env.CAVALRY_APP_NAME === 'Cavalry Chat'
-    ? 'com.juanmbuilder.cavalry.chatpreview.credentials'
-    : 'com.juanmbuilder.cavalry.mac.credentials';
+// Older desktop hosts supplied only the display name. Preserve their keys
+// while keeping separately signed builds in the bundle's own namespace.
+function appIdentifier() {
+  return (
+    process.env.CAVALRY_APP_IDENTIFIER ??
+    (process.env.CAVALRY_APP_NAME === 'Cavalry Chat'
+      ? 'com.juanmbuilder.cavalry.chatpreview'
+      : 'com.juanmbuilder.cavalry.mac')
+  );
+}
+
 // `security` reports errSecItemNotFound (-25300) through an 8-bit process exit status.
 const KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44;
 
@@ -32,11 +39,15 @@ function normalizeKey(value) {
   return key;
 }
 
-function loadMacKey(runCommand) {
+function loadMacKey(runCommand, identifier) {
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(identifier)) {
+    throw new Error('Invalid Cavalry bundle identifier for Keychain.');
+  }
+  const service = `${identifier}.credentials`;
   const account = os.userInfo().username || 'cavalry';
   const read = runCommand(
     'security',
-    ['find-generic-password', '-a', account, '-s', KEYCHAIN_SERVICE, '-w'],
+    ['find-generic-password', '-a', account, '-s', service, '-w'],
     { encoding: 'utf8', timeout: 10_000 }
   );
   if (read.error || read.signal) {
@@ -51,7 +62,7 @@ function loadMacKey(runCommand) {
   const key = crypto.randomBytes(KEY_BYTES);
   const write = runCommand(
     'security',
-    ['add-generic-password', '-a', account, '-s', KEYCHAIN_SERVICE, '-w', key.toString('base64')],
+    ['add-generic-password', '-a', account, '-s', service, '-w', key.toString('base64')],
     { encoding: 'utf8', timeout: 10_000 }
   );
   if (write.status !== 0) {
@@ -79,6 +90,7 @@ function loadDevelopmentKey(userDataDir) {
 
 function createSafeStorage({
   userDataDir,
+  identifier = appIdentifier(),
   isPackaged = false,
   platform = process.platform,
   spawnSync: runCommand = spawnSync
@@ -93,7 +105,7 @@ function createSafeStorage({
     try {
       if (platform === 'darwin') {
         backend = 'keychain';
-        key = loadMacKey(runCommand);
+        key = loadMacKey(runCommand, identifier);
       } else if (!isPackaged || process.env.CAVALRY_ALLOW_INSECURE_DEV_STORAGE === '1') {
         backend = 'development-file';
         key = loadDevelopmentKey(userDataDir);
