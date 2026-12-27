@@ -1,6 +1,10 @@
-import { buildDashboardRouteViewModel, formatVisibleDateRangeLabel } from '@cavalry/finance-core';
+import {
+  buildDashboardActivityViewModel,
+  formatVisibleDateRangeLabel
+} from '@cavalry/finance-core';
 
 const DASHBOARD_MODULE_IDS = ['command', 'flows', 'money_shape'];
+const DASHBOARD_PREFERENCES = ['spending', 'centavos'];
 
 const DASHBOARD_SPENDING_PRESETS = new Set([
   'year_to_date',
@@ -109,7 +113,7 @@ function getDefaultRange(workbook, currentDate) {
   return { start, end: currentDate };
 }
 
-export function normalizeDashboardLayout(rawLayout) {
+export function normalizeDashboardLayout(rawLayout, { includePreferences = false } = {}) {
   const rawItems = Array.isArray(rawLayout)
     ? rawLayout
     : asObject(rawLayout) === rawLayout
@@ -120,7 +124,10 @@ export function normalizeDashboardLayout(rawLayout) {
   rawItems.forEach((item) => {
     const source = asObject(item);
     const id = asString(source.id || item);
-    if (!DASHBOARD_MODULE_IDS.includes(id) || normalized.some((entry) => entry.id === id)) {
+    const supported =
+      DASHBOARD_MODULE_IDS.includes(id) ||
+      (includePreferences && DASHBOARD_PREFERENCES.includes(id));
+    if (!supported || normalized.some((entry) => entry.id === id)) {
       return;
     }
     normalized.push({
@@ -135,6 +142,18 @@ export function normalizeDashboardLayout(rawLayout) {
     }
   });
   return normalized;
+}
+
+export function mergeDashboardLayout(layout, previousLayout) {
+  // Three-section clients only control legacy modules. Keep separately saved preferences.
+  const options = { includePreferences: true };
+  const next = normalizeDashboardLayout(layout, options);
+  for (const entry of normalizeDashboardLayout(previousLayout, options)) {
+    if (DASHBOARD_PREFERENCES.includes(entry.id) && !next.some(({ id }) => id === entry.id)) {
+      next.push(entry);
+    }
+  }
+  return next;
 }
 
 function buildCategoryLookup(workbook) {
@@ -167,7 +186,7 @@ function getDashboardViewState(workbook, viewState, currentDate) {
     spendingPreset,
     spendingStartMonth: normalizeMonthKey(source.spendingStartMonth),
     spendingEndMonth: normalizeMonthKey(source.spendingEndMonth),
-    layout: normalizeDashboardLayout(rawLayout)
+    layout: normalizeDashboardLayout(rawLayout, { includePreferences: true })
   };
 }
 
@@ -207,18 +226,15 @@ export function buildDashboardRouteModel(workbook, viewState = {}, dependencies 
 
   const currentDate = readCurrentDate(dependencies);
   const resolvedViewState = getDashboardViewState(workbook, viewState, currentDate);
-  const coreModel = buildDashboardRouteViewModel(workbook, {
-    range: resolvedViewState.range,
-    asOfDate: resolvedViewState.asOfDate,
-    currentDate,
-    spendingPreset: resolvedViewState.spendingPreset,
-    spendingStartMonth: resolvedViewState.spendingStartMonth,
-    spendingEndMonth: resolvedViewState.spendingEndMonth
+  const activity = buildDashboardActivityViewModel(workbook, {
+    asOfDate: resolvedViewState.asOfDate
   });
 
   return cloneSerializable({
-    ...coreModel,
-    currency: asString(workbook.currency).toUpperCase() || 'PHP',
+    activity,
+    range: resolvedViewState.range,
+    asOfDate: activity.asOfDate,
+    currency: activity.currency,
     currentDate,
     periodLabel: formatVisibleDateRangeLabel(resolvedViewState.range),
     layout: resolvedViewState.layout,

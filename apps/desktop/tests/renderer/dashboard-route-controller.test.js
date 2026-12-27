@@ -4,7 +4,10 @@ import {
   DASHBOARD_EVENT_TYPES,
   createDashboardController
 } from '../../src/renderer/features/dashboard/dashboard-controller.js';
-import { buildDashboardRouteModel } from '../../src/renderer/features/dashboard/dashboard-route-model.js';
+import {
+  buildDashboardRouteModel,
+  normalizeDashboardLayout
+} from '../../src/renderer/features/dashboard/dashboard-route-model.js';
 import {
   cloneFixture,
   makeIncomeAndExpenseWorkbook
@@ -77,7 +80,12 @@ describe('dashboard route model', () => {
       hasTransactions: false,
       hasBudgetSheets: false
     });
-    expect(first.periodSummary.transactions).toEqual([]);
+    expect(first.activity).toMatchObject({
+      asOfDate: FIXED_DATE,
+      transactions: [],
+      accounts: [],
+      netWorth: 0
+    });
     expect(first.categoryLookup).toEqual({});
     expect(workbook).toEqual(original);
     expectSerializable(first);
@@ -104,38 +112,24 @@ describe('dashboard route model', () => {
 
     expect(model.range).toEqual({ start: '2026-06-01', end: '2026-06-30' });
     expect(model.asOfDate).toBe('2026-06-20');
-    expect(model.periodSummary.transactions).toHaveLength(5);
-    expect(model.periodSummary.income).toBe(50000);
+    expect(model.activity.transactions).toHaveLength(5);
+    expect(model.activity.transactions.at(-1)).toMatchObject({
+      id: 'txn-salary',
+      cashFlow: 50000,
+      spending: []
+    });
     expect(model.categoryLookup.food).toEqual({ id: 'food', name: 'Food', type: 'expense' });
-    expect(model.timeline.series.weekly.map((row) => row.shortLabel)).toEqual([
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun'
-    ]);
-    expect(model.timeline.series.monthly).toHaveLength(30);
-    expect(model.timeline.series.monthly[0].shortLabel).toBe('1');
-    expect(model.timeline.series.monthly[29].shortLabel).toBe('30');
-    expect(model.timeline.series.yearly).toHaveLength(12);
-    expect(model.timeline.series.yearly[0].shortLabel).toBe('Jan');
-    expect(model.timeline.series.yearly[11].shortLabel).toBe('Dec');
-    expect(model.timeframes.weekly.range).toEqual({
-      start: '2026-06-15',
-      end: '2026-06-21'
+    expect(model.activity).toMatchObject({
+      asOfDate: '2026-06-20',
+      totalAssets: 49171,
+      totalLiabilities: 1200,
+      netWorth: 47971
     });
-    expect(model.timeframes.monthly.range).toEqual({
-      start: '2026-06-01',
-      end: '2026-06-30'
-    });
-    expect(model.timeframes.yearly.range).toEqual({
-      start: '2026-01-01',
-      end: '2026-12-31'
-    });
-    expect(model.timeframes.monthly.stats.period.income).toBe(50000);
-    expect(model.timeframes.monthly.spendingSummary.total).toBe(2029);
+    expect(
+      model.activity.transactions
+        .flatMap((row) => row.spending)
+        .reduce((sum, part) => sum + part.amount, 0)
+    ).toBe(2029);
     expect(model.layout).toEqual([
       { id: 'money_shape', visible: false },
       { id: 'command', visible: true },
@@ -144,6 +138,29 @@ describe('dashboard route model', () => {
     expect(model.viewState.spendingPreset).toBe('this_month');
     expect(workbook).toEqual(original);
     expectSerializable(model);
+  });
+
+  it('keeps the legacy layout until the optional settings are explicitly saved', () => {
+    const legacy = normalizeDashboardLayout([]);
+    expect(legacy.map(({ id }) => id)).toEqual(['command', 'flows', 'money_shape']);
+    const layout = [
+      ...legacy,
+      { id: 'spending', visible: false },
+      { id: 'centavos', visible: false }
+    ];
+    const controller = createDashboardController({ currentDate: FIXED_DATE });
+    const result = controller.handleAction(
+      { type: 'apply-dashboard-layout', payload: { layout } },
+      { workbook: makeDashboardWorkbook() }
+    );
+    expect(controller.buildModel(result.workbook).layout).toEqual(layout);
+    expect(normalizeDashboardLayout(layout)).toEqual(legacy);
+    const reordered = legacy.toReversed();
+    const updated = controller.handleAction(
+      { type: 'apply-dashboard-layout', payload: { layout: reordered } },
+      { workbook: result.workbook }
+    );
+    expect(updated.workbook.settings.dashboardLayout).toEqual([...reordered, ...layout.slice(3)]);
   });
 });
 

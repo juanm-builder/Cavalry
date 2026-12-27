@@ -2,7 +2,7 @@ import {
   buildDashboardCategoryDrilldownViewModel,
   buildDashboardFlowDrilldownViewModel
 } from '@cavalry/finance-core';
-import { buildDashboardRouteModel, normalizeDashboardLayout } from './dashboard-route-model.js';
+import { buildDashboardRouteModel, mergeDashboardLayout } from './dashboard-route-model.js';
 
 export const DASHBOARD_EVENT_TYPES = Object.freeze({
   navigate: 'route/navigate',
@@ -340,7 +340,10 @@ export function createDashboardController(dependencies = {}) {
               ...workbook,
               settings: {
                 ...workbook.settings,
-                dashboardLayout: normalizeDashboardLayout(payload.layout)
+                dashboardLayout: mergeDashboardLayout(
+                  payload.layout,
+                  workbook.settings?.dashboardLayout
+                )
               }
             },
             events: [

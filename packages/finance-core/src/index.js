@@ -18,6 +18,7 @@ export * from './application/budgets/budget-route-view-model-service.js';
 export * from './application/budgets/budget-service.js';
 export * from './application/categories/category-management-service.js';
 export * from './application/categories/category-view-model-service.js';
+export * from './application/dashboard/dashboard-activity-view-model-service.js';
 export * from './application/dashboard/dashboard-category-drilldown-view-model-service.js';
 export * from './application/dashboard/dashboard-flow-drilldown-view-model-service.js';
 export * from './application/dashboard/dashboard-route-view-model-service.js';

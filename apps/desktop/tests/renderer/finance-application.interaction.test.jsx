@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  makeIncomeAndExpenseWorkbook,
   makeLine,
   makeMinimalWorkbook,
   makeTransaction
@@ -108,36 +109,86 @@ describe('finance application composition', () => {
       { id: 'command', visible: false },
       { id: 'flows', visible: true }
     ];
-    const app = render(<AppShell initialWorkbook={workbook} ports={ports} routeId="dashboard" />);
-    const visibleModules = () =>
-      [...app.container.querySelectorAll('[data-dashboard-module]')].map(
-        (node) => node.dataset.dashboardModule
-      );
+    render(<AppShell initialWorkbook={workbook} ports={ports} routeId="dashboard" />);
     const open = async () => {
-      await user.click(screen.getByRole('button', { name: 'Customize', exact: true }));
+      await user.click(screen.getByRole('button', { name: 'Customize dashboard' }));
       return within(await screen.findByRole('dialog', { name: 'Customize dashboard' }));
     };
-    expect(visibleModules()).toEqual(['money_shape', 'flows']);
+    const checkSavedVisibility = () => {
+      expect(screen.queryByRole('heading', { name: 'Net worth' })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Account balances' })).not.toBeNull();
+      expect(screen.getByRole('heading', { name: 'Spending by category' })).not.toBeNull();
+      expect(screen.getByRole('slider')).not.toBeNull();
+    };
+    checkSavedVisibility();
     let dialog = await open();
     await user.click(dialog.getByRole('button', { name: 'Reset defaults' }));
     expect(dialog.getByRole('checkbox', { name: 'Net worth and cash flow' }).checked).toBe(true);
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
-    expect(visibleModules()).toEqual(['money_shape', 'flows']);
+    checkSavedVisibility();
     expect(save).not.toHaveBeenCalled();
 
     dialog = await open();
     await user.click(dialog.getByRole('button', { name: 'Reset defaults' }));
-    await user.click(dialog.getByRole('checkbox', { name: 'Assets and obligations' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Account balances' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Spending by category' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Show centavos' }));
     await user.click(dialog.getByRole('button', { name: 'Apply' }));
     expect(screen.queryByRole('dialog', { name: 'Customize dashboard' })).toBeNull();
-    expect(visibleModules()).toEqual(['command', 'flows']);
+    expect(screen.getByRole('heading', { name: 'Net worth' })).not.toBeNull();
+    expect(screen.getByRole('slider')).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Account balances' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Spending by category' })).toBeNull();
     await waitFor(() =>
       expect(save.mock.calls.at(-1)?.[0].settings.dashboardLayout).toEqual([
         { id: 'command', visible: true },
         { id: 'flows', visible: true },
-        { id: 'money_shape', visible: false }
+        { id: 'spending', visible: false },
+        { id: 'money_shape', visible: false },
+        { id: 'centavos', visible: false }
       ])
     );
+  });
+
+  it('opens the original transaction from the complete dashboard category list without edits', async () => {
+    const user = userEvent.setup();
+    const { ports, save } = makePorts();
+    render(
+      <AppShell
+        initialWorkbook={makeIncomeAndExpenseWorkbook()}
+        ports={ports}
+        routeId="dashboard"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: /All 4 spending categories/ }));
+    const dialog = () => within(screen.getByRole('dialog'));
+    await user.click(dialog().getByRole('button', { name: /^Transport/ }));
+    await user.click(dialog().getByRole('button', { name: /Train fare/ }));
+    expect(dialog().getByText('Balance after')).toBeTruthy();
+    await user.click(dialog().getByRole('button', { name: 'View full details' }));
+    const full = await screen.findByRole('dialog', { name: 'Transaction detail' });
+    expect(full.textContent).toContain('Train fare');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('exports the workbook from dashboard customization without applying draft changes', async () => {
+    const user = userEvent.setup();
+    const { ports, save, download } = makePorts();
+    render(
+      <AppShell initialWorkbook={makeApplicationWorkbook()} ports={ports} routeId="dashboard" />
+    );
+    await user.click(screen.getByRole('button', { name: 'Customize dashboard' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Customize dashboard' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Account balances' }));
+    await user.click(dialog.getByRole('button', { name: 'Export workbook' }));
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: 'text/html;charset=utf-8' })
+      )
+    );
+    expect(screen.queryByRole('dialog', { name: 'Customize dashboard' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Account balances' })).not.toBeNull();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('opens the account wizard from the global quick-add shortcut', async () => {
