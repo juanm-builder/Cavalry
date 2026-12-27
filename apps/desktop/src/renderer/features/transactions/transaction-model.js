@@ -935,6 +935,8 @@ export function buildTransactionFeatureModel(workbook, state = {}) {
   const endLabel = route.pageEndLabel;
   const incomeTone = totals.income > 0 ? 'good' : 'neutral';
   const expenseTone = totals.expense > 0 ? 'bad' : totals.expense < 0 ? 'good' : 'neutral';
+  const cashOut = totals.outflow || 0;
+  const cashIn = totals.net + cashOut;
   const netTone = totals.net > 0 ? 'good' : totals.net < 0 ? 'bad' : 'neutral';
   return {
     filterType: table.state.type,
@@ -956,6 +958,10 @@ export function buildTransactionFeatureModel(workbook, state = {}) {
       pageSize: table.state.pageSize
     },
     filterOptions: options,
+    cashMovement: {
+      incoming: formatTransactionMoney(cashIn, workbook?.currency),
+      outgoing: formatTransactionMoney(cashOut, workbook?.currency)
+    },
     stats: [
       {
         id: 'income',
@@ -987,7 +993,7 @@ export function buildTransactionFeatureModel(workbook, state = {}) {
       },
       {
         id: 'net',
-        label: 'Net',
+        label: 'Net cash flow',
         value: formatDirectionalTransactionMoney(
           totals.net,
           workbook && workbook.currency,

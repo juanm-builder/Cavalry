@@ -145,6 +145,12 @@ requireCondition(
   'The native CloudKit bridge is missing.'
 );
 requireCondition(
+  rustHost.includes('"cloudkit.request"') &&
+    !rendererBroker.includes('cloudkit.request') &&
+    !rendererBroker.includes('cloudkit_request'),
+  'The CloudKit bridge must work while the renderer is suspended.'
+);
+requireCondition(
   cargo.includes('tauri-plugin-shell'),
   'Rust shell plugin is required for the trusted host sidecar.'
 );

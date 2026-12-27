@@ -56,6 +56,8 @@ Rust is the only launcher. The sidecar reserves stdout for a versioned protocol 
 
 When a host service needs a native picker, message box, external URL, or reveal-in-folder operation, it sends a `native-request` through Rust. The renderer executes only the allowed Tauri plugin call and returns the result through a correlated response. This avoids giving the sidecar or renderer a broad native API.
 
+Rust routes the host's `cloudkit.request` directly to the Swift store on a blocking worker and returns the correlated response to the requesting host. This lets the host refresh iCloud even when macOS suspends JavaScript in a hidden window. The renderer has no command for calling the store directly. Local previews stay offline.
+
 ## Compatibility invariants
 
 - Portable workbook HTML/JSON stays independent of the desktop shell.

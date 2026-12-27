@@ -1,3 +1,4 @@
+import { isQueuedDownload, WAIT_FOR_ICLOUD } from './cloud-workbook-model.js';
 import {
   describeWorkbookConflicts,
   mergeWorkbookSnapshots,
@@ -72,6 +73,7 @@ export async function reconcileReviewedCloudWorkbookConflict({
   const downloadState = stateFromResult(download);
   if (downloadState) applyRemoteState(downloadState);
   if (!(download && download.ok && download.workbook)) return { result: download };
+  if (isQueuedDownload(download)) return { result: WAIT_FOR_ICLOUD };
   if (asString(download.workbook.id) !== workbookId) {
     return fail(
       'The downloaded workbook does not match this conflict. Sync and try again.',
@@ -187,6 +189,7 @@ export async function reconcileCloudWorkbookBranches({
   workbookId,
   localWorkbook,
   syncState,
+  verifiedDownload,
   invoke,
   applyRemoteState,
   refreshState,
@@ -217,8 +220,11 @@ export async function reconcileCloudWorkbookBranches({
       return { ok: false, retry: true, code: 'local_workbook_changed' };
     }
 
-    const download = await invoke('downloadWorkbook', { workbookId });
-    const downloadState = stateFromResult(download);
+    // An exact verification already downloaded and published this snapshot.
+    // A CAS collision must always fetch its own new winner.
+    const reuse = attempt === 0 && verifiedDownload?.ok && verifiedDownload.workbook;
+    const download = reuse ? verifiedDownload : await invoke('downloadWorkbook', { workbookId });
+    const downloadState = reuse ? null : stateFromResult(download);
     if (downloadState) applyRemoteState(downloadState);
     if (!(download && download.ok && download.workbook)) {
       return {
@@ -227,6 +233,7 @@ export async function reconcileCloudWorkbookBranches({
         retry: isRetryableFailure(download)
       };
     }
+    if (isQueuedDownload(download)) return WAIT_FOR_ICLOUD;
     if (asString(download.workbook.id) !== workbookId) {
       const persistedConflict = await latchConflict(latestRemoteRevision);
       if (persistedConflict && persistedConflict.ok === false) {
@@ -247,6 +254,21 @@ export async function reconcileCloudWorkbookBranches({
     const remoteRevision = asRevision(asObject(download.metadata).revision);
     if (!remoteRevision) {
       return { ok: false, retry: true, code: 'cloud_revision_missing' };
+    }
+    const confirmedRevision = asRevision(syncState.baseRevision || syncState.revision);
+    if (
+      remoteRevision < confirmedRevision ||
+      (attempt > 0 && remoteRevision < latestRemoteRevision)
+    ) {
+      const persisted = await latchConflict(asRevision(syncState.revision || latestRemoteRevision));
+      if (persisted?.ok === false) return { ...persisted, conflict: true, retry: false };
+      return {
+        ok: false,
+        conflict: true,
+        retry: false,
+        code: 'cloud_revision_regressed',
+        error: 'iCloud returned an older revision. Your Mac copy is safe.'
+      };
     }
     latestRemoteRevision = remoteRevision;
     const merged = mergeWorkbookSnapshots({
@@ -310,7 +332,7 @@ export async function reconcileCloudWorkbookBranches({
       });
       if (persistedSyncState && persistedSyncState.ok === false) return persistedSyncState;
       clearConflict();
-      if (!downloadState) await refreshState();
+      if (!downloadState && !stateFromResult(download)) await refreshState();
       return {
         ok: true,
         retry: false,

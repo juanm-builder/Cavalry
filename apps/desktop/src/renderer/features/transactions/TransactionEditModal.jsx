@@ -490,6 +490,9 @@ function TransactionEditModalContent({ modal }) {
           <MessageList errors={data.errors} warnings={data.warnings} />
 
           <div className="transaction-edit-actions">
+            <button className="btn transaction-edit-cancel" type="button" {...closeModal}>
+              Cancel
+            </button>
             <PrivateValue
               as="button"
               className="btn btn-primary transaction-edit-submit"
@@ -502,9 +505,6 @@ function TransactionEditModalContent({ modal }) {
                   : 'Post Anyway'
                 : 'Save Changes'}
             </PrivateValue>
-            <button className="btn transaction-edit-cancel" type="button" {...closeModal}>
-              Cancel
-            </button>
           </div>
         </form>
       </section>

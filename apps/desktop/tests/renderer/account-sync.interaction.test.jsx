@@ -34,6 +34,24 @@ function show({ cloud = connected, onAction = vi.fn(), localSave = {}, recovery 
 }
 
 describe('Account and sync settings', () => {
+  it('distinguishes the last library check from the time the workbook changed', () => {
+    show({
+      cloud: {
+        ...connected,
+        lastLibraryCheckAt: '2026-12-27T02:10:00Z',
+        libraryCheckOverdue: true
+      },
+      localSave: { status: 'saved' }
+    });
+    const card = within(screen.getByRole('region', { name: 'Current workbook' }));
+    expect(card.getByText(/Last checked Dec 2[67]/)).toBeTruthy();
+    expect(card.getByText('Check delayed')).toBeTruthy();
+    expect(card.getByText('Waiting for iCloud check')).toBeTruthy();
+    expect(card.getByText('Saved on this Mac')).toBeTruthy();
+    expect(card.queryByText('Synced')).toBeNull();
+    expect(card.queryByText('Saved to iCloud')).toBeNull();
+  });
+
   it('lets the user explicitly choose a browser account and retains the real reference', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn(async () => ({ ok: true }));

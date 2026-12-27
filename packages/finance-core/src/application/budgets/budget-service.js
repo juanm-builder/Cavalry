@@ -360,6 +360,33 @@ export function buildBudgetSummary(workbook, sheet) {
   };
 }
 
+// The two devices may start a budget for the same month while offline.
+// Preserve existing IDs, including any legacy sheet occupying the natural key.
+export function nextBudgetSheetId(workbook, monthKey) {
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(monthKey)) throw new Error('Invalid budget month.');
+  const key = `sheet-${monthKey}`;
+  const ids = new Set(asArray(workbook?.sheets).map((sheet) => asString(sheet?.id)));
+  let id = key;
+  for (let n = 2; ids.has(id); n += 1) id = `${key}-${n}`;
+  return id;
+}
+
+// Start a month without recording an expense or a zero-value plan. Both
+// clients use the same empty collections so offline starts merge by category.
+export function makeEmptyBudgetSheet(workbook, monthKey, requestedId = '') {
+  const defaultId = nextBudgetSheetId(workbook, monthKey);
+  const id = asString(requestedId);
+  return {
+    id: id && !getSheetById(workbook, id) ? id : defaultId,
+    name: monthKey,
+    monthKey,
+    monthIndex: Number(monthKey.slice(5)) - 1,
+    budgets: [],
+    budgetLineItems: [],
+    entries: []
+  };
+}
+
 export function createBudget(workbook, sheetId, input = {}) {
   const sheet = getSheetById(workbook, sheetId);
   if (!sheet) throw new Error('Budget sheet not found.');

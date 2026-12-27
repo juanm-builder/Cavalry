@@ -22,13 +22,19 @@ MainActor.assumeIsolated {
         let oversized = NSRect(origin: area.origin, size: NSSize(width: area.width * 3, height: area.height * 3))
         window.minSize = oversized.size
         window.setFrame(oversized, display: false)
+        // The oversized frame can span displays. AppKit can assign it to a different screen.
+        let restoredArea = (window.screen ?? screen).visibleFrame
+        precondition(!restoredArea.isEmpty && !restoredArea.contains(window.frame))
         cavalryInstallWindowBounds(Unmanaged.passUnretained(window).toOpaque())
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        precondition(window.frame == area, "Restored frame was not fitted: \(window.frame)")
-        precondition(window.minSize == area.size, "Native minimum must fit the screen.")
+        precondition(window.frame == restoredArea, "Restored frame was not fitted: \(window.frame)")
+        precondition(window.minSize == restoredArea.size, "Native minimum must fit the screen.")
         window.setFrame(oversized, display: false)
+        let changedArea = (window.screen ?? screen).visibleFrame
+        precondition(!changedArea.isEmpty && !changedArea.contains(window.frame))
         NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: application)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        precondition(window.frame == area, "Display change left the window too wide.")
+        precondition(window.frame == changedArea, "Display change left the window too wide.")
+        precondition(changedArea.size.width >= window.minSize.width && changedArea.size.height >= window.minSize.height)
     }
 }

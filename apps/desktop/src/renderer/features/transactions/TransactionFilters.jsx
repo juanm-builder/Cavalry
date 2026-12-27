@@ -2,6 +2,7 @@ import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
 
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
+import { formatTransactionMoney } from './transaction-row-presentation.js';
 import { SearchField } from '../../shared/SearchField.jsx';
 
 import { useActionBindings } from '../../shared/action-binding.jsx';
@@ -226,6 +227,41 @@ function FilterFields({ filters, options }) {
   );
 }
 
+export function LedgerFilterContext({ filters = {}, options = {} }) {
+  const actions = useActionBindings();
+  const field = (items, id) => asArray(items).find((item) => item.value === id)?.label || id;
+  const price = (value) => formatTransactionMoney(value, options.amountRange?.currency);
+  const filtersInUse = [
+    ['account', 'Account', filters.accountId, () => field(options.accounts, filters.accountId)],
+    [
+      'category',
+      'Category',
+      filters.categoryId,
+      () => field(options.categories, filters.categoryId)
+    ],
+    ['start', 'From', filters.start, () => filters.start],
+    ['end', 'Through', filters.end, () => filters.end],
+    ['min-amount', 'At least', filters.minAmount, () => price(filters.minAmount)],
+    ['max-amount', 'Up to', filters.maxAmount, () => price(filters.maxAmount)]
+  ].filter(([, , value]) => value != null && value !== '');
+  if (!filtersInUse.length) return null;
+  return (
+    <div className="ledger-context" role="group" aria-label="Applied filters">
+      {filtersInUse.map(([key, label, , copy]) => (
+        <PrivateValue
+          as="button"
+          key={key}
+          type="button"
+          aria-label={`Clear ${label.toLowerCase()} filter`}
+          {...actions.action('set-ledger-filter-' + key, { value: '' })}
+        >
+          <span>{label}</span> {copy()} <Icon name="close" />
+        </PrivateValue>
+      ))}
+    </div>
+  );
+}
+
 export function InlineFilterToolbar({
   filters,
   filterOpen,
@@ -272,7 +308,7 @@ export function InlineFilterToolbar({
         aria-label={data.sortDirection === 'asc' ? 'Sort descending' : 'Sort ascending'}
       >
         <Icon name={data.sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward'} />
-        {data.sortDirection === 'asc' ? 'Ascending' : 'Descending'}
+        {LEDGER_SORT_OPTIONS.find(({ value }) => value === data.sortKey)?.label || 'Date'}
       </PrivateValue>
       <button
         className="btn transaction-reset-button"

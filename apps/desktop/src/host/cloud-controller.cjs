@@ -8,6 +8,7 @@ const {
 
 const LIBRARY_REFRESH_INTERVAL_MS = 10_000;
 const LIBRARY_REFRESH_ERROR_INTERVAL_MS = 30_000;
+const FOREGROUND_MIN_INTERVAL_MS = 5_000;
 
 const CLOUD_IPC_CHANNELS = Object.freeze({
   getState: 'cavalry-cloud:get-state',
@@ -71,8 +72,41 @@ function createCloudController(dependencies = {}) {
   let nativeRefreshQueued = false;
   let queuedNativeEvents = [];
   let connectionGeneration = 0;
+  let statusRequest = 0;
+  let libraryRequest = 0;
+  let appliedStatusRequest = 0;
+  let appliedLibraryRequest = 0;
   let connectionChangeInProgress = false;
   let libraryRefreshTimer = null;
+  let libraryRetryAt = 0;
+  let lastLibraryCheckAt = '';
+
+  function holdBackgroundRefresh(result) {
+    const seconds = result?.retryAfterSeconds;
+    if (Number.isFinite(seconds) && seconds > 0) {
+      libraryRetryAt = Math.max(libraryRetryAt, Date.now() + seconds * 1000);
+    }
+  }
+
+  // Opening the lid and bringing a window forward can produce several signals.
+  // Advance the existing timer only. A running check owns its next timer.
+  function requestForegroundCheck() {
+    if (
+      disposed ||
+      !libraryRefreshTimer ||
+      initializationPromise ||
+      connectionChangeInProgress ||
+      workbookMutationInProgress ||
+      stateError ||
+      Date.now() < libraryRetryAt
+    )
+      return;
+    const elapsed = Date.now() - Date.parse(lastLibraryCheckAt);
+    if (elapsed >= 0 && elapsed < FOREGROUND_MIN_INTERVAL_MS) return;
+    clearTimeout(libraryRefreshTimer);
+    libraryRefreshTimer = null;
+    scheduleLibraryRefresh(0);
+  }
 
   // CKSyncEngine push delivery is best-effort. The same serialized check also
   // bounds native receive latency while the app is open, and backs off failures.
@@ -88,19 +122,27 @@ function createCloudController(dependencies = {}) {
           generation === connectionGeneration &&
           !connectionChangeInProgress &&
           !workbookMutationInProgress &&
-          (details?.accountSource === 'browser' ||
-            (details?.accountSource === 'system' && account.status === 'available')) &&
+          (details?.accountSource === 'browser' || details?.accountSource === 'system') &&
           !details.syncPaused &&
           !details.accountSignedOut
         );
       };
       try {
-        if (connectionIsCurrent() && !initializationPromise) {
+        const source = dependencies.cloudKit?.details?.()?.accountSource;
+        const canCheckAccount =
+          source === 'browser' ||
+          ['available', 'temporarily_unavailable', 'could_not_determine'].includes(account.status);
+        if (
+          canCheckAccount &&
+          Date.now() >= libraryRetryAt &&
+          connectionIsCurrent() &&
+          !initializationPromise
+        ) {
           const previousSession = sessionGeneration;
           const previous = new Map(workbooks.map((entry) => [entry.id, entry.revision]));
-          await refreshStatus();
+          const status = await refreshStatus();
           if (!connectionIsCurrent()) return;
-          if (account.status === 'available') {
+          if (status?.ok && account.status === 'available' && Date.now() >= libraryRetryAt) {
             const owner = account.userId;
             const session = sessionGeneration;
             // Reauthentication may establish a fresh library during the status
@@ -139,7 +181,9 @@ function createCloudController(dependencies = {}) {
         }
       } finally {
         scheduleLibraryRefresh(
-          stateError ? LIBRARY_REFRESH_ERROR_INTERVAL_MS : LIBRARY_REFRESH_INTERVAL_MS
+          stateError || ['temporarily_unavailable', 'could_not_determine'].includes(account.status)
+            ? LIBRARY_REFRESH_ERROR_INTERVAL_MS
+            : LIBRARY_REFRESH_INTERVAL_MS
         );
       }
     }, delay);
@@ -179,7 +223,7 @@ function createCloudController(dependencies = {}) {
       return 'iCloud is temporarily unavailable. Cavalry will retry automatically.';
     }
     if (account.status === 'could_not_determine') {
-      return 'Cavalry could not determine the iCloud account status. Try Sync Now again.';
+      return 'Cavalry could not determine the iCloud account status. It will check again shortly.';
     }
     return '';
   }
@@ -195,6 +239,7 @@ function createCloudController(dependencies = {}) {
       workbooks: workbooks.map((workbook) => ({ ...workbook })),
       pendingCount,
       lastSyncAt,
+      lastLibraryCheckAt,
       ...(workbookSaveAcknowledgements.length ? { workbookSaveAcknowledgements } : {}),
       ...(dependencies.cloudKit?.details?.() || {}),
       error: accountMessage(),
@@ -228,6 +273,7 @@ function createCloudController(dependencies = {}) {
   function applyStatus(result) {
     statusChecked = true;
     if (!(result && result.ok)) {
+      holdBackgroundRefresh(result);
       stateError = text(result && result.error) || 'iCloud status is temporarily unavailable.';
       stateErrorCode = text(result && result.code, 96);
       stateErrorDetails = text(result && result.errorDetails, 1024);
@@ -251,11 +297,16 @@ function createCloudController(dependencies = {}) {
     const previousIdentity = `${cloudEnvironment}:${account.status}:${account.userId}`;
     const nextIdentity = `${nextCloudEnvironment}:${next.status}:${next.userId}`;
     if (previousIdentity !== nextIdentity) {
+      libraryRetryAt = 0;
       sessionGeneration += 1;
+      pendingCount = 0;
+      lastSyncAt = '';
+      lastLibraryCheckAt = '';
       workbooks = [];
       workbookChange = null;
       workbookSaveAcknowledgements = [];
     }
+    holdBackgroundRefresh(result);
     account = next;
     cloudEnvironment = nextCloudEnvironment;
     workbookSaveAcknowledgements = normalizeSaveAcknowledgements(
@@ -303,10 +354,23 @@ function createCloudController(dependencies = {}) {
     return true;
   }
 
+  // Native notifications, manual refreshes and the foreground check can overlap.
+  // Only let a response update its original account, and never replace a fresher
+  // completed read with a slower one.
+  function captureScope() {
+    const connection = connectionGeneration;
+    const session = sessionGeneration;
+    return () => !disposed && connection === connectionGeneration && session === sessionGeneration;
+  }
+
   async function refreshStatus() {
     const generation = connectionGeneration;
+    const request = ++statusRequest;
     const result = await workbookController.status();
-    if (!disposed && generation === connectionGeneration) applyStatus(result);
+    if (!disposed && generation === connectionGeneration && request > appliedStatusRequest) {
+      appliedStatusRequest = request;
+      applyStatus(result);
+    }
     return result;
   }
 
@@ -319,16 +383,21 @@ function createCloudController(dependencies = {}) {
         lastSyncAt
       };
     }
-    const generation = sessionGeneration;
-    const connection = connectionGeneration;
+    const isCurrent = captureScope();
+    const request = ++libraryRequest;
     const result = await workbookController.listWorkbooks({ refresh });
-    if (
-      !disposed &&
-      generation === sessionGeneration &&
-      connection === connectionGeneration &&
-      account.status === 'available'
-    )
-      applyLibrary(result);
+    if (!isCurrent() || account.status !== 'available') return changedOwnerFailure();
+    if (request < appliedLibraryRequest) {
+      return { ok: true, workbooks: getState().workbooks, pendingCount, lastSyncAt };
+    }
+    appliedLibraryRequest = request;
+    holdBackgroundRefresh(result);
+    // A cache read, a failed fetch with cached results and a successful upload
+    // all say nothing about how recently we checked other devices for edits.
+    if (refresh && result.ok && !result.error && !result.errorCode) {
+      lastLibraryCheckAt = new Date().toISOString();
+    }
+    applyLibrary(result);
     return result;
   }
 
@@ -550,6 +619,7 @@ function createCloudController(dependencies = {}) {
         state: getState()
       };
     }
+    const isCurrent = captureScope();
     workbookMutationInProgress = true;
     return (async () => {
       try {
@@ -557,7 +627,9 @@ function createCloudController(dependencies = {}) {
           ...(payload || {}),
           expectedAccountId: account.userId
         });
+        if (!isCurrent()) return changedOwnerFailure();
         await refreshLibrary({ refresh: false });
+        if (!isCurrent()) return changedOwnerFailure();
         return { ...result, state: broadcastState() };
       } finally {
         workbookMutationInProgress = false;
@@ -567,6 +639,7 @@ function createCloudController(dependencies = {}) {
 
   async function downloadWorkbook(payload) {
     if (ownerMismatch(payload) || connectionChangeInProgress) return changedOwnerFailure();
+    const isCurrent = captureScope();
     const result = await workbookController.downloadWorkbook({
       ...(payload || {}),
       expectedAccountId: account.userId
@@ -575,16 +648,20 @@ function createCloudController(dependencies = {}) {
     // listing. Refresh the native-cache projection before returning so a stale
     // lower revision can be repaired without the renderer pretending it is
     // already synced.
+    if (!isCurrent()) return changedOwnerFailure();
     if (result && result.ok) await refreshLibrary({ refresh: false });
+    if (!isCurrent()) return changedOwnerFailure();
     return { ...result, state: getState() };
   }
 
   async function downloadConflictPackage(payload) {
     if (ownerMismatch(payload) || connectionChangeInProgress) return changedOwnerFailure();
+    const isCurrent = captureScope();
     const result = await workbookController.downloadConflictPackage({
       ...(payload || {}),
       expectedAccountId: account.userId
     });
+    if (!isCurrent()) return changedOwnerFailure();
     return { ...result, state: getState() };
   }
 
@@ -610,12 +687,17 @@ function createCloudController(dependencies = {}) {
       !statusChecked
     )
       return;
+    const isCurrent = captureScope();
     const events = queuedNativeEvents.length ? queuedNativeEvents : [{}];
     queuedNativeEvents = [];
     nativeRefreshQueued = false;
     const operation = (async () => {
       if (events.some((event) => event.reason === 'account_changed')) await refreshStatus();
       if (account.status === 'available') await refreshLibrary({ refresh: false });
+      if (!isCurrent()) {
+        if (!disposed && !connectionChangeInProgress) broadcastState();
+        return;
+      }
       events.forEach((event) => {
         noteWorkbookChange(event);
         broadcastState();
@@ -624,6 +706,7 @@ function createCloudController(dependencies = {}) {
     nativeRefreshPromise = operation;
     void operation
       .catch((error) => {
+        if (!isCurrent()) return;
         stateError = text(error && error.message) || 'iCloud state could not be refreshed.';
         stateErrorCode = 'cloud_state_refresh_failed';
         stateErrorDetails = '';
@@ -669,7 +752,12 @@ function createCloudController(dependencies = {}) {
     handlersRegistered = true;
     ipcMain.handle(
       CLOUD_IPC_CHANNELS.getState,
-      trusted(async () => ({ ok: true, state: await initializedState() }))
+      trusted(async (payload) => {
+        if (statusChecked && payload.foreground === true && !ownerMismatch(payload)) {
+          requestForegroundCheck();
+        }
+        return { ok: true, state: await initializedState() };
+      })
     );
     ipcMain.handle(CLOUD_IPC_CHANNELS.listWorkbooks, trusted(listWorkbooks));
     ipcMain.handle(CLOUD_IPC_CHANNELS.setConnection, trusted(setConnection));

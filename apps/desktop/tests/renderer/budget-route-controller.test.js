@@ -60,6 +60,49 @@ function expectSerializable(value) {
 }
 
 describe('budget route model', () => {
+  it('keeps legacy plans separate for the same month and limits the editor to the selected total', () => {
+    const workbook = makeBudgetWorkbook();
+    workbook.sheets.push({
+      ...workbook.sheets[0],
+      id: 'other-june',
+      name: 'Alternate',
+      budgets: [{ categoryId: 'food', planned: 320 }]
+    });
+    const { monthlyPlans, summary, range } = buildBudgetRouteModel(
+      workbook,
+      {},
+      { currentDate: FIXED_DATE }
+    );
+    expect(summary.totalBudget).toBe(800);
+    expect(monthlyPlans.map((plan) => plan.id)).toEqual(['sheet-june', 'other-june']);
+    const controller = createBudgetController({ currentDate: FIXED_DATE });
+    const change = controller.handleAction(
+      {
+        type: 'set-budget-range',
+        payload: {
+          sheetId: 'other-june',
+          rangeStart: range.start,
+          rangeEnd: range.end
+        }
+      },
+      { workbook }
+    );
+    const viewState = change.events[0].payload;
+    expect(viewState).toEqual({ sheetId: 'other-june', range });
+    const model = buildBudgetRouteModel(workbook, viewState, { currentDate: FIXED_DATE });
+    expect(model.summary.totalBudget).toBe(320);
+    expect(model.summary.spent).toBe(summary.spent);
+    expect(model.sheet.id).toBe('other-june');
+    expect(model.categoryOptions.find((entry) => entry.id === 'food').planned).toBe(320);
+    const nextMonth = buildBudgetRouteModel(
+      workbook,
+      { ...viewState, range: { start: '2026-07-01', end: '2026-07-31' } },
+      { currentDate: FIXED_DATE }
+    );
+    expect(nextMonth.sheet.id).toBe('sheet-july');
+    expect(workbook.sheets).toHaveLength(3);
+  });
+
   it('builds a deterministic serializable empty-workbook model without mutation', () => {
     const workbook = makeEmptyWorkbook();
     const original = cloneFixture(workbook);

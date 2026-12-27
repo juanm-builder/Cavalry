@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildCategoryActivity,
   buildCategoryRouteViewModel,
   buildCategorySelectorOptions,
   getCategoryViewItems
@@ -113,5 +114,101 @@ describe('category view model service', () => {
       categories: []
     });
     expect(categorySelectorValues(makeWorkbook(), { template: 'not_real' })).toEqual(['food']);
+  });
+});
+
+describe('category activity across devices', () => {
+  const workbook = {
+    currency: 'PHP',
+    accounts: [],
+    categories: [
+      { id: 'meals', type: 'expense' },
+      { id: 'old', type: 'expense', isActive: false },
+      { id: 'salary', type: 'income' },
+      { id: 'savings', type: 'savings' },
+      { id: 'card', type: 'debt' }
+    ],
+    transactions: [
+      {
+        id: 'receipt',
+        date: '2026-08-01',
+        template: 'expense_paid',
+        categoryId: 'old',
+        categorySplits: [
+          { categoryId: 'old', amount: 1 },
+          { categoryId: 'meals', amount: 2 }
+        ],
+        amount: 3,
+        baseAmount: 10,
+        currency: 'USD'
+      },
+      {
+        id: 'return',
+        date: '2026-08-02',
+        template: 'merchant_refund',
+        categoryId: 'meals',
+        amount: 1,
+        baseAmount: 1
+      },
+      {
+        id: 'salary',
+        date: '2026-08-03',
+        template: 'income_received',
+        categoryId: 'salary',
+        amount: 50,
+        baseAmount: 50
+      },
+      {
+        id: 'saved',
+        date: '2026-08-03',
+        eventKind: 'savings_contribution',
+        categoryId: 'savings',
+        amount: 5,
+        baseAmount: 5
+      },
+      {
+        id: 'debt',
+        date: '2026-08-03',
+        eventKind: 'debt_principal_payment',
+        template: 'debt_payment',
+        categoryId: 'card',
+        amount: 4,
+        baseAmount: 4
+      },
+      {
+        id: 'next',
+        date: '2026-09-30',
+        template: 'expense_paid',
+        categoryId: 'meals',
+        amount: 100,
+        baseAmount: 100
+      }
+    ]
+  };
+  it('counts each split cent once, deducts refunds, and compares like categories even if one is hidden', () => {
+    const { rows, totals } = buildCategoryActivity(workbook, { rangeEnd: '2026-08-31' });
+    expect(totals).toEqual({ expense: 9, income: 50, savings: 5, debt: 4, outgoing: 18 });
+    expect(rows).toMatchObject([
+      { id: 'meals', spent: 5.67, percent: 63, shareLabel: 'spending' },
+      { id: 'old', spent: 3.33, percent: 37, shareLabel: 'spending' },
+      { id: 'salary', percent: 100, shareLabel: 'income' },
+      { id: 'savings', amountTone: 'good', percent: 100, shareLabel: 'savings' },
+      { id: 'card', amountTone: 'good', percent: 100, shareLabel: 'debt payments' }
+    ]);
+  });
+  it('distinguishes a net refund from new spending and omits activity outside the period', () => {
+    const result = buildCategoryActivity(workbook, {
+      rangeStart: '2026-08-02',
+      rangeEnd: '2026-08-02'
+    });
+    expect(result.totals.outgoing).toBe(-1);
+    expect(result.rows[0]).toMatchObject({
+      spent: -1,
+      amountTone: 'good',
+      activityLabel: 'Refunded',
+      percent: 100,
+      shareLabel: 'expense activity'
+    });
+    expect(result.rows.slice(1).every((row) => row.percent === 0)).toBe(true);
   });
 });

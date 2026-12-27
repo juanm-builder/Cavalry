@@ -13,6 +13,26 @@ const RETAINED_COPIES = 30;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const missing = (error) => error?.code === 'ENOENT';
 
+// Only the local recovery index may carry this hint. Portable workbooks and
+// older recovery copies never confer permission to resume a cloud write.
+function normalizeHandoff(value) {
+  if (
+    !value ||
+    typeof value.accountId !== 'string' ||
+    !value.accountId.trim() ||
+    value.accountId.length > 256 ||
+    !['Development', 'Production'].includes(value.cloudEnvironment) ||
+    !Number.isSafeInteger(value.baseRevision) ||
+    value.baseRevision < 1
+  )
+    return null;
+  return {
+    accountId: value.accountId,
+    cloudEnvironment: value.cloudEnvironment,
+    baseRevision: value.baseRevision
+  };
+}
+
 export function nativeCloudKitRecoverySources(userDataDir, homeDir) {
   const applicationSupport = path.join(homeDir, 'Library', 'Application Support');
   // Test/development overrides must never discover the user's real libraries.
@@ -125,15 +145,20 @@ export function createWorkbookRecoveryStore({
       new Set(history.revisions).size !== history.revisions.length
     )
       throw new Error('Invalid workbook recovery ordering.');
-    return history.revisions;
+    return history;
   }
 
   async function readLatest(key) {
     const available = await copies(key);
     let failure = null;
     let revisions;
+    let handoff;
     try {
-      revisions = await readHistory(key);
+      const history = await readHistory(key);
+      revisions = history?.revisions;
+      if (history?.handoff?.content === revisions?.[0]) {
+        handoff = normalizeHandoff(history?.handoff);
+      }
       if (!revisions) throw new Error('Workbook recovery ordering is missing.');
     } catch (error) {
       // An mtime cannot prove which save was acknowledged. Unordered copies
@@ -169,6 +194,7 @@ export function createWorkbookRecoveryStore({
           ok: true,
           recovery: true,
           recoveredFromHistory: Boolean(failure),
+          ...(handoff && !failure ? { syncHandoff: handoff } : {}),
           text,
           savedAt: candidate.savedAt,
           fileName: `${decoded.workbook.name}.html`,
@@ -306,7 +332,7 @@ export function createWorkbookRecoveryStore({
     return [...found.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
 
-  async function saveSnapshot(text) {
+  async function saveSnapshot(text, syncHandoff) {
     if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_BYTES)
       throw new Error('Workbook exceeds the local recovery size limit.');
     const decoded = deserializeWorkbookFromFile(text, { rejectInvalid: true });
@@ -318,13 +344,27 @@ export function createWorkbookRecoveryStore({
     // Missing ordering starts a new known history; pre-existing unindexed files
     // are preserved. Damaged ordering is recovered through load/open, never
     // silently replaced by an ordinary save.
-    const previous = (await readHistory(key)) || [];
+    const historyRecord = await readHistory(key);
+    const previous = historyRecord?.revisions || [];
+    const hint =
+      syncHandoff === 'retain' && historyRecord?.handoff?.content === revision
+        ? historyRecord.handoff
+        : syncHandoff;
+    const handoff = normalizeHandoff(hint);
     const revisions = [revision, ...previous.filter((entry) => entry !== revision)].slice(
       0,
       RETAINED_COPIES
     );
     await writeAtomic(target, text);
-    await writeAtomic(historyPath(key), JSON.stringify({ version: 1, key, revisions }));
+    await writeAtomic(
+      historyPath(key),
+      JSON.stringify({
+        version: 1,
+        key,
+        revisions,
+        ...(handoff ? { handoff: { ...handoff, content: revision } } : {})
+      })
+    );
     await writeAtomic(activePath, JSON.stringify({ version: 1, key }));
     const savedAt = (await fileSystem.stat(target)).mtime.toISOString();
     // Prune only previously indexed revisions after every durable commit.
@@ -439,7 +479,7 @@ export function createWorkbookRecoveryStore({
         await writeAtomic(activePath, JSON.stringify({ version: 1, key: null }));
         return { ok: true };
       }),
-    save: (text) => ordered(() => saveSnapshot(text)),
+    save: (text, syncHandoff) => ordered(() => saveSnapshot(text, syncHandoff)),
     recover: (text) => ordered(() => recoveredCopy({ text }))
   };
 }

@@ -1,0 +1,390 @@
+/* Keep the five settings destinations within reach while reading or editing a
+   long workbook. Fields and unsaved edits remain mounted when changing tabs. */
+.settings-shell[data-workspace] .settings-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: clamp(22px, 3.3cqi, 52px);
+  align-items: start;
+  margin: 0;
+  max-width: 1300px;
+  padding-top: var(--ws-gap);
+}
+.settings-shell[data-workspace] .settings-section-nav {
+  padding: 0;
+  position: sticky;
+  top: calc(var(--topbar-height) + 16px);
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  max-width: 100%;
+}
+.settings-section-nav [role='tablist'] {
+  gap: 4px;
+}
+.settings-shell[data-workspace] .settings-section-nav [role='tab'] {
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: none;
+  padding: 11px;
+  font: 550 13px/1.35 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ws-ink);
+}
+.settings-section-nav [role='tab'] .settings-section-nav-copy {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+  min-width: 0;
+}
+.settings-section-nav [role='tab'] .settings-section-nav-copy strong {
+  color: inherit;
+  font: 600 13px/1.3 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.settings-section-nav [role='tab'] .settings-section-nav-copy small {
+  color: var(--ws-muted);
+  font: 400 11.5px/1.3 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.settings-shell[data-workspace] .settings-section-nav [role='tab']:hover {
+  background: var(--ws-quiet);
+}
+.settings-shell[data-workspace] .settings-section-nav [role='tab'][aria-selected='true'] {
+  color: var(--ws-link);
+  background: var(--ws-wash);
+}
+.settings-shell .settings-section-nav [role='tab'] .settings-section-nav-icon {
+  color: inherit;
+  background: none;
+  font-size: 16px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+.settings-content :is(.settings-tab-panel, .settings-content-stack, .settings-cloud-workspace) {
+  gap: 20px;
+  min-width: 0;
+}
+.settings-content .settings-tab-panel[hidden] {
+  display: none;
+}
+.settings-shell[data-workspace] .settings-content .settings-card {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 5px 0 18px;
+  background: none;
+  box-shadow: none;
+  border: none;
+  border-bottom: 1px solid var(--ws-rule);
+  border-radius: 0;
+}
+.settings-content .settings-card .settings-card-header {
+  gap: 10px;
+  padding: 0;
+  border: none;
+  margin: 0;
+  min-height: 0;
+}
+.settings-content .settings-card .settings-card-heading {
+  gap: 9px;
+  align-items: center;
+}
+.settings-content .settings-card-header .settings-card-heading h3 {
+  font: 670 16px/1.4 var(--ws-face);
+  letter-spacing: -0.025em;
+  text-transform: none;
+  color: var(--ws-ink);
+}
+.settings-content .settings-card .settings-card-icon {
+  background: var(--ws-wash);
+  color: var(--ws-link);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex: 0 0 28px;
+}
+.settings-content .settings-card-icon .cavalry-glyph {
+  font-size: 15px;
+}
+.settings-shell
+  .settings-card
+  :is(
+    .settings-status-pill,
+    .settings-status-item,
+    .settings-detail-item,
+    .settings-setting-copy,
+    .settings-inline-message,
+    .settings-cloud-workbook-copy
+  ) {
+  font-family: var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.settings-shell .settings-card .settings-status-pill {
+  border: none;
+  font: 550 11.5px/1.4 var(--ws-face);
+  padding: 3px 8px;
+  border-radius: 10px;
+}
+.settings-shell .settings-card .settings-status-pill.neutral {
+  background: var(--ws-quiet);
+  color: var(--ws-muted);
+}
+.settings-shell .settings-card .settings-status-pill.good {
+  background: color-mix(in srgb, var(--ws-green) 8%, var(--ws-paper));
+  color: var(--ws-green);
+}
+.settings-content .settings-card .field {
+  gap: 4px;
+}
+.settings-content .settings-card .field > label {
+  color: var(--ws-muted);
+  font: 550 12px/1.35 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.settings-content
+  .settings-card
+  .field
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']) {
+  padding: 7px 10px;
+  height: 35px;
+}
+.settings-content .settings-card .field .cavalry-select-trigger {
+  min-height: 35px;
+}
+.settings-content .settings-workbook-name-form {
+  max-width: 650px;
+  width: 100%;
+  gap: 8px;
+}
+.settings-content .settings-detail-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  margin: 0;
+  padding: 12px 14px;
+  gap: 16px;
+  background: var(--ws-quiet);
+  border-radius: 8px;
+}
+.settings-content .settings-detail-list .settings-detail-item {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  border: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font: 400 13px/1.4 var(--ws-face);
+}
+.settings-content .settings-detail-item dt {
+  font: 500 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+}
+.settings-content .settings-detail-item dd {
+  padding: 0;
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.settings-content .settings-rate-row,
+.settings-content .settings-setting-row {
+  padding: 6px 0;
+  min-height: 0;
+  gap: 14px;
+  border-color: var(--ws-hair);
+}
+.settings-content .settings-setting-copy strong {
+  font: 620 13px/1.35 var(--ws-face);
+}
+.settings-content .settings-setting-copy p,
+.settings-content .settings-counterparty-copy small {
+  color: var(--ws-muted);
+  font: 400 12px/1.4 var(--ws-face);
+  overflow-wrap: anywhere;
+}
+.settings-content .settings-counterparty-form {
+  background: var(--ws-quiet);
+  border: 1px solid var(--ws-hair);
+  border-radius: 8px;
+  padding: 12px;
+  gap: 10px;
+}
+.directory-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.directory-tools .register-search {
+  flex: 1;
+  max-width: 420px;
+}
+.settings-content .settings-counterparty-list {
+  max-height: min(58vh, 460px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 4px;
+  scroll-padding-block: 8px;
+}
+.settings-content .settings-counterparty-list .settings-counterparty-item {
+  min-height: var(--ws-row);
+  padding: 9px 4px;
+  gap: 12px;
+  border-color: var(--ws-hair);
+}
+.settings-counterparty-list .settings-counterparty-copy strong {
+  font: 600 13px/1.35 var(--ws-face);
+  color: var(--ws-ink);
+}
+.settings-counterparty-list .settings-counterparty-avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  background: var(--ws-quiet);
+  color: var(--ws-muted);
+}
+.settings-content .settings-counterparty-list .settings-row-action {
+  padding: 5px 8px;
+  color: var(--ws-muted);
+  background: none;
+  border-color: transparent;
+}
+.settings-content .appearance-theme-grid {
+  gap: 10px;
+}
+.settings-content .appearance-theme-card {
+  padding: 14px;
+  gap: 12px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-rule);
+  border-radius: 9px;
+}
+.settings-content .appearance-theme-card:has(input:checked) {
+  background: var(--ws-wash);
+  border-color: var(--ws-link);
+}
+.settings-content .appearance-theme-copy strong {
+  font: 600 14px/1.35 var(--ws-face);
+}
+.settings-content .appearance-theme-copy small {
+  font: 400 12px/1.4 var(--ws-face);
+  color: var(--ws-muted);
+}
+.settings-content :is(.segmented-control, .settings-input-suffix, .advisor-api-key-control) {
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.settings-content
+  :is(.settings-input-suffix, .field .advisor-api-key-control)
+  input:not([type='checkbox'], [type='radio']) {
+  border: 0;
+}
+.settings-content .segmented-control button {
+  font: 550 12px/1.35 var(--ws-face);
+  text-transform: none;
+  letter-spacing: 0;
+  min-height: 30px;
+}
+.settings-content
+  :is(
+    .advisor-copilot-status,
+    .settings-cloud-current,
+    .settings-cloud-account,
+    .settings-cloud-workbook-row,
+    .settings-cloud-autosave,
+    .settings-status-list,
+    .settings-status-item,
+    .settings-file-summary,
+    .settings-cloud-account-reference,
+    .settings-cloud-confirmation
+  ) {
+  border-color: var(--ws-hair);
+  box-shadow: none;
+}
+.settings-content
+  :is(
+    .settings-cloud-account-copy,
+    .settings-cloud-current-copy,
+    .settings-cloud-workbook-copy,
+    .settings-cloud-account-reference-value
+  )
+  :is(p, small) {
+  font: 400 12.5px/1.45 var(--ws-face);
+  color: var(--ws-muted);
+}
+.settings-content .settings-setting-copy :is(p, small),
+.settings-content .settings-cloud-account-notice {
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.settings-content .settings-card.settings-danger-zone {
+  padding: 15px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ws-red) 25%, var(--ws-paper));
+  background: color-mix(in srgb, var(--ws-red) 4%, var(--ws-paper));
+}
+.settings-content .settings-danger-zone .settings-card-icon {
+  color: var(--ws-red);
+  background: none;
+}
+@container ledger-workspace (width < 1000px) {
+  .settings-shell[data-workspace] .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .settings-shell[data-workspace] .settings-section-nav {
+    position: relative;
+    top: 0;
+  }
+  .settings-shell .settings-section-nav [role='tablist'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .settings-shell[data-workspace] .settings-section-nav [role='tab'] {
+    width: auto;
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .settings-shell .settings-section-nav .settings-section-nav-copy small {
+    display: none;
+  }
+}
+@container ledger-workspace (width < 700px) {
+  .settings-content .settings-counterparty-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  }
+  .settings-content .settings-setting-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .settings-content .appearance-theme-grid {
+    grid-template-columns: 1fr;
+  }
+}

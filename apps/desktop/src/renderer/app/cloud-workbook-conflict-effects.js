@@ -9,7 +9,13 @@ import {
   readCloudWorkbookSyncState,
   writeCloudWorkbookSyncState
 } from './cloud-workbook-sync-state.js';
-import { asObject, asRevision, asString, stateFromResult } from './cloud-workbook-model.js';
+import {
+  asObject,
+  asRevision,
+  cloudRevisionRegressed,
+  asString,
+  stateFromResult
+} from './cloud-workbook-model.js';
 
 /**
  * Owns the two passive conflict-recovery protocols: upgrading reviews written
@@ -77,7 +83,7 @@ export function useCloudWorkbookConflictEffects({
       return;
     }
     const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, cloudUserId, localWorkbookId);
-    if (syncState.revision && remote.revision < syncState.revision) {
+    if (cloudRevisionRegressed(remote, syncState)) {
       // A recreated/rolled-back record is not a legacy content conflict. Keep
       // the durable anchor latched until the user explicitly chooses a copy.
       return;
@@ -177,7 +183,7 @@ export function useCloudWorkbookConflictEffects({
     const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, cloudUserId, localWorkbookId);
     if (
       !remote ||
-      (syncState.revision && remote.revision < syncState.revision) ||
+      cloudRevisionRegressed(remote, syncState) ||
       remote.conflictNotice ||
       !syncState.conflictNoticeId ||
       !syncState.conflictRemoteRevision ||

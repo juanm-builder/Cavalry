@@ -1,15 +1,25 @@
 import React from 'react';
+import { formatUiDateTime } from '../../shared/date-format.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 
 export function TransactionCell({ cell }) {
   const data = cell && typeof cell === 'object' ? cell : {};
   const className = data.className || 'transaction-cell';
+  if (data.field === 'date' && data.value) {
+    return (
+      <td className={className}>
+        <time dateTime={data.value}>{formatUiDateTime(data.value)}</time>
+      </td>
+    );
+  }
   if (data.kind === 'entity') {
     return (
       <td className={className}>
         <div className="entity-cell inline-entity-cell transaction-entity-cell">
           <span>
-            <PrivateValue as="strong">{data.value || ''}</PrivateValue>
+            <PrivateValue as="strong" title={data.value}>
+              {data.value || ''}
+            </PrivateValue>
             <PrivateValue as="small" className="transaction-origin-line">
               {data.subtitle || ''}
               {data.isAiOrigin ? (

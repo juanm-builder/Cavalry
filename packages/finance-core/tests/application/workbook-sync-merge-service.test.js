@@ -6,6 +6,10 @@ import {
   reconcileWorkbookSnapshots,
   shouldRefreshWorkbookConflictReview
 } from '../../src/application/workbook/workbook-sync-merge-service.js';
+import {
+  deserializeWorkbookFromFile,
+  serializeWorkbookForSave
+} from '../../src/application/workbook/workbook-persistence-service.js';
 import { cloneFixture, makeMinimalWorkbook } from '../fixtures/core-workbook-fixtures.js';
 
 function transaction(id, overrides = {}) {
@@ -27,6 +31,39 @@ function workbook(transactions = []) {
 }
 
 describe('workbook sync merge service', () => {
+  it('adopts a downloaded workbook with an unset layout without echoing it back to iCloud', () => {
+    const sample = workbook();
+    delete sample.settings.dashboardLayout;
+    const roundTrip = (book) =>
+      deserializeWorkbookFromFile(serializeWorkbookForSave(book).html).workbook;
+    const base = cloneFixture(roundTrip(sample));
+    const remote = roundTrip({ ...base, name: 'After a phone edit' });
+    const adopted = mergeWorkbookSnapshots({ base, local: cloneFixture(base), remote });
+    expect(adopted).toMatchObject({ ok: true, needsLocalSave: true, needsUpload: false });
+    const secondRead = mergeWorkbookSnapshots({ base: remote, local: adopted.workbook, remote });
+    expect(secondRead).toMatchObject({ ok: true, needsLocalSave: false, needsUpload: false });
+  });
+
+  it('keeps a real layout change and distinguishes an explicit null from an omitted value', () => {
+    const base = workbook();
+    delete base.settings.dashboardLayout;
+    const remote = cloneFixture(base);
+    remote.settings.dashboardLayout = undefined;
+    const local = cloneFixture(base);
+    local.settings.dashboardLayout = { panels: ['totals'] };
+    expect(mergeWorkbookSnapshots({ base, local, remote })).toMatchObject({
+      ok: true,
+      needsUpload: true,
+      workbook: { settings: { dashboardLayout: local.settings.dashboardLayout } }
+    });
+    local.settings.dashboardLayout = null;
+    expect(mergeWorkbookSnapshots({ base, local, remote })).toMatchObject({
+      ok: true,
+      needsUpload: true,
+      workbook: { settings: { dashboardLayout: null } }
+    });
+  });
+
   it('combines independent offline transaction additions', () => {
     const base = workbook([transaction('base')]);
     const local = cloneFixture(base);

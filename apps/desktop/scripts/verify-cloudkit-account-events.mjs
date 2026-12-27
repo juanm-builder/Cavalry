@@ -41,10 +41,14 @@ const accountHandler = source.slice(
 // selection are simulated; the tests intentionally do not contact any account.
 // Apple's contract says account events clear pending database/record changes:
 // https://developer.apple.com/documentation/cloudkit/cksyncengine-5sie5/event/accountchange
+const retryWindow = source.match(/private struct CloudRequestWindow \{[\s\S]*?\n\}/)?.[0];
+assert.ok(retryWindow, 'Missing production CloudRequestWindow');
 const fixture = readFileSync(
   path.join(project, 'scripts/cloudkit-account-event-tests.swift'),
   'utf8'
 )
+  .replace('// INSERT_PRODUCTION_WINDOW', retryWindow)
+  .replace('// INSERT_PRODUCTION_RESUME', extractMethod('resumeAfterAccountChange'))
   .replace('// INSERT_PRODUCTION_SEED', extractMethod('seedPendingChanges'))
   .replace('// INSERT_PRODUCTION_STOP', extractMethod('stopEngineForOwnerChange'))
   .replace('// INSERT_PRODUCTION_ACCOUNT_EVENT', accountHandler);

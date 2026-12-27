@@ -3,6 +3,7 @@ import {
   buildDashboardCategoryDrilldownViewModel,
   buildDashboardFlowDrilldownViewModel,
   createBudget as createCoreBudget,
+  makeEmptyBudgetSheet,
   editBudget as editCoreBudget
 } from '@cavalry/finance-core';
 import { buildBudgetRouteModel } from './budget-route-model.js';
@@ -250,7 +251,10 @@ function handleViewStateChange(payload) {
   }
   return success({
     type: BUDGET_EVENT_TYPES.viewStateChange,
-    payload: { range: { start: rangeStart, end: rangeEnd } }
+    payload: {
+      range: { start: rangeStart, end: rangeEnd },
+      ...(asString(payload.sheetId) ? { sheetId: asString(payload.sheetId) } : {})
+    }
   });
 }
 
@@ -361,7 +365,6 @@ function handleSaveBudget(payload, context, dependencies = {}) {
     if (!(year >= 1000 && year <= 9999 && month >= 1 && month <= 12)) {
       return failure('budget.save.month-invalid', 'Choose a valid budget month.');
     }
-    const monthIndex = month - 1;
     const monthKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
     const matchingSheets = asArray(workbook.sheets).filter(
       (candidate) => sheetMonthKey(workbook, candidate) === monthKey
@@ -381,24 +384,8 @@ function handleSaveBudget(payload, context, dependencies = {}) {
     }
     if (!sheet) {
       const requestedId =
-        typeof dependencies.createId === 'function'
-          ? asString(dependencies.createId('sheet'))
-          : `sheet-${monthKey}`;
-      let nextId = requestedId || `sheet-${monthKey}`;
-      let suffix = 2;
-      while (findById(workbook.sheets, nextId)) {
-        nextId = `sheet-${monthKey}-${suffix}`;
-        suffix += 1;
-      }
-      sheet = {
-        id: nextId,
-        name: monthKey,
-        monthKey,
-        monthIndex,
-        budgets: [],
-        budgetLineItems: [],
-        entries: []
-      };
+        typeof dependencies.createId === 'function' ? asString(dependencies.createId('sheet')) : '';
+      sheet = makeEmptyBudgetSheet(workbook, monthKey, requestedId);
       workbook.sheets.push(sheet);
       workbook.sheets.sort((left, right) => {
         const leftKey =

@@ -9,10 +9,13 @@ import { reconcileReviewedCloudWorkbookConflict } from './cloud-workbook-branch-
 import {
   asObject,
   asRevision,
+  cloudRevisionRegressed,
   asString,
   errorDetailsFromResult,
   errorMessageFromResult,
   isCloudWorkbookSyncError,
+  isQueuedDownload,
+  WAIT_FOR_ICLOUD,
   normalizeCloudState,
   normalizeConflictNotice,
   stateFromResult
@@ -287,7 +290,10 @@ export function useCloudWorkbookOperations({
                 error:
                   'The iCloud copy changed. Save this local workbook, then review the iCloud copy before uploading again.'
               };
-            } else if (syncState.revision && (!remote || remote.revision < syncState.revision)) {
+            } else if (
+              syncState.revision &&
+              (!remote || cloudRevisionRegressed(remote, syncState))
+            ) {
               const verified = await verifyRemoteWorkbookIntegrity({
                 userId,
                 workbookId: currentWorkbookId,
@@ -301,10 +307,11 @@ export function useCloudWorkbookOperations({
                   error:
                     'This workbook was removed from iCloud. Your Mac copy is safe. Choose Add to iCloud to relink it.'
                 };
-              } else if (!(verified && verified.ok)) {
+              } else if (!(verified && verified.ok) || verified.merged) {
                 result = verified;
               } else {
                 result = await reconcileWorkbookBranches({
+                  verifiedDownload: verified,
                   userId,
                   workbookId: currentWorkbookId,
                   localWorkbook: currentWorkbook,
@@ -490,6 +497,9 @@ export function useCloudWorkbookOperations({
               result = await invoke('downloadWorkbook', { workbookId });
             }
           }
+          if (openSyncContext?.resolvingConflict && isQueuedDownload(result)) {
+            result = WAIT_FOR_ICLOUD;
+          }
           if (result && result.ok && result.workbook) {
             let openedSaveStatus = 'cache';
             if (asString(result.workbook.id) !== workbookId) {
@@ -651,8 +661,9 @@ export function useCloudWorkbookOperations({
               revision,
               conflict: false,
               remoteDeleted: false,
-              baseRevision: revision,
-              baseWorkbook: result.workbook
+              ...(!isQueuedDownload(result)
+                ? { baseRevision: revision, baseWorkbook: result.workbook }
+                : {})
             });
           }
           updateWorkbookConflict(workbookId, false);
@@ -746,7 +757,9 @@ export function useCloudWorkbookOperations({
             ? 'Resolution saved and queued for iCloud.'
             : 'Changes reconciled and synced.',
           'retry-sync-state': 'iCloud sync recovered.',
-          open: 'iCloud workbook opened.',
+          open: isQueuedDownload(result)
+            ? 'Local copy opened. Waiting for iCloud to confirm the save.'
+            : 'iCloud workbook opened.',
           delete: result.pending
             ? 'Workbook removal queued for iCloud.'
             : 'Workbook removed from iCloud.'

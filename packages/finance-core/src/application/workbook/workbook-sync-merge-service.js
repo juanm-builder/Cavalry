@@ -19,11 +19,14 @@ function deepEqual(left, right) {
   }
   if (isPlainObject(left) || isPlainObject(right)) {
     if (!(isPlainObject(left) && isPlainObject(right))) return false;
-    const leftKeys = Object.keys(left).sort();
-    const rightKeys = Object.keys(right).sort();
+    // The portable file drops undefined object properties. A decoder can
+    // restore them (for example settings.dashboardLayout), which must not
+    // turn a clean download into a new write. Null is still an explicit value.
+    const leftKeys = Object.keys(left).filter((key) => left[key] !== undefined);
+    const rightKeys = Object.keys(right).filter((key) => right[key] !== undefined);
     return (
       leftKeys.length === rightKeys.length &&
-      leftKeys.every((key, index) => key === rightKeys[index] && deepEqual(left[key], right[key]))
+      leftKeys.every((key) => Object.hasOwn(right, key) && deepEqual(left[key], right[key]))
     );
   }
   return false;
@@ -524,6 +527,63 @@ function mergeAccountStatementChecks(base, local, remote) {
   return withMergedEntityBookkeeping({ ...account, statementChecks }, ...snapshots);
 }
 
+// A month can contain plans for many categories. Keep each category's direct
+// amount together with its itemized sources so a deletion cannot resurface a
+// hidden plan. Ambiguous legacy rows or structural changes still use sheet review.
+function mergeMonthlyPlans(base, local, remote, conflictPolicy) {
+  const snapshots = base ? [base, local, remote] : [local, remote];
+  const shell = (sheet) => ({ ...sheet, budgets: [], budgetLineItems: [] });
+  const lineCategories = new Map();
+  const keyed = [];
+  for (const sheet of snapshots) {
+    if (!entitiesEqual(shell(sheet), shell(local)) || !Array.isArray(sheet.budgets)) return null;
+    const groups = new Map();
+    for (const plan of sheet.budgets) {
+      const id = normalizedId(plan?.categoryId);
+      if (!id || groups.has(id)) return null;
+      groups.set(id, { id, plan, items: [] });
+    }
+    if (sheet.budgetLineItems !== undefined && !Array.isArray(sheet.budgetLineItems)) return null;
+    const seen = new Set();
+    for (const item of sheet.budgetLineItems || []) {
+      const id = normalizedId(item?.categoryId);
+      const key = normalizedId(item?.id);
+      if (!id || !key || seen.has(key)) return null;
+      if (lineCategories.has(key) && lineCategories.get(key) !== id) return null;
+      lineCategories.set(key, id);
+      seen.add(key);
+      if (!groups.has(id)) groups.set(id, { id, items: [] });
+      groups.get(id).items.push(item);
+    }
+    keyed.push([...groups.values()]);
+  }
+  if (!base) keyed.unshift([]);
+  const overlaps = [];
+  const rows = mergeIdCollection(
+    keyed[0],
+    keyed[1],
+    keyed[2],
+    'budgets',
+    overlaps,
+    null,
+    conflictPolicy
+  );
+  // Keep the existing review path for simultaneous edits to the same amount.
+  if (overlaps.length) return null;
+  const sheet = { ...local, budgets: rows.flatMap(({ plan }) => (plan ? [plan] : [])) };
+  if (snapshots.some((snapshot) => snapshot.budgetLineItems)) {
+    const positions = new Map((base?.budgetLineItems || []).map((item, i) => [item.id, i]));
+    sheet.budgetLineItems = rows
+      .flatMap(({ items }) => items)
+      .sort(
+        (a, b) =>
+          (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity) ||
+          normalizedId(a.id).localeCompare(normalizedId(b.id))
+      );
+  }
+  return withMergedEntityBookkeeping(sheet, ...snapshots);
+}
+
 function mergeIdCollection(
   base,
   local,
@@ -573,6 +633,14 @@ function mergeIdCollection(
       const account = mergeAccountStatementChecks(baseValue, localValue, remoteValue);
       if (account) {
         merged.set(id, account);
+        continue;
+      }
+    }
+
+    if (path === 'sheets' && localHas && remoteHas) {
+      const sheet = mergeMonthlyPlans(baseValue, localValue, remoteValue, conflictPolicy);
+      if (sheet) {
+        merged.set(id, sheet);
         continue;
       }
     }

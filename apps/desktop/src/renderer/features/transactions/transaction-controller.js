@@ -272,12 +272,18 @@ export function createTransactionControllerState(initialState = {}) {
 }
 
 function updateView(state, patch) {
+  // The view stores dates in dateRange. Clearing one boundary must replace
+  // the stored value too, or normalization will reinstate the old filter.
+  const dateRange = { ...(patch.dateRange ?? state.view.dateRange) };
+  if ('start' in patch) dateRange.start = patch.start;
+  if ('end' in patch) dateRange.end = patch.end;
   return {
     ...state,
     view: validateTransactionTableViewState({
       ...state.view,
       ...patch,
-      sort: patch && patch.sort ? patch.sort : state.view.sort
+      dateRange,
+      sort: patch.sort ?? state.view.sort
     })
   };
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
-import { formatMoney } from './category-route-utils.js';
+import { formatCategoryAmount } from './category-route-utils.js';
 
 export function CategoryPreview({ name, icon, color, onChange }) {
   return (
@@ -19,7 +19,9 @@ export function CategoryPreview({ name, icon, color, onChange }) {
   );
 }
 
-export function CategoryCreationPreview({ name, icon, color, currency, type }) {
+export function CategoryCreationPreview({ name, icon, color, currency, type, activity }) {
+  const count = activity?.transactionCount || 0;
+  const progress = Math.max(0, Math.min(100, Number(activity?.percent) || 0));
   return (
     <section className="category-live-preview" style={{ '--category-color': color }}>
       <div className="category-live-preview-heading">
@@ -32,15 +34,20 @@ export function CategoryCreationPreview({ name, icon, color, currency, type }) {
         </span>
         <div>
           <PrivateValue as="strong">{name.trim() || 'Your category'}</PrivateValue>
-          <PrivateValue as="b">{formatMoney(0, currency)}</PrivateValue>
+          <PrivateValue as="b" className={activity?.amountTone}>
+            {formatCategoryAmount(activity, currency)}
+          </PrivateValue>
         </div>
         <PrivateValue as="span" className="category-live-preview-type">
           {type.charAt(0).toUpperCase() + type.slice(1)}
         </PrivateValue>
-        <div className="category-live-preview-progress">
-          <span />
+        <div className="category-live-preview-progress" aria-hidden="true">
+          <span style={{ width: progress + '%' }} />
         </div>
-        <small>0 transactions</small>
+        <small>
+          {count} transaction{count === 1 ? '' : 's'}
+          {activity ? ' total' : ''}
+        </small>
       </div>
     </section>
   );

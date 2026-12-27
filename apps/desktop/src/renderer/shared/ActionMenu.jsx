@@ -25,9 +25,32 @@ export function ActionMenu({ className, children }) {
     function positionMenu() {
       const trigger = menu.getBoundingClientRect();
       const nav = rail?.getBoundingClientRect();
+      const register = menu.closest('.account-detail-card');
+      const bounds = register?.getBoundingClientRect();
+      const leftEdge = Math.max(
+        8,
+        bounds?.left || 0,
+        nav && nav.bottom > trigger.top && nav.width < window.innerWidth / 2 ? nav.right : 0
+      );
+      const rightEdge = Math.min(window.innerWidth - 8, bounds?.right || window.innerWidth);
+      const desiredLeft = Math.min(
+        Math.max(leftEdge, trigger.right - popover.offsetWidth),
+        rightEdge - popover.offsetWidth
+      );
+      popover.style.setProperty(
+        '--menu-inset',
+        `${Math.min(0, trigger.right - desiredLeft - popover.offsetWidth)}px`
+      );
       const bottomDock = nav && nav.right > trigger.left && nav.left < trigger.right;
-      const viewportBottom = bottomDock ? nav.top : window.innerHeight;
-      const viewportTop = Math.max(0, header?.getBoundingClientRect().bottom || 0);
+      const viewportBottom = Math.min(
+        bottomDock ? nav.top : window.innerHeight,
+        bounds?.bottom || Infinity
+      );
+      const viewportTop = Math.max(
+        0,
+        header?.getBoundingClientRect().bottom || 0,
+        bounds?.top || 0
+      );
       // An anchor scrolled with "nearest" can sit behind the fixed navigation.
       // Keep the menu itself inside the unobstructed part of the window.
       const belowAnchor = Math.max(viewportTop, trigger.bottom);

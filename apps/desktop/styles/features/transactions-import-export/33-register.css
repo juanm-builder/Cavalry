@@ -1,0 +1,328 @@
+.transactions-page[data-workspace] .ledger-figures {
+  padding-bottom: 12px;
+  row-gap: 8px;
+}
+.ledger-figures .ledger-scope {
+  grid-column: 1/-1;
+  color: var(--ws-muted);
+  font-size: 12px;
+  padding-inline: clamp(12px, 2.3cqi, 28px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.transactions-page[data-workspace] .transaction-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ws-gap);
+  margin: 0;
+}
+.transactions-page[data-workspace] .transaction-workspace.has-side-panel {
+  grid-template-columns: minmax(0, 1fr) clamp(288px, 29cqi, 360px);
+}
+[data-workspace] .transaction-register-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: visible;
+}
+.ledger-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-block: var(--ws-gap);
+}
+.ledger-controls .transaction-type-toolbar,
+.ledger-controls .transaction-filter-toolbar {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  margin: 0;
+  gap: 5px;
+  min-height: 0;
+  max-width: 100%;
+  width: auto;
+  box-shadow: none;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.ledger-controls .transaction-filter-toolbar {
+  flex: 1 1 380px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ledger-controls .transaction-filter-toolbar .transaction-search-control {
+  min-width: min(100%, 160px);
+  max-width: none;
+  flex: 1 1 135px;
+  margin-right: 3px;
+}
+.ledger-controls .transaction-filter-toolbar .btn {
+  min-width: 0;
+  min-height: var(--ws-control);
+  padding: 5px 9px;
+  height: auto;
+  white-space: nowrap;
+}
+.ledger-controls .transaction-filter-toolbar .btn[aria-expanded='true'] {
+  background: var(--ws-wash);
+  border-color: var(--ws-link);
+  color: var(--ws-link);
+}
+.ledger-controls .transaction-filter-toolbar .transaction-reset-button {
+  border-color: transparent;
+  color: var(--ws-link);
+}
+.ledger-controls .transaction-filter-toolbar .transaction-reset-button:disabled {
+  color: var(--ws-muted);
+}
+.ledger-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.ledger-context button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 8px;
+  color: var(--ws-link);
+  font: 550 12px/1.3 var(--ws-face);
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ws-wash);
+}
+.ledger-context button span {
+  font-weight: 400;
+  color: var(--ws-muted);
+}
+.ledger-context button .cavalry-glyph {
+  font-size: 12px;
+}
+.ledger-context button:hover {
+  text-decoration: underline;
+}
+.transactions-page .transaction-register-card .finance-table-shell {
+  padding: 0;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  margin: 0;
+  width: 100%;
+  overflow: auto;
+}
+.transactions-page .transaction-register-card .finance-table-shell table {
+  min-width: 550px;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0;
+}
+.transactions-page .transaction-register-card .transaction-table-with-balance table {
+  min-width: 670px;
+}
+.transactions-page .transaction-register-card .finance-table-shell :is(td, th) {
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 1px solid var(--ws-hair);
+  background: transparent;
+  letter-spacing: -0.01em;
+  font: 400 13px/1.35 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  height: var(--ws-row);
+}
+.transactions-page .transaction-register-card .finance-table-shell th {
+  height: auto;
+  text-transform: none;
+  color: var(--ws-muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--ws-rule);
+}
+.transactions-page .finance-table-shell tr :is(th, td):first-child {
+  width: 112px;
+  color: var(--ws-muted);
+}
+.transactions-page .finance-table-shell tr :is(th, td):nth-child(2) {
+  width: 28%;
+}
+.transactions-page .finance-table-shell tr :is(th, td).amount {
+  width: 18%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.transactions-page .transaction-table-with-balance tr :is(th, td).amount {
+  width: 16%;
+}
+.transactions-page .transaction-table-with-balance tr :is(th, td):nth-child(2) {
+  width: 21%;
+}
+.transactions-page .transaction-register-card .finance-table-shell td.amount {
+  font-weight: 650;
+}
+.transactions-page .transaction-register-card .finance-table-shell td.amount.good {
+  color: var(--ws-green);
+}
+.transactions-page .transaction-register-card .finance-table-shell td.amount.bad {
+  color: var(--ws-red);
+}
+.transactions-page .finance-table-shell .transaction-row {
+  background: transparent;
+}
+.transactions-page .finance-table-shell .transaction-row:hover {
+  background: var(--ws-quiet);
+}
+.transactions-page .finance-table-shell .transaction-row:is(:focus-visible, .transaction-selected) {
+  background: var(--ws-wash);
+  box-shadow: inset 3px 0 var(--ws-accent);
+}
+.transactions-page
+  .transaction-register-card
+  .finance-table-shell
+  .transaction-entity-cell
+  :is(strong, small) {
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  line-height: 1.32;
+  letter-spacing: 0;
+}
+.transactions-page .transaction-register-card .transaction-entity-cell strong {
+  font-size: 13.5px;
+  color: var(--ws-ink);
+  font-weight: 620;
+}
+.transactions-page .transaction-register-card .transaction-origin-line {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+.transactions-page .transaction-register-card .table-pagination {
+  padding: 14px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: none;
+  color: var(--ws-muted);
+}
+.transactions-page
+  .transaction-register-card
+  .table-pagination
+  :is(.table-page-copy, .rows-per-page) {
+  font: 400 12px/1.4 var(--ws-face);
+  text-transform: none;
+}
+.transactions-page[data-workspace] .transaction-side-panel {
+  position: sticky;
+  top: calc(var(--topbar-height) + 12px);
+  border: 1px solid var(--ws-rule);
+  border-radius: 10px;
+  box-shadow: none;
+  background: var(--ws-paper);
+  margin: var(--ws-gap) 0 0;
+  padding: 0;
+  max-height: calc(100dvh - var(--topbar-height) - 30px);
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  color: var(--ws-ink);
+}
+[data-workspace] .transaction-side-panel-header {
+  padding: 14px;
+  gap: 8px;
+  background: var(--ws-wash);
+  border-bottom: 1px solid var(--ws-rule);
+}
+[data-workspace] .transaction-side-panel-header h2 {
+  font: 650 17px/1.3 var(--ws-face);
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+[data-workspace]
+  :is(
+    .transaction-side-panel-content,
+    .transaction-detail-summary,
+    .transaction-detail-fields,
+    .transaction-side-panel-actions
+  ) {
+  padding: 14px;
+  gap: 12px;
+  border-color: var(--ws-hair);
+}
+[data-workspace] .transaction-detail-amount {
+  font: 700 clamp(22px, 2.6cqi, 30px)/1.15 var(--ws-number);
+  padding: 16px 14px 8px;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+[data-workspace]
+  .transaction-side-panel
+  :is(.transaction-detail-field, .ledger-range-heading)
+  :is(label, small, span) {
+  font-family: var(--ws-face);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-workspace] .transaction-detail-amount.good {
+  color: var(--ws-green);
+}
+[data-workspace] .transaction-detail-amount.bad {
+  color: var(--ws-red);
+}
+@container ledger-workspace (width < 925px) {
+  .transactions-page[data-workspace] .transaction-workspace.has-side-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transactions-page[data-workspace] .transaction-side-panel {
+    grid-row: 1;
+    position: relative;
+    top: 0;
+    max-height: 62dvh;
+    scroll-margin-top: calc(var(--topbar-height) + 10px);
+  }
+  .transactions-page .transaction-filter-panel .transaction-side-panel-content {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  }
+}
+.transactions-page .transaction-register-card .finance-table-shell tr > :first-child:is(td, th) {
+  width: 110px;
+  white-space: nowrap;
+  letter-spacing: 0;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.transactions-page .transaction-register-card .finance-table-shell tr > :nth-child(2):is(td, th) {
+  width: 26%;
+}
+.transactions-page .transaction-register-card .finance-table-shell tr > :is(td, th).amount {
+  width: 18%;
+  text-align: right;
+}
+.transactions-page
+  .transaction-register-card
+  .transaction-table-with-balance
+  tr
+  > :nth-child(2):is(td, th) {
+  width: 21%;
+}
+.transactions-page
+  .transaction-register-card
+  .transaction-table-with-balance
+  tr
+  > :is(td, th).amount {
+  width: 16%;
+}

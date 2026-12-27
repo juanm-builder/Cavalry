@@ -1,3 +1,4 @@
+import { WorkspaceHeader, WorkspaceFigure } from '../../shared/WorkspaceHeader.jsx';
 import { renderInBody } from '../../shared/render-in-body.js';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React from 'react';
@@ -18,6 +19,7 @@ import {
   TypeTabs,
   FilterSidePanel,
   InlineFilterToolbar,
+  LedgerFilterContext,
   useLedgerPanel
 } from './TransactionFilters.jsx';
 
@@ -39,56 +41,6 @@ function categoryTypeForTemplate(template) {
   return 'expense';
 }
 
-function PageHeader({ title, subtitle, children }) {
-  return (
-    <section className="page-header">
-      <div>
-        <PrivateValue as="h1">{title}</PrivateValue>
-        {subtitle ? (
-          <PrivateValue as="p" className="page-subtitle">
-            {subtitle}
-          </PrivateValue>
-        ) : null}
-      </div>
-      <PrivateValue as="div" className="page-actions">
-        {children}
-      </PrivateValue>
-    </section>
-  );
-}
-
-function StatCard({ label, value, subtitle, icon, tone, action, payload = {} }) {
-  const actions = useActionBindings();
-  const body = (
-    <>
-      <div className="finance-stat-copy">
-        <PrivateValue as="label">{label}</PrivateValue>
-        <PrivateValue as="b">{value}</PrivateValue>
-        <PrivateValue as="span">{subtitle || ''}</PrivateValue>
-      </div>
-      {icon ? <Icon className="finance-stat-icon" name={icon} /> : null}
-    </>
-  );
-  const className = `finance-stat-card ${tone || ''}${action ? ' finance-stat-action' : ''}`;
-  if (action) {
-    return (
-      <PrivateValue
-        as="button"
-        className={className}
-        type="button"
-        {...actions.action(action, payload)}
-      >
-        {body}
-      </PrivateValue>
-    );
-  }
-  return (
-    <PrivateValue as="article" className={className}>
-      {body}
-    </PrivateValue>
-  );
-}
-
 function TransactionTable({
   rows = [],
   emptyState,
@@ -97,25 +49,6 @@ function TransactionTable({
   showRunningBalance = false
 }) {
   const actions = useActionBindings();
-  const createBinding = actions.action('open-ledger-composer');
-
-  const createEntry = (
-    <button
-      aria-label="Create transaction"
-      className="transaction-create-entry"
-      type="button"
-      {...createBinding}
-    >
-      <span className="transaction-create-entry-icon">
-        <Icon name="add" />
-      </span>
-      <span>
-        <strong>Create transaction</strong>
-        <small>Record a new money movement</small>
-      </span>
-    </button>
-  );
-
   function openTransaction(row, event) {
     if (event.target.closest('button, details, summary, a, input, select')) return;
     actions.action('open-transaction-detail', { transactionId: row.id }).onClick?.(event);
@@ -124,7 +57,6 @@ function TransactionTable({
   if (!rows.length) {
     return (
       <PrivateValue as="div" className="transaction-empty-register">
-        {createEntry}
         <div className="empty-state compact-empty" role="status">
           <PrivateValue as="strong">
             {emptyState || 'No transactions match this view.'}
@@ -149,11 +81,6 @@ function TransactionTable({
           </tr>
         </thead>
         <tbody>
-          <tr className="transaction-create-row">
-            <PrivateValue as="td" colSpan={showRunningBalance ? 6 : 5}>
-              {createEntry}
-            </PrivateValue>
-          </tr>
           {rows.map((row) => (
             <tr
               key={row.id}
@@ -977,8 +904,8 @@ function TransactionRouteView({ model }) {
 
   return (
     <>
-      <section className="transactions-page" data-react-route="transactions">
-        <PageHeader title="Transactions">
+      <section className="transactions-page" data-workspace="" data-react-route="transactions">
+        <WorkspaceHeader icon="receipt_long" title="Transactions">
           <button className="btn" type="button" {...actions.action('export-workbook')}>
             <Icon name="download" />
             Export
@@ -991,25 +918,52 @@ function TransactionRouteView({ model }) {
             <Icon name="upload_file" />
             Import CSV
           </button>
-        </PageHeader>
-        <section className="summary-card-grid">
+          <button
+            aria-label="Create transaction"
+            className="btn btn-primary"
+            type="button"
+            {...actions.action('open-ledger-composer')}
+          >
+            <Icon name="add" /> Create transaction
+          </button>
+        </WorkspaceHeader>
+        <section className="workspace-figures ledger-figures" aria-label="All transaction types">
           {asArray(data.stats).map((card) => (
-            <StatCard key={card.id || card.label} {...card} />
+            <WorkspaceFigure
+              key={card.id || card.label}
+              {...card}
+              subtitle={null}
+              binding={card.action ? actions.action(card.action, card.payload || {}) : undefined}
+            />
           ))}
+          <PrivateValue as="p" className="ledger-scope">
+            <span>
+              {data.stats?.[0]?.subtitle || 'All dates'}
+              {data.filterType && data.filterType !== 'all' ? ' · Totals include all types' : ''}
+            </span>
+            {data.cashMovement && (
+              <span>
+                Cash in {data.cashMovement.incoming} · Cash out {data.cashMovement.outgoing}
+              </span>
+            )}
+          </PrivateValue>
         </section>
         <div className={`transaction-workspace${sidePanelOpen ? ' has-side-panel' : ''}`}>
           <section className="reference-card transaction-register-card">
-            <div className="transaction-type-toolbar">
-              <TypeTabs activeType={data.filterType || 'all'} />
+            <div className="ledger-controls">
+              <div className="transaction-type-toolbar">
+                <TypeTabs activeType={data.filterType || 'all'} />
+              </div>
+              <InlineFilterToolbar
+                activeFilterCount={data.activeFilterCount}
+                filterOpen={!detailOpen && Boolean(data.filterOpen)}
+                onToggleFilters={toggleFilters}
+                triggerRef={filterTriggerRef}
+                filters={data.filters}
+                options={data.filterOptions}
+              />
             </div>
-            <InlineFilterToolbar
-              activeFilterCount={data.activeFilterCount}
-              filterOpen={!detailOpen && Boolean(data.filterOpen)}
-              onToggleFilters={toggleFilters}
-              triggerRef={filterTriggerRef}
-              filters={data.filters}
-              options={data.filterOptions}
-            />
+            <LedgerFilterContext filters={data.filters} options={data.filterOptions} />
             <TransactionTable
               emptyState={data.emptyState}
               rows={asArray(data.rows)}

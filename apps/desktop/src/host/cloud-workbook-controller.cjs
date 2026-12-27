@@ -199,6 +199,9 @@ function nativeFailure(result, fallbackCode, fallbackMessage) {
       /^[a-z0-9-]{36}$/.test(source.saveOperationId)
         ? { saveOperationId: source.saveOperationId }
         : {}),
+      ...(Number.isFinite(source.retryAfterSeconds) && source.retryAfterSeconds > 0
+        ? { retryAfterSeconds: source.retryAfterSeconds }
+        : {}),
       ...(typeof source.retryable === 'boolean' ? { retryable: source.retryable } : {})
     }
   );
@@ -270,6 +273,9 @@ function createCloudWorkbookController(dependencies = {}) {
       errorDetails: text(result.errorDetails, 1024),
       errorOperation: text(result.errorOperation, 32),
       errorWorkbookId: text(result.errorWorkbookId, 128),
+      ...(Number.isFinite(result.retryAfterSeconds) && result.retryAfterSeconds > 0
+        ? { retryAfterSeconds: result.retryAfterSeconds }
+        : {}),
       retryable: result.retryable === true
     };
   }
@@ -361,6 +367,7 @@ function createCloudWorkbookController(dependencies = {}) {
     }
     const result = await request({
       operation: 'download',
+      ...(payload.refresh === true ? { refresh: true } : {}),
       workbookId,
       expectedAccountId: payload.expectedAccountId
     });
@@ -394,6 +401,16 @@ function createCloudWorkbookController(dependencies = {}) {
           'cloud_workbook_identity_mismatch',
           'The downloaded iCloud workbook identity did not match.'
         );
+      }
+      // While offline the native store can return the Mac's pending snapshot.
+      // Keep it available for opening, but never identify it as a server receipt.
+      if (result.pending === true || metadata.pending === true) {
+        return {
+          ok: true,
+          workbook: decoded.workbook,
+          metadata: { ...metadata, pending: true, inCloud: false },
+          pending: true
+        };
       }
       return { ok: true, workbook: decoded.workbook, metadata };
     } catch (_error) {

@@ -1,3 +1,5 @@
+import { WorkspaceHeader } from '../../shared/WorkspaceHeader.jsx';
+import { SearchField } from '../../shared/SearchField.jsx';
 import { SETTINGS_SECTIONS, SettingsSectionNav, SettingsTabPanel } from './SettingsNavigation.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import React, { useState } from 'react';
@@ -103,6 +105,17 @@ function EmptyState({ detail, icon = 'inbox', title }) {
 function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
   const actions = useActionBindings();
   const details = workbook.details || [];
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = term
+    ? counterparties.filter((person) =>
+        [person.name, person.note, person.kindLabel].some((value) =>
+          String(value || '')
+            .toLowerCase()
+            .includes(term)
+        )
+      )
+    : counterparties;
 
   return (
     <div className="settings-content-stack">
@@ -251,42 +264,62 @@ function WorkspacePanel({ counterparties, feedback, onAction, workbook }) {
         </form>
 
         {counterparties.length ? (
-          <ul className="settings-counterparty-list">
-            {counterparties.map((counterparty, index) => (
-              <li className="settings-counterparty-item" key={counterparty.id}>
-                <span className="settings-counterparty-avatar">
-                  <Icon name="person" />
-                </span>
-                <div className="settings-counterparty-copy">
+          <>
+            <div className="directory-tools">
+              <SearchField
+                className="directory-search"
+                label="Find people and merchants"
+                clearLabel="Clear directory search"
+                placeholder="Search by name, type or note"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onClear={() => setQuery('')}
+              />
+              <span role="status">
+                {term
+                  ? matches.length
+                    ? matches.length + ' of ' + counterparties.length
+                    : 'No matches'
+                  : ''}
+              </span>
+            </div>
+            <ul className="settings-counterparty-list" aria-label="People and merchants">
+              {matches.map((counterparty, index) => (
+                <li className="settings-counterparty-item" key={counterparty.id}>
+                  <span className="settings-counterparty-avatar">
+                    <Icon name="person" />
+                  </span>
+                  <div className="settings-counterparty-copy">
+                    <PrivateValue
+                      as="strong"
+                      id={`settings-person-${index}`}
+                      title={counterparty.name}
+                    >
+                      {counterparty.name}
+                    </PrivateValue>
+                    <PrivateValue as="small" title={counterparty.note}>
+                      {counterparty.note || 'No note'}
+                    </PrivateValue>
+                  </div>
+                  <StatusPill tone="neutral">{counterparty.kindLabel}</StatusPill>
                   <PrivateValue
-                    as="strong"
-                    id={`settings-person-${index}`}
-                    title={counterparty.name}
+                    as="button"
+                    aria-describedby={`settings-person-${index}`}
+                    aria-label="Archive counterparty"
+                    className="btn settings-row-action"
+                    title={'Archive ' + counterparty.name}
+                    type="button"
+                    {...actions.action('archive-counterparty', {
+                      counterpartyId: counterparty.id
+                    })}
                   >
-                    {counterparty.name}
+                    <Icon name="archive" />
+                    Archive
                   </PrivateValue>
-                  <PrivateValue as="small" title={counterparty.note}>
-                    {counterparty.note || 'No note'}
-                  </PrivateValue>
-                </div>
-                <StatusPill tone="neutral">{counterparty.kindLabel}</StatusPill>
-                <PrivateValue
-                  as="button"
-                  aria-describedby={`settings-person-${index}`}
-                  aria-label="Archive counterparty"
-                  className="btn settings-row-action"
-                  title={'Archive ' + counterparty.name}
-                  type="button"
-                  {...actions.action('archive-counterparty', {
-                    counterpartyId: counterparty.id
-                  })}
-                >
-                  <Icon name="archive" />
-                  Archive
-                </PrivateValue>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
           <EmptyState
             detail="Add one above to make transaction entry faster."
@@ -1004,13 +1037,8 @@ function SettingsRouteView({ model, onAction, chat }) {
   const feedbackFor = (sectionId) => (feedbackSection === sectionId ? feedback : {});
 
   return (
-    <section className="settings-shell" data-react-route="settings">
-      <header className="settings-page-header">
-        <div>
-          <h1>Settings</h1>
-        </div>
-      </header>
-
+    <section className="settings-shell" data-react-route="settings" data-workspace="">
+      <WorkspaceHeader title="Settings" icon="settings" />
       <div className="settings-layout">
         <SettingsSectionNav activeSection={activeSection} onSelect={setActiveSection} />
         <div className="settings-content">

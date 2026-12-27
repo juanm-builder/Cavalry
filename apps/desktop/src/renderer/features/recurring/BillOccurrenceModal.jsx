@@ -1,3 +1,4 @@
+import { StartBillingMonth } from './StartBillingMonth.jsx';
 import { renderInBody } from '../../shared/render-in-body.js';
 import React from 'react';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
@@ -5,6 +6,7 @@ import { PrivateValue } from '../../shared/PrivateValue.jsx';
 import { CavalryIcon } from '../../shared/CavalryIcon.jsx';
 import { useModalDismiss } from '../../shared/use-modal-dismiss.js';
 import {
+  canPost,
   getReconciliationPayload,
   getReconciliationTone,
   getRowReconciliation
@@ -27,7 +29,66 @@ function emit(onAction, type, payload = {}) {
   return typeof onAction === 'function' ? onAction({ type, payload }) : undefined;
 }
 
+function LinkedTransactions({ row, reconciliation, onAction }) {
+  return (
+    <section className="bill-detail-match">
+      <div className="bill-detail-match-heading">
+        <h4>Linked transactions ({reconciliation.entries.length})</h4>
+      </div>
+      {reconciliation.excessCopy && (
+        <PrivateValue as="p" className="bill-detail-partial">
+          {reconciliation.excessCopy} above the expected amount. Check for a duplicate.
+        </PrivateValue>
+      )}
+      {reconciliation.entries.map((entry, index) => (
+        <div className="bill-linked-entry" key={entry.id}>
+          <div className="bill-detail-transaction">
+            <CavalryIcon name="receipt_long" />
+            <div>
+              <PrivateValue as="strong">{entry.description || row.name}</PrivateValue>
+              <PrivateValue as="small">
+                {[transactionDate(entry.date), entry.accountName].filter(Boolean).join(' · ')}
+              </PrivateValue>
+            </div>
+            <PrivateValue as="strong" amount className="bill-detail-transaction-amount">
+              {entry.appliedCopy}
+              {entry.amountCopy !== entry.appliedCopy && <small>of {entry.amountCopy}</small>}
+            </PrivateValue>
+          </div>
+          <div className="bill-detail-review-actions">
+            {reconciliation.canUndo && (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                aria-label={`Undo match for entry ${index + 1}`}
+                onClick={() =>
+                  emit(
+                    onAction,
+                    'undo-recurring-transaction-match',
+                    getReconciliationPayload(row, { transaction: entry })
+                  )
+                }
+              >
+                Undo match
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => emit(onAction, 'open-transaction-detail', { transactionId: entry.id })}
+            >
+              View entry {index + 1}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function TransactionMatch({ row, reconciliation, onAction }) {
+  if (reconciliation.entries)
+    return <LinkedTransactions row={row} reconciliation={reconciliation} onAction={onAction} />;
   const transaction = reconciliation.transaction;
   if (!transaction) return null;
   const candidate = reconciliation.state === 'candidate';
@@ -61,7 +122,7 @@ function TransactionMatch({ row, reconciliation, onAction }) {
               .join(' · ')}
           </PrivateValue>
         </div>
-        <PrivateValue as="strong" className="bill-detail-transaction-amount">
+        <PrivateValue as="strong" amount className="bill-detail-transaction-amount">
           {transaction.amountCopy}
         </PrivateValue>
       </div>
@@ -121,7 +182,7 @@ function TransactionMatch({ row, reconciliation, onAction }) {
   );
 }
 
-export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
+export function BillOccurrenceModal({ row, onAction, onEdit, onClose, onPay }) {
   const dismiss = useModalDismiss(() => onClose(true), Boolean(row));
   if (!row) return null;
   const reconciliation = getRowReconciliation(row);
@@ -131,6 +192,13 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
   const status =
     reconciliation.statusLabel ||
     (row.status === 'Expected charge not recorded' ? 'Not recorded' : row.status);
+  const projected = row.sheetId === '';
+  const canRecord = typeof onPay === 'function' && canPost(row, reconciliation);
+  const charge =
+    row.expectedTransactionKind !== 'liability_payment' &&
+    (row.kind === 'subscription' || row.autoRenew || row.expectedTransactionKind === 'card_charge');
+  const account =
+    row.paymentMethod && row.paymentMethod !== 'Not set' ? row.paymentMethod : 'your account';
   const content = (
     <div className="modal-backdrop" data-modal-backdrop="true" onMouseDown={dismiss}>
       <PrivateValue
@@ -139,7 +207,7 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
         aria-modal="true"
         ref={manageDialogFocus}
         tabIndex={-1}
-        className="modal-card bill-occurrence-modal"
+        className="modal-card bill-occurrence-modal bills-dialog"
         role="dialog"
       >
         <div className="bill-detail-header">
@@ -149,9 +217,6 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
           />
           <div>
             <PrivateValue as="h3">{row.name}</PrivateValue>
-            <PrivateValue as="p">
-              {[row.frequency, row.paymentMethod].filter(Boolean).join(' · ')}
-            </PrivateValue>
           </div>
           <button
             aria-label="Close occurrence details"
@@ -164,16 +229,18 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
         </div>
         <div className="bill-detail-summary">
           <div>
-            <PrivateValue as="strong" className="bill-detail-amount">
+            <span className="bill-detail-label">Expected amount</span>
+            <PrivateValue as="strong" amount className="bill-detail-amount">
               {row.amountCopy || row.dueAmountCopy}
             </PrivateValue>
-            <span className="bill-detail-label">Expected amount</span>
           </div>
           <PrivateValue
             as="span"
             className={`bill-detail-status ${getReconciliationTone(reconciliation, row.tone)}`}
           >
-            {reconciliation.state === 'matched' ? <CavalryIcon name="check_circle" /> : null}
+            {reconciliation.state === 'matched' && !reconciliation.excessCopy ? (
+              <CavalryIcon name="check_circle" />
+            ) : null}
             {status}
           </PrivateValue>
         </div>
@@ -186,7 +253,20 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
             <dt>Category</dt>
             <PrivateValue as="dd">{row.categoryName || 'Uncategorized'}</PrivateValue>
           </div>
+          <div>
+            <dt>{row.kind === 'subscription' ? 'Billing cycle' : 'Frequency'}</dt>
+            <PrivateValue as="dd">{row.frequency || 'Not set'}</PrivateValue>
+          </div>
+          <div>
+            <dt>Payment method</dt>
+            <PrivateValue as="dd">{row.paymentMethod || 'Not set'}</PrivateValue>
+          </div>
         </dl>
+        {row.fxWarning ? (
+          <PrivateValue as="p" className="bill-detail-partial">
+            {row.fxWarning}
+          </PrivateValue>
+        ) : null}
         {reconciliation.state === 'partial' ? (
           <PrivateValue as="p" className="bill-detail-partial">
             {reconciliation.detail} recorded · {row.dueAmountCopy} remains
@@ -194,8 +274,19 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
         ) : null}
         {['matched', 'partial', 'candidate'].includes(reconciliation.state) ? (
           <TransactionMatch row={row} reconciliation={reconciliation} onAction={onAction} />
+        ) : projected ? (
+          <p className="bill-detail-unmatched">
+            <strong>Forecast only</strong>
+            Start this month to record a payment. This creates a blank plan and leaves the payment
+            unrecorded.
+          </p>
         ) : (
-          <p className="bill-detail-unmatched">No transaction recorded yet.</p>
+          <PrivateValue as="p" className="bill-detail-unmatched">
+            <strong>No transaction recorded yet.</strong>
+            {charge
+              ? `Check ${account} for this charge before recording it.`
+              : 'Record the payment once you’ve paid this bill.'}
+          </PrivateValue>
         )}
         {reconciliation.pendingCandidate ? (
           <TransactionMatch
@@ -205,13 +296,13 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
           />
         ) : null}
         <div className="bill-detail-footer">
-          <button className="btn" onClick={() => onEdit(row)} type="button">
+          <button className="btn btn-quiet" onClick={() => onEdit(row)} type="button">
             <CavalryIcon name="edit" />
             Edit recurring rule
           </button>
-          {linkedTransaction ? (
+          {linkedTransaction && !reconciliation.entries ? (
             <button
-              className="btn btn-primary"
+              className="btn"
               onClick={() =>
                 emit(onAction, 'open-transaction-detail', { transactionId: linkedTransaction.id })
               }
@@ -219,6 +310,16 @@ export function BillOccurrenceModal({ row, onAction, onEdit, onClose }) {
             >
               <CavalryIcon name="receipt_long" />
               View transaction
+            </button>
+          ) : null}
+          {projected &&
+            ['unmatched', 'partial'].includes(reconciliation.state) &&
+            !reconciliation.pendingCandidate && (
+              <StartBillingMonth date={row.dueDate} onAction={onAction} />
+            )}
+          {canRecord ? (
+            <button className="btn btn-primary" type="button" onClick={() => onPay(row)}>
+              {charge ? 'Record charge' : 'Record payment'}
             </button>
           ) : null}
         </div>

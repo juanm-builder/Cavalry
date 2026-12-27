@@ -58,10 +58,17 @@ function NativeCommandHarness() {
 }
 
 function PersistenceHarness() {
-  const { state, openWorkbook, saveWorkbook, saveWorkbookAs, scheduleWorkbookSave } =
+  const { state, setWorkbook, openWorkbook, saveWorkbook, saveWorkbookAs, scheduleWorkbookSave } =
     useWorkbookSession();
   return (
     <div>
+      <output aria-label="cloud-save-count">{state.save.localSaveSequence}</output>
+      <button type="button" onClick={() => setWorkbook({ ...state.workbook, name: 'New edit' })}>
+        Edit again
+      </button>
+      <button type="button" onClick={() => saveWorkbookAs(state.workbook)}>
+        Save a copy
+      </button>
       <output aria-label="persistence-workbook">{state.workbook?.name || ''}</output>
       <output aria-label="persistence-save-status">{state.save.status}</output>
       <output aria-label="persistence-error-count">{state.errors.length}</output>
@@ -426,6 +433,41 @@ describe('workbook session', () => {
 
     act(() => publishUpdate({ workbook: { ...makeWorkbook(), id: 'wb-companion' } }));
     expect(screen.getByLabelText('native-workbook').textContent).toBe('wb-companion');
+  });
+
+  it.each([
+    ['Save once', { ok: true }],
+    ['Save a copy', { ok: true }],
+    ['Save a copy', { canceled: true }],
+    ['Save once', { ok: false, error: 'Older save failed' }]
+  ])('keeps a newer edit unsaved when %s settles with %j', async (action, result) => {
+    const writes = [];
+    const save = vi.fn(() => new Promise((resolve) => writes.push(resolve)));
+    const ports = createNullRendererPorts({
+      browserCache: { save: async () => ({ ok: false }) },
+      workbookStorage: { save, saveAs: save }
+    });
+    render(
+      <WorkbookProvider initialWorkbook={makeWorkbook()} initialSaveStatus="saved" ports={ports}>
+        <PersistenceHarness />
+      </WorkbookProvider>
+    );
+    const status = () => screen.getByLabelText('persistence-save-status').textContent;
+    const handoffs = () => screen.getByLabelText('cloud-save-count').textContent;
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit again' }));
+    expect(status()).toBe('dirty');
+    await act(async () => writes[0](result));
+    expect(status()).toBe('dirty');
+    expect(handoffs()).toBe('0');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save once' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(save.mock.calls[1][0].name).toBe('New edit');
+    await act(async () => writes[1]({ ok: true }));
+    expect(status()).toBe('saved');
+    expect(handoffs()).toBe('1');
   });
 
   it('serializes saves so an older workbook cannot finish after a newer write', async () => {

@@ -197,14 +197,40 @@ fn cloudkit_request_blocking(request: Value) -> Result<Value, String> {
         .map_err(|_| "The native CloudKit bridge returned an invalid response.".to_string())
 }
 
-#[tauri::command]
-async fn cloudkit_request(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
-    if app.config().identifier == CHAT_PREVIEW_ID {
-        return Err("The standalone Cavalry Chat build uses local workbooks only.".into());
+// The trusted host already checked the selected account. Keep the native round trip
+// independent of WebKit, which can suspend a hidden window for minutes at a time.
+fn cloudkit_reply(
+    identifier: &str,
+    mut request: Value,
+    execute: impl FnOnce(Value) -> Result<Value, String>,
+) -> Value {
+    let id = request["id"].as_str().unwrap_or_default();
+    let mut reply = json!({
+        "version": PROTOCOL_VERSION,
+        "type": "native-response",
+        "response": { "id": id }
+    });
+    let result = if identifier == CHAT_PREVIEW_ID {
+        Err("The standalone Cavalry Chat build uses local workbooks only.".into())
+    } else if id.is_empty()
+        || request["method"] != "cloudkit.request"
+        || !request["payload"].is_object()
+    {
+        Err("The native iCloud request is incomplete.".into())
+    } else {
+        execute(request["payload"].take())
+    };
+    reply["response"]["ok"] = Value::Bool(result.is_ok());
+    match result {
+        // A domain error (including Retry-After) belongs to the sync controller.
+        Ok(value) => reply["response"]["result"] = value,
+        Err(message) => {
+            reply["response"]["error"] = json!({
+                "code": "native_request_failed", "message": message
+            });
+        }
     }
-    tauri::async_runtime::spawn_blocking(move || cloudkit_request_blocking(request))
-        .await
-        .map_err(|error| format!("The native CloudKit task stopped unexpectedly: {error}"))?
+    reply
 }
 
 extern "C" fn handle_cloudkit_event(raw_event: *const c_char) {
@@ -255,6 +281,7 @@ fn complete_exit(app: tauri::AppHandle, state: tauri::State<'_, ExitState>, allo
     }
 }
 
+const MAC_APP_ID: &str = "com.juanmbuilder.cavalry.mac";
 const CHAT_PREVIEW_ID: &str = "com.juanmbuilder.cavalry.chatpreview";
 
 fn legacy_user_data_dir() -> String {
@@ -262,14 +289,19 @@ fn legacy_user_data_dir() -> String {
     format!("{home}/Library/Application Support/Cavalry for Mac")
 }
 
-fn app_display_name() -> &'static str {
-    "Cavalry for Mac"
+fn host_identity(identifier: &str, bundle_dir: String) -> (&'static str, String) {
+    // Only the original bundle owns the pre-Tauri recovery and recent-file history.
+    match identifier {
+        MAC_APP_ID => ("Cavalry for Mac", legacy_user_data_dir()),
+        CHAT_PREVIEW_ID => ("Cavalry Chat", bundle_dir),
+        _ => ("Cavalry Development", bundle_dir),
+    }
 }
 
 fn process_host_message<R: Runtime>(
     app: &tauri::AppHandle<R>,
     state: &Arc<HostState>,
-    value: Value,
+    mut value: Value,
 ) {
     match value
         .get("type")
@@ -294,6 +326,30 @@ fn process_host_message<R: Runtime>(
                 "payload": value.get("payload").cloned().unwrap_or(Value::Null)
             });
             let _ = app.emit("cavalry-host-event", payload);
+        }
+        "native-request"
+            if value.pointer("/request/method").and_then(Value::as_str)
+                == Some("cloudkit.request") =>
+        {
+            let identifier = app.config().identifier.clone();
+            let state = Arc::clone(state);
+            let request = value["request"].take();
+            // Swift waits for its actor. Do not block host messages, UI or push callbacks.
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut reply = cloudkit_reply(&identifier, request, cloudkit_request_blocking);
+                if state.write(&reply).is_err() {
+                    // Return a bounded failure promptly if the snapshot cannot fit the pipe.
+                    reply["response"] = json!({
+                        "id": reply["response"]["id"],
+                        "ok": false,
+                        "error": {
+                            "code": "native_response_failed",
+                            "message": "The desktop host could not receive the iCloud response."
+                        }
+                    });
+                    let _ = state.write(&reply);
+                }
+            });
         }
         "native-request" => {
             let _ = app.emit("cavalry-native-request", value);
@@ -347,11 +403,11 @@ fn spawn_host<R: Runtime>(
     state: Arc<HostState>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let package = app.package_info();
-    let user_data_dir = if app.config().identifier == CHAT_PREVIEW_ID {
-        app.path().app_data_dir()?.to_string_lossy().into_owned()
-    } else {
-        legacy_user_data_dir()
-    };
+    let identifier = app.config().identifier.as_str();
+    let (app_name, user_data_dir) = host_identity(
+        identifier,
+        app.path().app_data_dir()?.to_string_lossy().into_owned(),
+    );
     let command = if cfg!(debug_assertions) {
         let host_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../dist/host/index.cjs");
         if !host_path.is_file() {
@@ -365,14 +421,8 @@ fn spawn_host<R: Runtime>(
     } else {
         app.shell().sidecar("cavalry-host")?
     }
-    .env(
-        "CAVALRY_APP_NAME",
-        if app.config().identifier == CHAT_PREVIEW_ID {
-            "Cavalry Chat"
-        } else {
-            app_display_name()
-        },
-    )
+    .env("CAVALRY_APP_NAME", app_name)
+    .env("CAVALRY_APP_IDENTIFIER", identifier)
     .env("CAVALRY_APP_VERSION", package.version.to_string())
     .env(
         "CAVALRY_IS_PACKAGED",
@@ -541,7 +591,6 @@ pub fn run() {
         .manage(managed_state)
         .manage(ExitState::default())
         .invoke_handler(tauri::generate_handler![
-            cloudkit_request,
             host_invoke,
             host_native_response,
             relaunch_app,
@@ -600,6 +649,83 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn library_request() -> Value {
+        json!({
+            "id": "read-42", "method": "cloudkit.request",
+            "payload": { "operation": "list", "expectedAccountId": "test-owner", "refresh": true }
+        })
+    }
+
+    #[test]
+    fn cloudkit_round_trip_preserves_owner_and_correlation_without_a_window() {
+        let reply = cloudkit_reply(MAC_APP_ID, library_request(), |payload| {
+            assert_eq!(payload, library_request()["payload"]);
+            Ok(json!({ "ok": true, "workbooks": [{ "name": "Café", "revision": 6 }] }))
+        });
+        assert_eq!(
+            reply,
+            json!({
+                "version": 1, "type": "native-response",
+                "response": {
+                    "id": "read-42", "ok": true,
+                    "result": { "ok": true, "workbooks": [{ "name": "Café", "revision": 6 }] }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn cloudkit_preserves_service_backoff_and_distinguishes_transport_failure() {
+        let busy = json!({"ok": false, "retryAfterSeconds": 95, "code": "cloud_busy"});
+        let reply = cloudkit_reply(MAC_APP_ID, library_request(), |_| Ok(busy.clone()));
+        assert_eq!(reply["response"]["ok"], true);
+        assert_eq!(reply["response"]["result"], busy);
+        let failed = cloudkit_reply(MAC_APP_ID, library_request(), |_| Err("Error".into()));
+        assert_eq!(failed["response"]["ok"], false);
+        assert_eq!(failed["response"]["id"], "read-42");
+        assert_eq!(failed["response"]["error"]["code"], "native_request_failed");
+        assert!(failed["response"].get("result").is_none());
+    }
+
+    #[test]
+    fn local_only_or_malformed_requests_never_reach_the_store() {
+        for (identifier, request) in [
+            (CHAT_PREVIEW_ID, library_request()),
+            (
+                MAC_APP_ID,
+                json!({"method": "cloudkit.request", "id": "read-42"}),
+            ),
+            (
+                MAC_APP_ID,
+                json!({"method": "dialog.open", "id": "read-42", "payload": {}}),
+            ),
+            (
+                MAC_APP_ID,
+                json!({"method": "cloudkit.request", "payload": {}}),
+            ),
+        ] {
+            let reply = cloudkit_reply(identifier, request, |_| panic!("unexpected iCloud call"));
+            assert_eq!(reply["response"]["ok"], false);
+        }
+    }
+
+    #[test]
+    fn only_the_original_mac_bundle_uses_legacy_workbook_history() {
+        let isolated = "/test/bundle-data";
+        assert_eq!(
+            host_identity(MAC_APP_ID, isolated.into()),
+            ("Cavalry for Mac", legacy_user_data_dir())
+        );
+        assert_eq!(
+            host_identity(CHAT_PREVIEW_ID, isolated.into()),
+            ("Cavalry Chat", isolated.into())
+        );
+        assert_eq!(
+            host_identity("test.cavalry.mac", isolated.into()),
+            ("Cavalry Development", isolated.into())
+        );
+    }
 
     #[test]
     fn buffers_split_host_protocol_frames() {

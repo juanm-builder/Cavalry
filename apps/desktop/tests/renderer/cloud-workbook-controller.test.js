@@ -25,6 +25,7 @@ describe('cloud workbook controller model', () => {
     const state = normalizeCloudState({
       configured: true,
       status: 'signed_in',
+      lastLibraryCheckAt: '2026-07-20T12:00:00+08:00',
       access_token: 'must-not-cross-the-bridge',
       user: {
         id: 'user-1',
@@ -78,6 +79,7 @@ describe('cloud workbook controller model', () => {
       sessionPersistence: false,
       pendingCount: 0,
       lastSyncAt: '',
+      lastLibraryCheckAt: '2026-07-20T04:00:00.000Z',
       error: '',
       errorCode: '',
       errorDetails: '',
@@ -88,6 +90,13 @@ describe('cloud workbook controller model', () => {
     });
     expect(JSON.stringify(state)).not.toContain('must-not-cross');
     expect(JSON.stringify(state)).not.toContain('<secret>');
+  });
+
+  it('does not substitute a workbook change for a missing or invalid iCloud check', () => {
+    for (const lastLibraryCheckAt of [undefined, '', 'not a date']) {
+      const state = normalizeCloudState({ lastSyncAt: '2026-08-01T12:00:00Z', lastLibraryCheckAt });
+      expect(state.lastLibraryCheckAt).toBe('');
+    }
   });
 
   it('marks only an explicitly uploaded current workbook as linked', () => {

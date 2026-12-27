@@ -109,7 +109,8 @@ private final class TestStore {
   func setLastError(_ error: Error, fallbackCode: String, operation: String, workbookId: String? = nil, itemID: AnyHashable? = nil) {
     setStoredIssue(code: fallbackCode, message: fallbackCode == "cloud_snapshot_invalid" ? "The iCloud workbook failed its integrity check." : "Temporary iCloud read failure", details: nil, retryable: (error as? CKError)?.code == .networkFailure, operation: operation, workbookId: workbookId)
   }
-  func recordID(_ name: String) -> CKRecord.ID { CKRecord.ID(recordName: name, zoneID: CKRecordZone.ID(zoneName: "CavalryWorkbooksV1")) }
+  let zoneID = CKRecordZone.ID(zoneName: "CavalryWorkbooksV1")
+  func recordID(_ name: String) -> CKRecord.ID { CKRecord.ID(recordName: name, zoneID: zoneID) }
   func replaceRemote(recordName: String, with remote: RemoteWorkbook) { diskState.remote[recordName] = remote }
   func acknowledgeConflictNoticeIfMatched(recordName: String, metadata: CloudWorkbookMetadata) {}
   func removePendingPayload(recordName: String) { if let file = diskState.pending[recordName]?.payloadFile { retiredPayloadFiles.insert(file) } }
@@ -226,7 +227,47 @@ private enum RecordTests {
     precondition(retry.engine!.state.pending.contains(.saveRecord(stub.recordID)))
     precondition(retry.diskState.pending[expectedName] != nil && retry.diskState.recordRecovery?.rejectedRecordNames.isEmpty == true)
 
+    let delayedError = try queuedStore("late-error")
+    delayedError.engine!.state.pending.removeAll()
+    delayedError.container.privateCloudDatabase.fetch = { _ in
+      precondition(delayedError.applyFetchedRecord(full))
+      throw CKError(.networkFailure)
+    }
+    _ = await delayedError.processCollision(TestSaveFailure(record: stub), syncEngine: delayedError.engine!)
+    precondition(delayedError.diskState.recordRecovery?.rejectedRecordNames.isEmpty == true)
+    precondition(delayedError.engine!.state.pending.contains(.saveRecord(stub.recordID)))
+    precondition(delayedError.diskState.storedIssue == nil)
+
+    let older = try queuedStore("older-version")
+    let stale = try record(root)
+    stale.encryptedValues["revision"] = NSNumber(value: 6)
+    older.container.privateCloudDatabase.fetch = { ids in [ids[0]: .success(stale)] }
+    _ = await older.processCollision(TestSaveFailure(record: stub), syncEngine: older.engine!)
+    precondition(older.diskState.remote[expectedName]?.metadata.revision == 7)
+    precondition(older.diskState.pending[expectedName]?.recordChangeRetryCount == 1)
+    precondition(older.engine!.state.pending.contains(.saveRecord(stub.recordID)))
+    precondition(older.diskState.conflicts.isEmpty)
+
     for hydration in [false, true] {
+      // A live fetch repairs the cache while an older targeted request is in
+      // flight. The old "missing" reply cannot delete the replacement.
+      let repaired = try queuedStore("repaired-\(hydration)")
+      if !hydration { repaired.rejectRemoteRecord(expectedName) }
+      repaired.engine!.state.pending.removeAll()
+      repaired.container.privateCloudDatabase.fetch = { ids in
+        precondition(repaired.applyFetchedRecord(full))
+        return [ids[0]: .failure(CKError(.unknownItem))]
+      }
+      if hydration {
+        _ = await repaired.processCollision(TestSaveFailure(record: stub), syncEngine: repaired.engine!)
+      } else {
+        try await repaired.retryRejectedRemoteRecords([expectedName], syncEngine: repaired.engine!, operationEpoch: repaired.ownerEpoch)
+      }
+      precondition(repaired.diskState.remote[expectedName] != nil, "A late missing-item response erased a repaired record")
+      precondition(repaired.diskState.pending[expectedName] != nil && repaired.diskState.conflicts.isEmpty)
+      precondition(repaired.engine!.state.pending.contains(.saveRecord(stub.recordID)))
+      precondition(!repaired.events.contains("deleted"))
+
       let deleted = try queuedStore("deleted-\(hydration)")
       deleted.rejectRemoteRecord(expectedName)
       deleted.container.privateCloudDatabase.fetch = { ids in [ids[0]: .failure(CKError(.unknownItem))] }
@@ -240,6 +281,7 @@ private enum RecordTests {
       precondition(deleted.events.filter { $0 == "deleted" }.count == 1, "Confirmed deletion must be announced exactly once")
       precondition(try! Data(contentsOf: deleted.payloadURL("pending.html")) == Data("my newer local edit".utf8))
     }
+    print("PASS: late missing-item replies, network errors and older results preserve repaired workbooks and pending uploads")
     print("PASS: assetless CloudKit collision hydrates before CAS, bounded same-revision retry, true conflict, offline preservation, incremental/targeted recovery, cooldown, deletion events and stale-owner isolation")
   }
 

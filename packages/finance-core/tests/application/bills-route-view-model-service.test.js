@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyBillsFiltersAndSort,
+  billInAgenda,
+  billPaymentActivity,
+  buildBillPaymentTotals,
   buildBillsRouteViewModel
 } from '@cavalry/finance-core/application/recurring/bills-route-view-model-service.js';
 
@@ -28,6 +31,41 @@ function makeRow(overrides = {}) {
 }
 
 describe('Bills route view-model service', () => {
+  it('counts posted portions of an open bill once, separately from the remaining balance', () => {
+    const allocations = [
+      { transaction: { date: '2026-12-30' }, allocatedBaseAmount: 25.25 },
+      { transaction: { date: '2027-01-04' }, allocatedBaseAmount: 40.75 },
+      { transaction: { date: '2027-01-06' }, allocatedBaseAmount: 5.25 },
+      { transaction: { date: '2027-01-20' }, allocatedBaseAmount: 1 }
+    ];
+    const result = { decision: 'partial', settlement: { allocations } };
+    const activity = billPaymentActivity(result, '2027-01-06');
+    expect(activity).toMatchObject({
+      recordedAmount: 46,
+      recordedDate: '2027-01-06',
+      allocation: allocations[2]
+    });
+    expect(billPaymentActivity(result)).toMatchObject({ recordedAmount: 72.25 });
+    expect(billPaymentActivity(result, '2027-01-03')).toBeNull();
+    const entry = { status: 'Partial', dueDate: '2026-12-30', ...activity };
+    expect(billInAgenda(entry, '2027-01-06', '2027-01-13')).toBe(true);
+    expect(billInAgenda(entry, '2027-02-01', '2027-02-08')).toBe(false);
+  });
+
+  it('never counts a possible match as money recorded on an open bill', () => {
+    const transaction = { date: '2027-01-04', baseAmount: 500 };
+    for (const decision of ['partial', 'review', 'unmatched']) {
+      expect(
+        billPaymentActivity({ decision, transaction, candidate: { transaction } }, '2027-01-04')
+      ).toBeNull();
+    }
+    expect(billPaymentActivity({ decision: 'matched', transaction }, '2027-01-04')).toMatchObject({
+      recordedAmount: 500,
+      recordedDate: '2027-01-04'
+    });
+    expect(billPaymentActivity({ decision: 'matched', transaction }, '2027-01-03')).toBeNull();
+  });
+
   it('builds route summaries, due-next rows, monthly totals, and pagination without mutating rows', () => {
     const rows = [
       makeRow({
@@ -306,6 +344,36 @@ describe('Bills route view-model service', () => {
 
     expect(model.summary).toMatchObject({ totalDueWeek: 375, totalPartial: 250 });
     expect(model.viewSummary).toMatchObject({ totalDueWeek: 250, totalPartial: 250 });
+  });
+
+  it('keeps the schedule review total aligned with due dates, installments and excess charges', () => {
+    const today = '2026-07-04';
+    const rows = [
+      makeRow({ id: 'late', status: 'Overdue', amount: 10.15 }),
+      makeRow({ id: 'today', dueDate: today, amount: 0.1 }),
+      makeRow({ id: 'tomorrow', amount: 20.12 }),
+      makeRow({ id: 'extra', status: 'Paid', amount: 2, recordedAmount: 4, excessAmount: 2 }),
+      makeRow({ id: 'settled', status: 'Paid', amount: 4.3, recordedAmount: 4.3 }),
+      makeRow({ id: 'partial', status: 'Partial', amount: 0.3, remainingAmount: 0.2 }),
+      makeRow({ id: 'fx', status: 'Overdue', amount: 500, baseAmountVerified: false })
+    ];
+    const model = buildBillsRouteViewModel(rows, {
+      today,
+      status: 'attention',
+      includeDueInReview: true
+    });
+    expect(model.rows.map((row) => row.id).sort()).toEqual([
+      'extra',
+      'fx',
+      'late',
+      'partial',
+      'today'
+    ]);
+    expect(buildBillPaymentTotals(rows, today)).toEqual({
+      scheduled: 36.97,
+      recorded: 8.4,
+      review: 12.45
+    });
   });
 
   it('groups review, partial, and unrecorded rows as attention without double-counting debt', () => {

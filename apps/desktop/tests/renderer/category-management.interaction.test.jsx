@@ -144,6 +144,19 @@ describe('category management interactions', () => {
     expect(screen.getAllByRole('article')).toHaveLength(6);
   });
 
+  it('previews actual activity while renaming a category', async () => {
+    const user = userEvent.setup();
+    render(<CategoryHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);
+    await user.click(screen.getByLabelText('Category actions for Food'));
+    await user.click(within(rowFor('Food')).getByRole('button', { name: 'Edit category' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(screen.getByLabelText('Category name'), ' at home');
+    expect(dialog.textContent).toContain('Food at home');
+    expect(dialog.textContent).toContain('−₱125.00');
+    expect(dialog.textContent).toContain('1 transaction total');
+    expect(dialog.querySelector('.category-live-preview-progress span').style.width).toBe('100%');
+  });
+
   it('dismisses category actions and restores the trigger after editing', async () => {
     const user = userEvent.setup();
     render(<CategoryHarness initialWorkbook={makeWorkbook()} onResult={vi.fn()} />);

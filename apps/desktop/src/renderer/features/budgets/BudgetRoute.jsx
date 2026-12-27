@@ -1,3 +1,4 @@
+import { WorkspaceHeader } from '../../shared/WorkspaceHeader.jsx';
 import { renderInBody } from '../../shared/render-in-body.js';
 import { manageDialogFocus } from '../../shared/ModalFocus.jsx';
 import { PrivateValue } from '../../shared/PrivateValue.jsx';
@@ -13,6 +14,7 @@ import {
   formatMoney,
   getCategoryColor,
   getPlanTypeCopy,
+  getUsageTone,
   getRowStatusDetail
 } from './budget-view-helpers.jsx';
 
@@ -57,7 +59,7 @@ function PlanOverview({ summary, currency, onSelect }) {
   ];
   const amountLength = Math.max(...cards.map((card) => formatMoney(card.value, currency).length));
   return (
-    <>
+    <div className="budget-balance">
       <section
         aria-label="Monthly Plan overview"
         className="plan-summary-equation"
@@ -89,7 +91,7 @@ function PlanOverview({ summary, currency, onSelect }) {
           {[
             ['Received', summary.income],
             ['Spent', summary.spent],
-            ['Saved', summary.saved]
+            ['Put into savings', summary.saved]
           ].map(([label, amount]) => (
             <div key={label}>
               <dt>{label}</dt>
@@ -98,7 +100,7 @@ function PlanOverview({ summary, currency, onSelect }) {
           ))}
         </dl>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -366,6 +368,7 @@ function BudgetCategoryTable({
       <PrivateValue as="strong">{formatMoney(totalPlanned, currency)}</PrivateValue>
       <PrivateValue as="strong">{formatMoney(totalActual, currency)}</PrivateValue>
       <span />
+      <span />
     </div>
   );
   const createEntry =
@@ -405,6 +408,7 @@ function BudgetCategoryTable({
                 : 'categories'}
           </PrivateValue>
         </div>
+        {createEntry}
       </div>
       {rows.length ? (
         <>
@@ -412,10 +416,10 @@ function BudgetCategoryTable({
             <span>Category</span>
             <PrivateValue as="span">{type === 'expense' ? 'Planned' : copy.planLabel}</PrivateValue>
             <PrivateValue as="span">{copy.actualLabel}</PrivateValue>
+            <span>Progress</span>
             <span />
           </div>
           <PrivateValue as="div" className="budget-category-list">
-            {createEntry}
             {rows.map((row, index) => {
               const statusLabel = row.statusLabel || 'Review';
               const statusDetail = getRowStatusDetail(row, currency);
@@ -458,20 +462,21 @@ function BudgetCategoryTable({
                   <PrivateValue as="span" className="amount neutral">
                     {formatMoney(row.planned, currency)}
                   </PrivateValue>{' '}
-                  <PrivateValue
-                    as="span"
-                    className={`amount ${
-                      Number(row.actual) <= 0
-                        ? 'neutral'
-                        : type === 'income'
-                          ? 'good'
-                          : type === 'expense'
-                            ? 'bad'
-                            : 'good'
-                    }`}
-                  >
+                  <PrivateValue as="span" className="amount">
                     {formatMoney(row.actual, currency)}
                   </PrivateValue>
+                  <span aria-hidden="true" className={`plan-progress ${getUsageTone(row)}`}>
+                    {row.planned > 0 && !row.isMissing && !row.isArchived && (
+                      <span className="plan-track">
+                        <span
+                          style={{
+                            width: `${Math.min(100, Math.max(0, (Number(row.actual) / row.planned) * 100 || 0))}%`
+                          }}
+                        />
+                      </span>
+                    )}
+                    <PrivateValue as="span">{statusDetail}</PrivateValue>
+                  </span>
                   <Icon name="chevron_right" />
                   <PrivateValue as="span" hidden className="sr-only" id={rowDescriptionId}>
                     {copy.planLabel}: {formatMoney(row.planned, currency)}. {copy.actualLabel}:{' '}
@@ -485,7 +490,6 @@ function BudgetCategoryTable({
         </>
       ) : (
         <PrivateValue as="div" className="budget-category-list">
-          {createEntry}
           <p className="plan-empty-copy">
             {type === 'debt' ? 'No payments planned' : 'No entries planned'}
           </p>
@@ -694,22 +698,40 @@ function BudgetRouteView({
   ]);
 
   return (
-    <section className="budget-plan-page" data-react-route="budgets">
-      <section className="page-header monthly-plan-header">
-        <div>
-          <h1>Monthly Plan</h1>
-        </div>
-        <div className="page-actions">
-          <button
-            className="btn btn-primary"
-            type="button"
-            {...actions.action('open-simple-budget')}
+    <section className="budget-plan-page" data-react-route="budgets" data-workspace="">
+      <WorkspaceHeader title="Monthly Plan" icon="pie_chart">
+        <DateRangeControl periodLabel={periodLabel} range={range} />
+        <button className="btn btn-primary" type="button" {...actions.action('open-simple-budget')}>
+          <Icon name="add" /> Add to Plan
+        </button>
+      </WorkspaceHeader>
+      {data.monthlyPlans?.length > 1 ? (
+        <label className="monthly-plan-choice">
+          <span>Monthly plan</span>
+          <select
+            aria-label="Monthly plan"
+            value={data.sheet.id}
+            onChange={(event) => {
+              setSelectedRow(null);
+              setSelectedMetric('');
+              actions.dispatch('set-budget-range', {
+                rangeStart: range.start,
+                rangeEnd: range.end,
+                sheetId: event.target.value
+              });
+            }}
           >
-            <Icon name="add" /> Add to Plan
-          </button>
-          <DateRangeControl periodLabel={periodLabel} range={range} />
-        </div>
-      </section>
+            {data.monthlyPlans.map((plan, index) => (
+              <PrivateValue key={plan.id} as="option" value={plan.id}>
+                {index + 1}. {plan.name || plan.monthKey}
+              </PrivateValue>
+            ))}
+          </select>
+          <span>
+            This month has more than one plan. Totals and changes apply to the selected plan.
+          </span>
+        </label>
+      ) : null}
       <PlanOverview currency={currency} onSelect={openMetric} summary={summary} />
       <TrustNotice trust={data.trust || {}} />
       <section className="monthly-plan-category-workspace">
@@ -722,12 +744,6 @@ function BudgetRouteView({
             onChange={setActivePlanType}
             sections={sections}
           />
-        </div>
-        <div
-          id="monthly-plan-panel"
-          role="tabpanel"
-          aria-labelledby={`monthly-plan-panel-${activePlanType}-tab`}
-        >
           <div className="plan-sort-toolbar">
             <select
               aria-label="Sort plan entries"
@@ -739,6 +755,12 @@ function BudgetRouteView({
               <option value="name">Sort: Name — A to Z</option>
             </select>
           </div>
+        </div>
+        <div
+          id="monthly-plan-panel"
+          role="tabpanel"
+          aria-labelledby={`monthly-plan-panel-${activePlanType}-tab`}
+        >
           {activePlanType === 'all' ? (
             <div className="monthly-plan-all-sections">
               {PLAN_SECTION_TABS.filter((tab) => tab.key !== 'all').map((tab) => (

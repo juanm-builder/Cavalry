@@ -2,6 +2,15 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.2 - 2026-12-27
+
+- Bills & Subscriptions shows what needs attention, what is due next and how much is left after a partial payment. Open a payment to inspect its linked transactions, including possible duplicates. You can still browse by month, filter, find recurring charges and edit the schedule.
+- Transactions, Budget, Accounts, Categories and Settings group related information and actions together. The totals distinguish spending from transfers and money already recorded.
+- The native Mac app can check iCloud while its window is hidden. Returning to the window can bring the next check forward. Account & Sync shows when the library was last checked and flags delayed checks.
+- Recovery keeps pending edits tied to the originating workbook and Apple Account. Existing workbooks open without a format migration.
+
+The release workflow records test results, signing and notarization for each architecture in the draft. Check the signed build against Cavalry for iPhone before publishing. iCloud delivery times vary.
+
 ## 2.3.1 - 2026-12-24
 
 - Review selected CSV rows, look up individual record memos and check a statement difference in chat. Confirm separate purchases even when several rows match.

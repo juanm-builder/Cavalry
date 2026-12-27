@@ -63,6 +63,7 @@ export function WorkbookProvider({
   const currentWorkbookRef = useRef(state.workbook);
   const pendingAssistantCommit = useRef(null);
   const fileTransitions = useRef(0);
+  const savedWorkbookSyncRef = useRef(null);
   const saveStatusTracker = useMemo(
     () => createSaveStatusTracker(initialSaveStatus),
     [initialSaveStatus]
@@ -89,6 +90,7 @@ export function WorkbookProvider({
         type: 'hydration/succeeded',
         workbook: result.workbook,
         source: result.source,
+        syncHandoff: result.syncHandoff,
         warnings: result.warnings,
         lastSavedAt: result.file && result.file.savedAt
       });
@@ -152,17 +154,23 @@ export function WorkbookProvider({
 
   const setWorkbook = useCallback(
     (workbook, options = {}) => {
+      // Keep this setter stable. The upload scheduler must outlive the render
+      // that replaces the open workbook with a just-merged copy.
       const nextWorkbook =
-        workbook === state.workbook && workbook
+        workbook === currentWorkbookRef.current && workbook
           ? typeof structuredClone === 'function'
             ? structuredClone(workbook)
             : JSON.parse(JSON.stringify(workbook))
           : workbook;
       currentWorkbookRef.current = nextWorkbook;
+      // A native close event can arrive in the same turn as the edit,
+      // before the reducer and the status effect have run.
+      if (options.saveStatus) saveStatusTracker.set(options.saveStatus);
+      else if (options.markDirty !== false) saveStatusTracker.set('dirty');
       dispatch({ type: 'workbook/replaced', workbook: nextWorkbook, ...options });
       return nextWorkbook;
     },
-    [state.workbook]
+    [saveStatusTracker]
   );
   const setSaveStatus = useCallback((status, error = '') => {
     if (status === 'saving') dispatch({ type: 'save/started' });
@@ -216,15 +224,42 @@ export function WorkbookProvider({
     };
   }, [refreshRecentWorkbooks]);
 
+  // A second edit can arrive while the first write is in flight. Resolve the
+  // original caller's promise, but never give the next edit that save receipt.
+  const beginSave = useCallback(() => {
+    const activeWorkbook = currentWorkbookRef.current;
+    const previousStatus = saveStatusTracker.get();
+    saveStatusTracker.set('saving');
+    dispatch({ type: 'save/started' });
+    return {
+      previousStatus,
+      finish(status, action) {
+        if (currentWorkbookRef.current !== activeWorkbook) return;
+        saveStatusTracker.set(status);
+        dispatch(action);
+      }
+    };
+  }, [saveStatusTracker]);
+
+  const saveRecovery = useCallback(
+    (workbook, previousStatus) => {
+      const changed =
+        ['dirty', 'saving', 'error'].includes(previousStatus) ||
+        pendingAssistantCommit.current?.candidate === workbook;
+      const handoff = changed ? savedWorkbookSyncRef.current?.capture(workbook) : 'retain';
+      return resolvedPorts.browserCache.save(workbook, handoff);
+    },
+    [resolvedPorts]
+  );
+
   const performWorkbookSave = useCallback(
     async (workbook) => {
       if (!workbook) return { ok: false, error: 'Workbook is required.' };
-      saveStatusTracker.set('saving');
-      dispatch({ type: 'save/started' });
+      const { finish, previousStatus } = beginSave();
       const savedAt = resolvedPorts.clock.now();
       try {
         const [cacheAttempt, storageAttempt] = await Promise.allSettled([
-          resolvedPorts.browserCache.save(workbook),
+          saveRecovery(workbook, previousStatus),
           resolvedPorts.workbookStorage.save(workbook)
         ]);
         const cacheResult =
@@ -241,8 +276,7 @@ export function WorkbookProvider({
           );
         }
         if ((storageResult && storageResult.ok) || (cacheResult?.ok && cacheResult.durable)) {
-          saveStatusTracker.set('saved');
-          dispatch({
+          finish('saved', {
             type: 'save/succeeded',
             savedAt: storageResult?.savedAt || cacheResult?.savedAt || savedAt
           });
@@ -257,8 +291,7 @@ export function WorkbookProvider({
           }
           void refreshRecentWorkbooks({ quiet: true });
         } else if (cacheResult && cacheResult.ok) {
-          saveStatusTracker.set('cache');
-          dispatch({ type: 'save/cached', savedAt });
+          finish('cache', { type: 'save/cached', savedAt });
         } else {
           throw new Error(
             storageResult && storageResult.error
@@ -283,8 +316,7 @@ export function WorkbookProvider({
             ? { ...cacheResult, fileUpdated: false }
             : { ok: true, cached: true, savedAt };
       } catch (error) {
-        saveStatusTracker.set('error');
-        dispatch({
+        finish('error', {
           type: 'save/failed',
           error: {
             code: 'workbook.save_failed',
@@ -294,43 +326,48 @@ export function WorkbookProvider({
         return { ok: false, error: error && error.message ? error.message : String(error) };
       }
     },
-    [refreshRecentWorkbooks, resolvedPorts, saveStatusTracker]
+    [beginSave, refreshRecentWorkbooks, resolvedPorts, saveRecovery]
   );
   const performWorkbookSaveAs = useCallback(
     async (workbook, suggestedName) => {
-      const previousSaveStatus = saveStatusTracker.get();
-      saveStatusTracker.set('saving');
-      dispatch({ type: 'save/started' });
+      const { finish, previousStatus } = beginSave();
       try {
         const result = await resolvedPorts.workbookStorage.saveAs(workbook, suggestedName);
         if (result && result.ok) {
-          await resolvedPorts.browserCache.save(workbook).catch(() => {});
+          await saveRecovery(workbook, previousStatus).catch(() => {});
           void refreshRecentWorkbooks({ quiet: true });
-          saveStatusTracker.set('saved');
-          dispatch({
+          finish('saved', {
             type: 'save/succeeded',
             savedAt: result.savedAt || resolvedPorts.clock.now()
           });
         } else if (result && result.canceled) {
-          saveStatusTracker.set(previousSaveStatus);
-          dispatch({ type: 'save/cancelled', status: previousSaveStatus });
+          finish(previousStatus, { type: 'save/cancelled', status: previousStatus });
         } else {
           throw new Error(result && result.error ? result.error : 'Workbook could not be saved.');
         }
         return result;
       } catch (error) {
         const message = error && error.message ? error.message : String(error);
-        saveStatusTracker.set('error');
-        dispatch({ type: 'save/failed', error: { code: 'workbook.save_failed', message } });
+        finish('error', { type: 'save/failed', error: { code: 'workbook.save_failed', message } });
         return { ok: false, error: message };
       }
     },
-    [refreshRecentWorkbooks, resolvedPorts, saveStatusTracker]
+    [beginSave, refreshRecentWorkbooks, resolvedPorts, saveRecovery]
   );
-  const saveScheduler = useMemo(
-    () => createLatestWorkbookSaveScheduler({ performSave: performWorkbookSave }),
-    [performWorkbookSave]
-  );
+  const saveScheduler = useMemo(() => {
+    // Bind the writer on the first save. It reads the active workbook and
+    // iCloud session only from local save events, never during rendering.
+    let scheduler;
+    return {
+      enqueue(workbook, options) {
+        scheduler ??= createLatestWorkbookSaveScheduler({ performSave: performWorkbookSave });
+        return scheduler.enqueue(workbook, options);
+      },
+      flush() {
+        return scheduler ? scheduler.flush() : Promise.resolve({ ok: true, idle: true });
+      }
+    };
+  }, [performWorkbookSave]);
   // The Assistant persists a candidate before applying it to the view. File actions
   // must wait for both steps, or they can queue the old snapshot over the new one.
   const commitAssistantWorkbook = useCallback(
@@ -413,19 +450,25 @@ export function WorkbookProvider({
         error: 'Wait for your workbook to finish opening before closing Cavalry.'
       };
     }
-    // Await the latest snapshot, including changes made while an earlier save ran.
+    // Save locally first. The native iCloud queue gets a bounded opportunity
+    // to take the same snapshot, even when the user quits during debounce.
     const pending = pendingAssistantCommit.current;
+    let changed = !!pending || ['dirty', 'saving', 'error'].includes(saveStatusTracker.get());
     let result = pending ? await saveWorkbook(pending.base) : await saveScheduler.flush();
-    if (pending && (!result?.ok || pending.candidate === currentWorkbookRef.current)) return result;
+    if (pending && !result?.ok) return result;
     let workbook = currentWorkbookRef.current;
     while (workbook) {
-      result = await saveWorkbook(workbook);
+      if (pending?.candidate !== workbook) result = await saveWorkbook(workbook);
       if (!result?.ok) return result || { ok: false, error: 'The workbook could not be saved.' };
+      if (!result.cached && workbook === currentWorkbookRef.current) {
+        await savedWorkbookSyncRef.current?.flush(workbook, changed);
+      }
       if (workbook === currentWorkbookRef.current) break;
+      changed = true;
       workbook = currentWorkbookRef.current;
     }
     return result;
-  }, [saveScheduler, saveWorkbook, state.hydration.status]);
+  }, [saveScheduler, saveStatusTracker, saveWorkbook, state.hydration.status]);
   const beforeExit = useFileTransition(fileTransitions, saveBeforeExit);
   useEffect(() => resolvedPorts.lifecycle.onBeforeExit(beforeExit), [beforeExit, resolvedPorts]);
 
@@ -632,6 +675,7 @@ export function WorkbookProvider({
       saveStatus: state.save.status,
       setSaveStatus,
       commitAssistantWorkbook,
+      savedWorkbookSyncRef,
       saveWorkbook,
       scheduleWorkbookSave,
       saveWorkbookAs,

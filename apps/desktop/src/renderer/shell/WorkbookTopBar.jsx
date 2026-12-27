@@ -4,6 +4,7 @@ import { useAmountVisibility } from '../app/AmountVisibilityProvider.jsx';
 import { CavalryAssistantMark } from '../features/assistant/CavalryAssistantMark.jsx';
 import { SetupProgressButton } from '../features/onboarding/SetupChecklist.jsx';
 import { CavalryIcon } from '../shared/CavalryIcon.jsx';
+import { workbookCloudStatus } from '../shared/workbook-cloud-status.js';
 import { formatUiDateTime } from '../shared/date-format.js';
 
 const SAVE_PRESENTATIONS = Object.freeze({
@@ -43,6 +44,8 @@ function getWorkbookSubtitle(workbook) {
 export function WorkbookTopBar({
   workbook,
   save = {},
+  cloud,
+  onOpenCloudSettings,
   navigationCompact = false,
   assistantOpen = false,
   onAskAssistant,
@@ -54,6 +57,13 @@ export function WorkbookTopBar({
 }) {
   const { amountsHidden, toggleAmounts } = useAmountVisibility();
   const savePresentation = getSaveStatusPresentation(save);
+  const sync = cloud?.configured && onOpenCloudSettings ? workbookCloudStatus(cloud, save) : null;
+  const localLabel =
+    sync && cloud.current?.linked
+      ? { idle: 'Not saved locally', saved: 'Saved locally', saving: 'Saving locally…' }[
+          savePresentation.status
+        ] || savePresentation.label
+      : savePresentation.label;
   const workbookName = workbook?.name || 'Cavalry';
   const subtitle = getWorkbookSubtitle(workbook);
   const askAssistant = onAskAssistant || onAskAdvisor;
@@ -83,11 +93,23 @@ export function WorkbookTopBar({
             title={savePresentation.detail}
           >
             <i aria-hidden="true" />
-            {savePresentation.label}
+            {localLabel}
           </span>
         </p>
       </div>
       <div className="top-actions">
+        {sync ? (
+          <button
+            aria-label={`iCloud, ${sync.label}. Open Account & sync`}
+            className={`btn btn-soft workbook-sync-button ${sync.tone}`}
+            type="button"
+            onClick={onOpenCloudSettings}
+            title={`iCloud · ${sync.label} — Open Account & sync`}
+          >
+            <CavalryIcon name={sync.icon} />
+            <span>{sync.label}</span>
+          </button>
+        ) : null}
         {setupProgress && typeof onOpenSetupGuide === 'function' ? (
           <SetupProgressButton
             completedCount={setupProgress.completedCount}

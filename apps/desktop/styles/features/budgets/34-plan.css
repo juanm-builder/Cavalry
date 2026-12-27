@@ -1,0 +1,442 @@
+/* Keep planned amounts in line with the corresponding actuals. Each row
+   retains its full currency value and a text explanation of the difference. */
+.budget-plan-page .workspace-tools .budget-date-control {
+  min-height: var(--ws-control);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 550 12px/1.35 var(--ws-face);
+  border: 1px solid var(--ws-rule);
+  border-radius: 6px;
+  background: var(--ws-paper);
+  padding: 0;
+  color: var(--ws-ink);
+}
+.budget-date-control .budget-date-arrow {
+  color: var(--ws-muted);
+  height: 30px;
+  width: 30px;
+  border-radius: 5px;
+}
+.budget-date-control .budget-date-arrow:hover {
+  background: var(--ws-quiet);
+  color: var(--ws-link);
+}
+.budget-balance {
+  padding-block: var(--ws-gap);
+  border-bottom: 1px solid var(--ws-rule);
+}
+.budget-balance .plan-summary-equation,
+.budget-balance .plan-monthly-actuals dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+}
+.budget-balance :is(.plan-summary-card, .plan-monthly-actuals dl > div) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 0;
+  min-width: 0;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0;
+  padding: 3px clamp(12px, 2.1cqi, 26px);
+  color: var(--ws-ink);
+  box-shadow: none;
+  background: none;
+  gap: 10px;
+}
+.budget-balance .plan-summary-card:not(:first-child),
+.budget-balance .plan-monthly-actuals dl > div:not(:first-child) {
+  border-left: 1px solid var(--ws-hair);
+}
+.budget-balance .plan-summary-card::before {
+  content: none;
+}
+.budget-balance .plan-summary-card:hover {
+  background: var(--ws-quiet);
+  border-radius: 6px;
+}
+.budget-balance .plan-summary-card .plan-summary-icon {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: var(--ws-wash);
+  font-size: 14px;
+  color: var(--ws-link);
+}
+.budget-balance .plan-summary-card .plan-summary-copy {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  min-width: 0;
+}
+.budget-balance .plan-summary-card .plan-summary-copy > span {
+  color: var(--ws-muted);
+  font: 550 12px/1.3 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.budget-balance .plan-summary-card .plan-summary-copy strong {
+  font: 700 clamp(21px, 2.6cqi, 31px)/1.2 var(--ws-number);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.budget-balance .plan-summary-card.good strong {
+  color: var(--ws-green);
+}
+.budget-balance .plan-summary-card.bad strong {
+  color: var(--ws-red);
+}
+.budget-balance .plan-monthly-actuals {
+  padding: 0;
+  margin: 0;
+  display: block;
+  background: none;
+  border: 0;
+}
+.budget-balance .plan-monthly-actuals h2,
+.monthly-plan-workspace-heading > div:first-child h2 {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.budget-balance .plan-monthly-actuals dl {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+}
+.budget-balance .plan-monthly-actuals dl > div {
+  padding-left: calc(36px + clamp(12px, 2.1cqi, 26px));
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-direction: row;
+  align-items: baseline;
+}
+.budget-balance .plan-monthly-actuals :is(dt, dd) {
+  font: 400 12px/1.5 var(--ws-face);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ws-muted);
+  margin: 0;
+}
+.budget-balance .plan-monthly-actuals dd {
+  font-weight: 620;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.budget-plan-page[data-workspace] .monthly-plan-category-workspace {
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  margin: 0;
+  border: none;
+  gap: var(--ws-gap);
+}
+.budget-plan-page .monthly-plan-category-workspace .monthly-plan-workspace-heading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-block: var(--ws-gap);
+  margin: 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.budget-plan-page .monthly-plan-workspace-heading > div:first-child {
+  display: contents;
+}
+.budget-plan-page .monthly-plan-workspace-heading .plan-sort-toolbar {
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+.budget-plan-page .plan-sort-toolbar select {
+  padding: 5px 10px;
+  font: 500 12px/1.4 var(--ws-face);
+  height: var(--ws-control);
+  width: auto;
+  max-width: 100%;
+}
+.budget-plan-page .monthly-plan-tabs {
+  overflow: visible;
+  gap: 5px;
+}
+.budget-plan-page .monthly-plan-all-sections {
+  display: grid;
+  gap: 20px;
+}
+[data-workspace] .budget-categories-section .monthly-plan-section-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 7px;
+  border-bottom: 1px solid var(--ws-rule);
+  margin: 0;
+  background: none;
+}
+.budget-categories-section .monthly-plan-section-heading > div {
+  gap: 9px;
+  align-items: center;
+}
+.budget-categories-section .monthly-plan-section-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 650 16px/1.3 var(--ws-face);
+  text-transform: none;
+  letter-spacing: -0.025em;
+}
+.budget-categories-section .monthly-plan-section-heading h3 .cavalry-glyph {
+  color: var(--ws-link);
+  font-size: 15px;
+}
+.budget-categories-section .plan-section-count {
+  font-size: 12px;
+  color: var(--ws-muted);
+}
+.budget-plan-page .monthly-plan-section-heading .budget-category-create-row {
+  padding: 5px 8px;
+  min-height: 29px;
+  width: auto;
+  border: none;
+  background: none;
+  color: var(--ws-link);
+  border-radius: 5px;
+}
+.budget-plan-page .monthly-plan-section-heading .budget-category-create-row:hover {
+  background: var(--ws-wash);
+}
+.budget-plan-page .budget-category-create-row .budget-category-list-name {
+  gap: 6px;
+  min-width: 0;
+}
+.budget-plan-page .budget-category-create-row .budget-category-list-copy strong {
+  font: 600 12px/1.35 var(--ws-face);
+  color: inherit;
+}
+.budget-plan-page .budget-category-create-row .budget-category-create-icon {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+}
+.budget-plan-page[data-workspace]
+  :is(.budget-category-list-head, .budget-category-list-row, .budget-section-total) {
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 0.85fr)) minmax(0, 1.45fr) 14px;
+  display: grid;
+  align-items: center;
+  gap: clamp(10px, 1.8cqi, 24px);
+  padding: 8px 7px;
+  border: 0;
+  border-bottom: 1px solid var(--ws-hair);
+  color: var(--ws-ink);
+  background: none;
+  min-height: var(--ws-row);
+}
+.budget-plan-page[data-workspace] .budget-category-list-head {
+  color: var(--ws-muted);
+  min-height: 0;
+  text-transform: none;
+  font: 550 12px/1.35 var(--ws-face);
+  letter-spacing: 0;
+}
+.budget-plan-page .budget-category-list-head > :is(:nth-child(2), :nth-child(3), :nth-child(4)) {
+  text-align: right;
+}
+.budget-plan-page .budget-category-list-row > .cavalry-glyph {
+  grid-column: 5;
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+.budget-plan-page[data-workspace] .budget-category-list-row:is(:hover, :focus-visible) {
+  background: var(--ws-quiet);
+}
+.budget-plan-page[data-workspace] .budget-category-list-row > .amount {
+  font: 550 13px/1.35 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ws-ink);
+  letter-spacing: 0;
+}
+.budget-plan-page .budget-category-list-row .budget-category-list-copy :is(strong, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--ws-face);
+}
+.budget-plan-page .budget-category-list-row .budget-category-list-copy strong {
+  font-size: 13.5px;
+  color: var(--ws-ink);
+}
+.budget-plan-page .budget-category-list-row .budget-category-list-copy small {
+  color: var(--ws-muted);
+}
+.budget-plan-page[data-workspace] .budget-section-total {
+  min-height: 36px;
+  background: var(--ws-quiet);
+  border-bottom: 0;
+  font: 600 13px/1.4 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+}
+.budget-plan-page .budget-section-total strong {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.budget-plan-page .plan-progress {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font: 550 12px/1.35 var(--ws-face);
+  color: var(--ws-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.plan-progress .plan-track {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 30px;
+  max-width: 155px;
+  background: var(--ws-hair);
+  overflow: hidden;
+  height: 5px;
+  border-radius: 9px;
+}
+.plan-progress .plan-track > span {
+  display: block;
+  height: 100%;
+  background: var(--ws-accent);
+  border-radius: inherit;
+}
+.budget-plan-page .plan-progress.bad {
+  color: var(--ws-red);
+}
+.budget-plan-page .plan-progress.warn {
+  color: var(--ws-amber);
+}
+.plan-progress:is(.bad, .warn) .plan-track > span {
+  background: currentColor;
+}
+@container budget-plan (width < 840px) {
+  .budget-balance .plan-summary-icon,
+  .plan-progress .plan-track {
+    display: none;
+  }
+  .budget-balance .plan-monthly-actuals dl > div {
+    padding-inline: clamp(12px, 2.1cqi, 26px);
+  }
+}
+@container budget-plan (width < 660px) {
+  .budget-balance .plan-summary-copy strong {
+    font-size: 18px;
+  }
+  .budget-plan-page[data-workspace]
+    :is(.budget-category-list-head, .budget-category-list-row, .budget-section-total) {
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) 14px;
+    row-gap: 4px;
+  }
+  .budget-plan-page .budget-category-list-row > .cavalry-glyph {
+    grid-column: 4;
+  }
+  .budget-plan-page .plan-progress {
+    grid-column: 1/4;
+    grid-row: 2;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .budget-plan-page .budget-category-list-head > span:nth-child(4),
+  .budget-plan-page .budget-section-total > span {
+    display: none;
+  }
+}
+@container budget-plan (width < 480px) {
+  .budget-balance {
+    display: grid;
+    grid-template-columns: 1fr 0.85fr;
+  }
+  .budget-balance .plan-summary-equation,
+  .budget-balance .plan-monthly-actuals dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, minmax(60px, 1fr));
+    height: 100%;
+  }
+  .budget-balance .plan-summary-card:not(:first-child) {
+    border: 0;
+  }
+  .budget-balance .plan-monthly-actuals dl > div {
+    display: grid;
+    gap: 2px;
+    align-content: center;
+  }
+  .budget-plan-page[data-workspace]
+    :is(.budget-category-list-head, .budget-section-total, .budget-category-list-row)
+    > :is(:nth-child(1), :nth-child(2)) {
+    grid-column: auto;
+    justify-self: auto;
+  }
+  .budget-plan-page[data-workspace] .budget-category-list-row > .amount:nth-child(2) {
+    text-align: right;
+  }
+}
+[data-workspace] .monthly-plan-section-heading {
+  flex-direction: row;
+}
+[data-workspace] .monthly-plan-section-heading > div {
+  flex: 0 1 auto;
+  width: auto;
+}
+[data-workspace] .monthly-plan-category-workspace .budget-category-list {
+  border: none;
+  border-radius: 0;
+}
+.budget-plan-page[data-workspace]
+  .monthly-plan-category-workspace
+  .budget-category-list-row
+  > .amount:nth-child(2),
+.budget-plan-page[data-workspace]
+  .monthly-plan-category-workspace
+  .budget-category-list-row
+  > .amount:nth-child(3) {
+  font: 550 13px/1.35 var(--ws-face);
+  font-variant-numeric: tabular-nums;
+  color: var(--ws-ink);
+}
+.budget-plan-page[data-workspace] .monthly-plan-workspace-heading {
+  flex-direction: row;
+}
+.budget-plan-page[data-workspace] .monthly-plan-tabs {
+  width: auto;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.budget-plan-page .monthly-plan-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font: 600 13px/1.4 var(--ws-face);
+  color: var(--ws-ink);
+  margin-block: 10px;
+}
+.budget-plan-page .monthly-plan-choice select {
+  max-width: min(22rem, 100%);
+  min-height: var(--ws-control);
+}
+.monthly-plan-choice > span:last-child {
+  color: var(--ws-muted);
+  font-size: 12px;
+  font-weight: 400;
+}

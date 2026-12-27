@@ -19,6 +19,36 @@ const workbook = Object.freeze({
 });
 
 describe('application frame', () => {
+  it.each([
+    ['synced', 'saved', 'Synced'],
+    ['waiting', 'saved', 'Waiting'],
+    ['pending', 'saved', 'Waiting'],
+    ['synced', 'dirty', 'Waiting'],
+    ['synced', 'error', 'Needs attention'],
+    ['attention', 'saved', 'Needs attention'],
+    ['conflict', 'saved', 'Needs attention'],
+    ['retrying', 'saved', 'Retrying'],
+    ['uploading', 'saved', 'Syncing']
+  ])('opens sync settings from %s with a %s local file', async (status, local, label) => {
+    const onOpenCloudSettings = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ApplicationFrame
+        cloud={{ configured: true, status: 'signed_in', current: { status, linked: true } }}
+        activeRouteId="dashboard"
+        onOpenCloudSettings={onOpenCloudSettings}
+        save={{ status: local }}
+        workbook={workbook}
+      />
+    );
+    const sync = screen.getByRole('button', { name: `iCloud, ${label}. Open Account & sync` });
+    expect(sync.textContent).toBe(label);
+    if (local === 'saved') expect(screen.getByText('Saved locally')).toBeTruthy();
+    sync.focus();
+    await user.keyboard('{Enter}');
+    expect(onOpenCloudSettings).toHaveBeenCalledOnce();
+  });
+
   it('renders the authoritative route registry and emits explicit navigation callbacks', async () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
