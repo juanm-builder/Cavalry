@@ -156,6 +156,7 @@ export function workbookSessionReducer(state, action) {
           status: SAVE_STATUS.SAVED,
           lastSavedAt: action.savedAt || state.save.lastSavedAt,
           error: '',
+          localSaveWasClean: action.cleanSave === true,
           localSaveSequence: Math.max(0, Number(state.save.localSaveSequence) || 0) + 1
         }
       };

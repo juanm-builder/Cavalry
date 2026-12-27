@@ -512,6 +512,66 @@ describe('durable cloud workbook controller integration', () => {
     });
   });
 
+  it.each(['clean', 'edit', 'undo'])(
+    'keeps a protective save local and still syncs the latest real edit (%s)',
+    async (kind) => {
+      const timers = autoSyncTimers();
+      const base = workbook();
+      const host = durableCloudHarness({
+        initialEnvelope: durableEnvelope({ revision: 2, baseWorkbook: base }),
+        initialState: cloudState(2),
+        handleCloudCommand(command, payload, controls) {
+          if (command !== 'uploadWorkbook') return null;
+          controls.setState(cloudState(3));
+          return {
+            ok: true,
+            metadata: { id: WORKBOOK_ID, revision: 3 },
+            state: controls.getState()
+          };
+        }
+      });
+      const hook = renderHook(
+        (props) =>
+          useCloudWorkbookController({
+            cloud: host.cloud,
+            saveStatus: 'saved',
+            localSaveWasClean: true,
+            autoSyncSchedulerOptions: timers.options,
+            ...props
+          }),
+        { initialProps: { workbook: base, localSaveSequence: 0 } }
+      );
+      await waitFor(() => expect(hook.result.current.model.current.status).toBe('synced'));
+      await act(async () => {});
+      // The native bridge may return identical JSON in a different key order.
+      const copy = Object.fromEntries(Object.entries(structuredClone(base)).reverse());
+      const uploads = () => host.invoke.mock.calls.filter(([op]) => op === 'uploadWorkbook');
+      if (kind === 'clean') {
+        hook.rerender({ workbook: copy, localSaveSequence: 1 });
+        hook.rerender({ workbook: structuredClone(copy), localSaveSequence: 2 });
+        await act(async () => {});
+        expect(timers.hasPending()).toBe(false);
+        expect(uploads()).toHaveLength(0);
+        expect(host.stored().syncState.revision).toBe(2);
+        return;
+      }
+      // Neither name nor updatedAt changed. A timestamp shortcut would lose this edit.
+      const edited = { ...copy, settings: { ...copy.settings, notes: 'real change' } };
+      hook.rerender({ workbook: edited, localSaveSequence: 1 });
+      await waitFor(() => expect(timers.hasPending()).toBe(true));
+      if (kind === 'undo') hook.rerender({ workbook: copy, localSaveSequence: 2 });
+      await act(async () => timers.runLatest());
+      await waitFor(() => expect(uploads()).toHaveLength(1));
+      expect(uploads()[0][1]).toEqual({
+        expectedUserId: ACCOUNT_ID,
+        expectedRevision: 2,
+        workbook: kind === 'undo' ? base : edited
+      });
+      await waitFor(() => expect(host.stored().syncState.revision).toBe(3));
+      expect(host.stored().syncState.baseWorkbook).toEqual(kind === 'undo' ? base : edited);
+    }
+  );
+
   it('blocks later automatic sync after a durable save failure without changing the workbook', async () => {
     const timers = autoSyncTimers();
     const baseWorkbook = workbook('Revision two');

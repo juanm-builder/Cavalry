@@ -279,7 +279,8 @@ export function InlineFilterToolbar({
         clearLabel="Clear transaction search"
         id="ledger-filter-search"
         name="search"
-        placeholder="Search descriptions, categories, accounts"
+        placeholder="Search transactions"
+        title="Search descriptions, categories and accounts"
         value={data.search || ''}
         onClear={actions.action('set-ledger-filter-search', { value: '' }).onClick}
         {...actions.change('set-ledger-filter-search')}

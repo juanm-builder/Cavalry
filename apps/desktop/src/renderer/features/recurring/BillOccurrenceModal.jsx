@@ -50,10 +50,14 @@ function LinkedTransactions({ row, reconciliation, onAction }) {
                 {[transactionDate(entry.date), entry.accountName].filter(Boolean).join(' · ')}
               </PrivateValue>
             </div>
-            <PrivateValue as="strong" amount className="bill-detail-transaction-amount">
-              {entry.appliedCopy}
-              {entry.amountCopy !== entry.appliedCopy && <small>of {entry.amountCopy}</small>}
-            </PrivateValue>
+            <strong className="bill-detail-transaction-amount">
+              <PrivateValue amount>{entry.appliedCopy}</PrivateValue>
+              {entry.amountCopy !== entry.appliedCopy && (
+                <small>
+                  of <PrivateValue amount>{entry.amountCopy}</PrivateValue>
+                </small>
+              )}
+            </strong>
           </div>
           <div className="bill-detail-review-actions">
             {reconciliation.canUndo && (

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { equalJsonValues } from '../../shared/equal-json-values.js';
 import {
   readCloudWorkbookAutoSyncPreference,
   readCloudWorkbookSyncState
@@ -16,6 +17,7 @@ export function useCloudWorkbookSavedSnapshot({
   stateRef,
   workbook,
   localSaveSequence,
+  localSaveWasClean,
   accountChangePending,
   syncAnchorHydrated,
   pendingSaveAcknowledgement,
@@ -186,7 +188,28 @@ export function useCloudWorkbookSavedSnapshot({
     if (!readCloudWorkbookAutoSyncPreference(resolvedSyncStorage, userId, workbookId)) return;
     const anchor = readCloudWorkbookSyncState(resolvedSyncStorage, userId, workbookId);
     if (anchor.remoteDeleted || anchor.conflict) return;
-    autoSyncSchedulerRef.current?.enqueue({ userId, workbookId, workbook });
+    // Open File also makes a local recovery save of a clean workbook. Avoid
+    // creating another iCloud revision for an already acknowledged copy.
+    // An undo still needs to supersede any queued or in-flight edit.
+    const scheduler = autoSyncSchedulerRef.current;
+    const remote = cloudState.workbooks.find((item) => item.id === workbookId);
+    if (
+      localSaveWasClean &&
+      anchor.baseWorkbook &&
+      anchor.baseRevision &&
+      anchor.baseRevision === anchor.revision &&
+      remote?.revision === anchor.baseRevision &&
+      !remote.pending &&
+      !remote.conflict &&
+      !cloudState.error &&
+      !recoveryHandoff &&
+      !pendingOperationRef.current &&
+      !scheduler?.hasWork() &&
+      anchor.baseWorkbook.updatedAt === workbook.updatedAt &&
+      equalJsonValues(anchor.baseWorkbook, workbook)
+    )
+      return;
+    scheduler?.enqueue({ userId, workbookId, workbook });
   }, [
     accountChangePending,
     autoSyncSchedulerRef,
@@ -194,7 +217,9 @@ export function useCloudWorkbookSavedSnapshot({
     cloudState.status,
     cloudState.workbooks,
     cloudState.error,
+    localSaveWasClean,
     recoveryHandoff,
+    pendingOperationRef,
     pendingSaveAcknowledgement,
     resolvedSyncStorage,
     sequence,

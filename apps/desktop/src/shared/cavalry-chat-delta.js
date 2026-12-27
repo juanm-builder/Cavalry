@@ -1,3 +1,5 @@
+import { equalJsonValues as equal } from './equal-json-values.js';
+
 // Browser-safe wire format: a financial baseline followed by one reversible patch per action.
 // The host validates the decoded workbooks again before saving or making any live changes.
 const SAVE_FIELDS = new Set(['updatedAt', 'savedAt', 'lastSavedAt']);
@@ -27,18 +29,6 @@ function validateJson(value, depth = 0) {
     requireValid(!UNSAFE_FIELDS.has(key));
     validateJson(value[key], depth + 1);
   }
-}
-
-// IPC uses JSON, where undefined optional properties have the same meaning as absent ones.
-function equal(left, right) {
-  if (left === right) return true;
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
-  if (Array.isArray(left) && left.length !== right.length) return false;
-  for (const key of Object.keys(left)) {
-    if (!equal(left[key], Object.hasOwn(right, key) ? right[key] : undefined)) return false;
-  }
-  return Object.keys(right).every((key) => Object.hasOwn(left, key) || right[key] === undefined);
 }
 
 export { equal as equalChatValues };
