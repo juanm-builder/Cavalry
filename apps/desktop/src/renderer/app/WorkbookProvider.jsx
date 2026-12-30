@@ -459,6 +459,17 @@ export function WorkbookProvider({
     let result = pending ? await saveWorkbook(pending.base) : await saveScheduler.flush();
     if (pending && !result?.ok) return result;
     let workbook = currentWorkbookRef.current;
+    // The updater checks twice, before installation and again at restart.
+    // A clean, durable view may be waiting for a newer iCloud record. Do not
+    // promote it to the newest recovery copy or rewrite the linked file.
+    if (workbook && !changed && result?.ok && saveStatusTracker.get() === 'saved') {
+      await savedWorkbookSyncRef.current?.flush(workbook, false);
+      if (workbook === currentWorkbookRef.current && saveStatusTracker.get() === 'saved') {
+        return { ok: true, unchanged: true };
+      }
+      workbook = currentWorkbookRef.current;
+      changed = true;
+    }
     while (workbook) {
       if (pending?.candidate !== workbook) result = await saveWorkbook(workbook);
       if (!result?.ok) return result || { ok: false, error: 'The workbook could not be saved.' };

@@ -2,6 +2,16 @@
 
 Notable user-visible and compatibility-relevant changes are recorded here. Release entries follow the [changelog policy](docs/development/changelog-policy.md).
 
+## 2.3.6 - 2026-12-30
+
+Opening an older workbook on your Mac no longer lets Sync Now silently remove transactions saved on your iPhone. Cavalry recovers confirmed entries and asks you to review any unexplained gaps in iCloud.
+
+- When a local file is missing a transaction that both iCloud and the last synced copy contain, Cavalry brings it back and keeps separate edits.
+- If an entry disappears from iCloud without a recorded deletion, review it in Settings. Choose which entries to keep or remove, then apply your choices. Older versions can leave a deletion that needs this review.
+- A restart for an update skips extra saves when there are no edits. Changes made during a review are checked again before sync finishes.
+
+Existing workbooks open without conversion. Install the companion iPhone update for protection in both directions. Recovery requires a surviving copy of the entry.
+
 ## 2.3.5 - 2026-12-28
 
 Opening a file skips an extra upload when your workbook already matches iCloud. In Bills & Subscriptions, you can reveal just the amount paid toward a bill and keep the transaction total hidden. Transaction search fits smaller windows, and screen readers announce amounts and currencies more clearly.

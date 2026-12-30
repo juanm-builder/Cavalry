@@ -1,3 +1,4 @@
+import { hasUnverifiedTransactionLoss } from '@cavalry/finance-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -494,8 +495,9 @@ export function useCloudWorkbookController({
   });
 
   const reconcileWorkbookBranches = useCallback(
-    ({ userId, workbookId, localWorkbook, syncState, verifiedDownload }) =>
+    ({ userId, workbookId, localWorkbook, syncState, verifiedDownload, refresh }) =>
       reconcileCloudWorkbookBranches({
+        refresh,
         verifiedDownload,
         userId,
         workbookId,
@@ -917,12 +919,14 @@ export function useCloudWorkbookController({
         remote.revision === syncState.revision &&
         cloudState.pendingCount === 0 &&
         !remote.pending &&
-        (!syncState.baseWorkbook || syncState.baseRevision !== syncState.revision) &&
+        (!syncState.baseWorkbook ||
+          syncState.baseRevision !== syncState.revision ||
+          hasUnverifiedTransactionLoss(syncState.baseWorkbook, workbookRef.current)) &&
         ['saved', 'cache'].includes(asString(saveStatusRef.current)) &&
         !pendingOperationRef.current &&
         !autoSyncSchedulerRef.current?.hasWork()
       ) {
-        // Older Cavalry builds stored only the revision. Download and compare
+        // A file can also predate a fully hydrated anchor. Download and compare
         // the actual server snapshot before establishing a merge base: a file
         // restored or edited outside Cavalry can legitimately differ while it
         // still carries that same revision anchor.
@@ -955,7 +959,8 @@ export function useCloudWorkbookController({
     uiState.pendingOperation,
     syncAnchorHydrated,
     updateWorkbookConflict,
-    verifyRemoteWorkbookIntegrity
+    verifyRemoteWorkbookIntegrity,
+    workbook
   ]);
 
   useCloudWorkbookConflictEffects({
@@ -1034,7 +1039,10 @@ export function useCloudWorkbookController({
             ? 'idle'
             : autoSyncStatus.phase
           : 'idle',
-      verifying: !syncAnchorHydrated || pendingSaveAcknowledgement,
+      verifying:
+        !syncAnchorHydrated ||
+        pendingSaveAcknowledgement ||
+        hasUnverifiedTransactionLoss(syncState.baseWorkbook, workbook),
       anchorRevision: syncState.revision,
       baseRevision: syncState.baseRevision,
       remoteDeleted: syncState.remoteDeleted === true,

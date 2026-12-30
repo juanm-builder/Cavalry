@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   describeWorkbookConflicts,
+  hasUnverifiedTransactionLoss,
   mergeWorkbookSnapshots,
   reconcileWorkbookSnapshots,
   shouldRefreshWorkbookConflictReview
@@ -10,6 +11,7 @@ import {
   deserializeWorkbookFromFile,
   serializeWorkbookForSave
 } from '../../src/application/workbook/workbook-persistence-service.js';
+import { deleteLedgerTransactionCommand } from '../../src/application/transactions/transaction-command-service.js';
 import { cloneFixture, makeMinimalWorkbook } from '../fixtures/core-workbook-fixtures.js';
 
 function transaction(id, overrides = {}) {
@@ -29,6 +31,233 @@ function workbook(transactions = []) {
   value.transactions = transactions;
   return value;
 }
+
+describe('confirmed transaction history during cloud sync', () => {
+  const merge = (base, local, remote) =>
+    mergeWorkbookSnapshots({
+      base,
+      local,
+      remote,
+      conflictPolicy: 'prefer_local',
+      protectTransactions: true
+    });
+
+  it('recovers a gap even if the file was resaved later, without echoing it', () => {
+    const base = workbook([transaction('phone'), transaction('kept')]);
+    const older = workbook([transaction('kept')]);
+    older.updatedAt = '2030-12-01T00:00:00Z';
+    older.settings.lastSavedAt = older.updatedAt;
+    const before = structuredClone(older);
+    const server = cloneFixture(base);
+    server.transactions[0].description = 'Newer details';
+    const result = merge(base, older, server);
+    expect(result).toMatchObject({ ok: true, needsLocalSave: true, needsUpload: false });
+    expect(result.workbook).toEqual(server);
+    expect(older).toEqual(before);
+    expect(base.transactions[0].description).toBe('phone');
+  });
+
+  it('preserves a separate edit made to a stale file even when row counts and amounts match', () => {
+    const base = workbook([transaction('phone', { amount: 20 })]);
+    const local = workbook([transaction('mac', { amount: 20 })]);
+    const remote = workbook([transaction('phone', { amount: 35 }), transaction('remote')]);
+    const result = merge(base, local, remote);
+    expect(result).toMatchObject({ ok: true, needsUpload: true, needsLocalSave: true });
+    expect(result.workbook.transactions).toEqual([
+      remote.transactions[0],
+      local.transactions[0],
+      remote.transactions[1]
+    ]);
+    const again = merge(result.workbook, result.workbook, result.workbook);
+    expect(again).toMatchObject({ ok: true, needsUpload: false, needsLocalSave: false });
+  });
+
+  it('restores linked bill allocations with the missing transaction, never twice', () => {
+    const base = workbook([transaction('phone')]);
+    base.recurringReconciliations = [{ id: 'link', transactionId: 'phone' }];
+    const local = workbook();
+    local.recurringReconciliations = [];
+    const result = merge(base, local, base);
+    expect(result.workbook).toEqual(base);
+    expect(result.needsUpload).toBe(false);
+    expect(merge(base, result.workbook, base).workbook.recurringReconciliations).toHaveLength(1);
+  });
+
+  it('passes an actual delete through portable storage and both directions despite clock skew', () => {
+    const base = workbook([transaction('phone'), transaction('kept')]);
+    const removed = deleteLedgerTransactionCommand(base, 'phone').workbook;
+    removed.updatedAt = '2020-01-01T00:00:00Z';
+    const decoded = deserializeWorkbookFromFile(serializeWorkbookForSave(removed).html).workbook;
+    expect(decoded.settings.deletedTransactionIds).toEqual(['phone']);
+    expect(hasUnverifiedTransactionLoss(base, decoded)).toBe(false);
+    expect(merge(base, base, removed)).toMatchObject({
+      ok: true,
+      needsUpload: false,
+      workbook: removed
+    });
+    expect(merge(base, removed, base)).toMatchObject({
+      ok: true,
+      needsUpload: true,
+      workbook: removed
+    });
+    expect(base.settings.deletedTransactionIds).toBeUndefined();
+  });
+
+  it('preserves independent offline deletion decisions after the first merge', () => {
+    const base = workbook([transaction('one'), transaction('two'), transaction('three')]);
+    const left = deleteLedgerTransactionCommand(base, 'one').workbook;
+    const right = deleteLedgerTransactionCommand(base, 'two').workbook;
+    for (const [local, remote] of [
+      [left, right],
+      [right, left]
+    ]) {
+      const result = merge(base, local, remote);
+      expect(result.workbook.transactions).toEqual([transaction('three')]);
+      expect(result.workbook.settings.deletedTransactionIds).toEqual(['one', 'two']);
+      expect(hasUnverifiedTransactionLoss(base, result.workbook)).toBe(false);
+    }
+  });
+
+  it('never guesses a remote deletion and applies only an explicit review choice', () => {
+    const base = workbook([transaction('kept'), transaction('missing')]);
+    const remote = workbook([transaction('kept')]);
+    const review = merge(base, base, remote);
+    expect(review).toMatchObject({
+      ok: false,
+      conflicts: [{ kind: 'unverified_deletion', path: 'transactions["missing"]' }],
+      review: {
+        entries: [
+          { title: 'missing', local: { action: 'unchanged' }, remote: { action: 'deleted' } }
+        ]
+      }
+    });
+    const choose = (side) =>
+      reconcileWorkbookSnapshots({
+        base,
+        local: base,
+        remote,
+        protectTransactions: true,
+        choices: [{ path: review.conflicts[0].path, side }]
+      });
+    expect(choose('local').workbook).toEqual(base);
+    const removal = choose('remote');
+    expect(removal.workbook.transactions).toEqual(remote.transactions);
+    expect(removal.workbook.settings.deletedTransactionIds).toEqual(['missing']);
+    expect(merge(base, base, removal.workbook).ok).toBe(true);
+  });
+
+  it('describes the saved entry using readable ledger labels without exposing reference IDs', () => {
+    const row = transaction('purchase', {
+      amount: 57.25,
+      originalCurrency: 'USD',
+      categoryId: 'cat-17',
+      lines: [{ accountId: 'acct-9', direction: 'credit' }]
+    });
+    const base = workbook([row]);
+    base.accounts = [{ id: 'acct-9', name: 'Daily account', group: 'asset' }];
+    base.categories = [{ id: 'cat-17', name: 'Lunch' }];
+    const result = merge(base, base, { ...base, transactions: [] });
+    const entry = result.review.entries[0];
+    expect(entry.local.details.map((field) => field.after)).toEqual([
+      '2026-08-29',
+      'USD 57.25',
+      'Daily account',
+      'Lunch'
+    ]);
+    expect(entry.remote.details).toEqual([]);
+  });
+
+  it('reviews the last confirmed copy when both files omit a transaction without a deletion', () => {
+    const base = workbook([transaction('linked')]);
+    base.recurringReconciliations = [{ id: 'bill-paid', transactionId: 'linked' }];
+    const incomplete = workbook();
+    incomplete.recurringReconciliations = [];
+    const review = merge(base, incomplete, incomplete);
+    expect(review).toMatchObject({
+      ok: false,
+      review: {
+        entries: [
+          {
+            kind: 'unverified_deletion',
+            local: { label: 'Last synced copy', action: 'unchanged' },
+            remote: { action: 'deleted' }
+          }
+        ]
+      }
+    });
+    for (const local of [base, incomplete]) {
+      const choose = (side) =>
+        reconcileWorkbookSnapshots({
+          base,
+          local,
+          remote: incomplete,
+          protectTransactions: true,
+          choices: [{ path: review.conflicts[0].path, side }]
+        });
+      const kept = choose('local');
+      expect(kept).toMatchObject({ ok: true, workbook: base, needsUpload: true });
+      expect(kept.workbook.recurringReconciliations).toHaveLength(1);
+      expect(choose('remote').workbook).toMatchObject({
+        transactions: [],
+        recurringReconciliations: [],
+        settings: { deletedTransactionIds: ['linked'] }
+      });
+    }
+  });
+
+  it('keeps reviewed edits and their bill links while dropping only the rejected row', () => {
+    const base = workbook([transaction('a'), transaction('b')]);
+    base.recurringReconciliations = [
+      { id: 'a-link', transactionId: 'a' },
+      { id: 'b-link', transactionId: 'b' }
+    ];
+    const local = cloneFixture(base);
+    local.transactions[0].description = 'Revised';
+    const remote = workbook([transaction('remote')]);
+    remote.recurringReconciliations = [base.recurringReconciliations[1]];
+    const result = reconcileWorkbookSnapshots({
+      base,
+      local,
+      remote,
+      protectTransactions: true,
+      choices: [
+        { path: 'transactions["a"]', side: 'local' },
+        { path: 'transactions["b"]', side: 'remote' }
+      ]
+    });
+    expect(result.workbook.transactions).toEqual([local.transactions[0], remote.transactions[0]]);
+    expect(result.workbook.recurringReconciliations).toEqual([local.recurringReconciliations[0]]);
+    expect(result.workbook.settings.deletedTransactionIds).toEqual(['b']);
+  });
+
+  it('does not interpret malformed or duplicate transaction IDs as proof of a deletion', () => {
+    const base = workbook([transaction('valid')]);
+    for (const transactions of [
+      null,
+      {},
+      [null],
+      [transaction('')],
+      [transaction('same'), transaction('same')]
+    ]) {
+      const broken = { ...base, transactions };
+      expect(merge(base, base, broken)).toMatchObject({
+        ok: false,
+        conflicts: [{ kind: 'invalid_transaction_history' }]
+      });
+      expect(merge(base, broken, base).ok).toBe(false);
+    }
+  });
+
+  it('honors a newer intentional deletion even if the older file is also missing that row', () => {
+    const base = workbook([transaction('gone')]);
+    const remote = deleteLedgerTransactionCommand(base, 'gone').workbook;
+    expect(merge(base, workbook(), remote)).toMatchObject({
+      ok: true,
+      workbook: remote,
+      needsUpload: false
+    });
+  });
+});
 
 describe('workbook sync merge service', () => {
   it('adopts a downloaded workbook with an unset layout without echoing it back to iCloud', () => {

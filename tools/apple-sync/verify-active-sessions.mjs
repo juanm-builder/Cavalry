@@ -314,6 +314,38 @@ async function exercisePair({ owner, fixture, expense, library, nativeRequest, p
     await waitFor(synced, 'Opening both clients');
     await recordOnPhone('Phone fare');
     await converge('Phone fare');
+    // Simulate a relaunch with a linked file from the previous revision
+    // while the independent, durable anchor is already up to date. Neither a
+    // manual sync nor reopening with autosave may publish the stale copy.
+    const phoneId = phone.workbook.transactions.find((tx) => tx.description === 'Phone fare').id;
+    for (const auto of [false, true]) {
+      closeMac();
+      closeMac = undefined;
+      mac = undefined;
+      localMac = structuredClone(base);
+      providers.writeCloudWorkbookAutoSyncPreference(macCache, owner, workbookId, auto);
+      closeMac = providers.mountMac(localMac, ports, macCache, (value) => {
+        mac = value;
+      });
+      await waitFor(() => mac?.sync.current.linked, 'Reopening the older file');
+      if (!auto) {
+        assert.equal(contains(mac.workbook, 'Phone fare'), false);
+        const result = await mac.executeSync('upload');
+        assert.equal(result.ok, true, result.error);
+      }
+      const copies = await converge('Phone fare');
+      for (const value of copies) {
+        assert.equal(value.transactions.find((tx) => tx.description === 'Phone fare').id, phoneId);
+      }
+      assert.equal(metadata.revision, 2);
+    }
+    const cleanSync = await mac.executeSync('upload');
+    assert.equal(cleanSync.ok, true, cleanSync.error);
+    await converge('Phone fare');
+    assert.equal(metadata.revision, 2);
+    console.log(
+      'PASS  Older Mac file after restart and repeated Sync Now kept the phone entry with no write'
+    );
     await recordOnMac('Mac fare');
     await converge('Phone fare', 'Mac fare');
     assert.deepEqual(commits, [

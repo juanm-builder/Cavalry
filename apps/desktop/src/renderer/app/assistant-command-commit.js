@@ -1,7 +1,7 @@
 // Commits an Assistant candidate only after Cavalry's normal persistence boundary accepts it.
 // Keeping this orchestration pure makes save failures and ordering independently testable.
 
-import { scheduleWorkbookSaveCommand } from '@cavalry/finance-core';
+import { recordTransactionDeletions, scheduleWorkbookSaveCommand } from '@cavalry/finance-core';
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -30,9 +30,19 @@ export async function commitAssistantCommandResultDurably({
   const workbookChanged = Boolean(result.workbook && result.workbook !== currentWorkbook);
   // Use the same save timestamp as manual commands before persistence sees the candidate.
   // The later screen update deliberately skips the already completed save effects.
+  const candidate =
+    workbookChanged &&
+    currentWorkbook?.id === result.workbook.id &&
+    Array.isArray(currentWorkbook?.transactions) &&
+    Array.isArray(result.workbook.transactions)
+      ? recordTransactionDeletions(
+          result.workbook,
+          currentWorkbook.transactions.map((row) => row.id)
+        )
+      : result.workbook;
   const nextWorkbook = workbookChanged
-    ? scheduleWorkbookSaveCommand(result.workbook, { now }).workbook
-    : result.workbook;
+    ? scheduleWorkbookSaveCommand(candidate, { now }).workbook
+    : candidate;
   let persistence = { status: 'not_required', durable: true };
   if (workbookChanged) {
     if (typeof saveWorkbook !== 'function') {

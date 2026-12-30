@@ -14,6 +14,7 @@ import { useCloudWorkbookController } from '../../apps/desktop/src/renderer/app/
 export { localWorkbookRepository } from 'phone/platform/storage/LocalWorkbookRepository';
 export {
   writeCloudWorkbookSyncState,
+  writeCloudWorkbookAutoSyncPreference,
   readCloudWorkbookSyncState
 } from '../../apps/desktop/src/renderer/app/cloud-workbook-sync-state.js';
 export {
@@ -41,6 +42,7 @@ function MacMonitor({ syncStorage, publish }) {
     workbook: app.workbook,
     saveStatus: app.state.save.status,
     localSaveSequence: app.state.save.localSaveSequence,
+    localSaveWasClean: app.state.save.localSaveWasClean,
     recoveryHandoff: app.state.hydration.syncHandoff,
     savedWorkbookSyncRef: app.savedWorkbookSyncRef,
     saveWorkbook: app.saveWorkbook,
@@ -49,7 +51,7 @@ function MacMonitor({ syncStorage, publish }) {
     syncStorage
   });
   useLayoutEffect(() => {
-    publish({ ...app, sync: sync.model });
+    publish({ ...app, sync: sync.model, executeSync: sync.execute });
   });
   return null;
 }

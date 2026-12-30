@@ -1,3 +1,4 @@
+import { hasUnverifiedTransactionLoss } from '@cavalry/finance-core';
 import { useCallback } from 'react';
 
 import {
@@ -78,7 +79,9 @@ export function useCloudWorkbookAutomaticSync({
         (remote.conflict ||
           !syncState.known ||
           !syncState.revision ||
-          remote.revision !== syncState.revision)
+          remote.revision !== syncState.revision ||
+          !syncState.baseWorkbook ||
+          hasUnverifiedTransactionLoss(syncState.baseWorkbook, entry.workbook))
       ) {
         return reconcileWorkbookBranches({
           userId: currentUserId,

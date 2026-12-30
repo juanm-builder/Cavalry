@@ -456,6 +456,158 @@ function CloudSyncError({ cloud, workbook, scope = 'global' }) {
   );
 }
 
+function reviewDetails(entry, side) {
+  if (entry.kind !== 'unverified_deletion') {
+    return asArray(side.details)
+      .map((field) =>
+        [field.label, side.action === 'deleted' ? field.before : field.after].join(' · ')
+      )
+      .join('  /  ');
+  }
+  // Older review packages may only describe the previous values on the missing side.
+  const values = new Map(asArray(entry.remote.details).map((field) => [field.label, field.before]));
+  for (const field of asArray(entry.local.details)) values.set(field.label, field.after);
+  return ['Date', 'Amount', 'Account', 'Category']
+    .map((label) => values.get(label))
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function MissingTransactionReview({ notice, workbookId, pending }) {
+  const actions = useActionBindings();
+  const [choices, setChoices] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const entries = notice.report.entries;
+  const ready =
+    notice.resolutionAvailable === true &&
+    notice.report.workbookId === workbookId &&
+    !notice.report.omittedCount &&
+    entries.length === notice.report.conflictCount &&
+    entries.every((entry) => entry.path && entry.local && entry.remote);
+  const remaining = entries.filter(({ path }) => !choices[path]).length;
+  const removals = entries.filter(
+    (entry) => entry[choices[entry.path]]?.action === 'deleted'
+  ).length;
+  const disabled = pending || submitting;
+
+  async function apply() {
+    if (!ready || disabled || remaining) return;
+    setSubmitting(true);
+    try {
+      await actions.dispatch('reconcile-cloud-workbook', {
+        workbookId,
+        conflictNoticeId: notice.id,
+        choices: entries.map(({ path }) => ({ path, side: choices[path] }))
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="settings-cloud-conflict-review">
+      <div className="settings-cloud-conflict-version-copy">
+        <strong>Review missing transactions</strong>
+        <small>Sync is paused until you decide what to keep.</small>
+      </div>
+      {!ready ? (
+        <div className="settings-cloud-conflict-finish" role="status">
+          The full review is unavailable. Keep both copies and refresh the iCloud library before
+          trying again.
+        </div>
+      ) : (
+        entries.map((entry, index) => {
+          const missing = entry.kind === 'unverified_deletion';
+          return (
+            <div className="settings-cloud-conflict-entry" key={entry.path}>
+              <div className="settings-cloud-conflict-entry-header">
+                <span className="settings-cloud-conflict-number">{index + 1}</span>
+                <PrivateValue as="strong">{entry.title}</PrivateValue>
+              </div>
+              {missing ? (
+                <div className="settings-cloud-conflict-version-copy">
+                  <PrivateValue as="b">{reviewDetails(entry, entry.local)}</PrivateValue>
+                  <PrivateValue as="small">
+                    {entry.local.label === 'Last synced copy'
+                      ? 'Last synced copy'
+                      : `Saved on ${notice.sourceDevice || 'another device'}`}{' '}
+                    · Missing from iCloud
+                  </PrivateValue>
+                </div>
+              ) : (
+                <div className="settings-cloud-conflict-versions">
+                  {[entry.local, entry.remote].map((side) => (
+                    <div className="settings-cloud-conflict-version" key={side.label}>
+                      <PrivateValue as="strong" className="settings-cloud-conflict-version-label">
+                        {side.label}
+                      </PrivateValue>
+                      <PrivateValue as="span">
+                        {reviewDetails(entry, side) || side.action}
+                      </PrivateValue>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div
+                className="settings-cloud-conflict-sides"
+                role="group"
+                aria-label={`Decision ${index + 1}`}
+              >
+                {['local', 'remote'].map((side) => {
+                  const selected = choices[entry.path] === side;
+                  const label = missing
+                    ? side === 'local'
+                      ? 'Keep transaction'
+                      : 'Remove everywhere'
+                    : entry[side].action === 'deleted'
+                      ? 'Remove everywhere'
+                      : `Use ${entry[side].label}`;
+                  return (
+                    <button
+                      type="button"
+                      key={side}
+                      aria-pressed={selected}
+                      disabled={disabled}
+                      className={`settings-cloud-conflict-side${selected ? ' is-selected' : ''}`}
+                      onClick={() => setChoices((current) => ({ ...current, [entry.path]: side }))}
+                    >
+                      <span aria-hidden="true" className="settings-cloud-conflict-radio" />
+                      <strong>{label}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })
+      )}
+      {ready ? (
+        <div className="settings-cloud-current-actions">
+          <small role="status">
+            {remaining
+              ? `${remaining} left to review`
+              : removals
+                ? `${removals} will be removed from all devices`
+                : 'Your choices will sync to all devices.'}
+          </small>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={disabled || !!remaining}
+            onClick={apply}
+          >
+            {submitting
+              ? 'Applying…'
+              : removals
+                ? 'Confirm removal and sync'
+                : 'Apply choices and sync'}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
   const actions = useActionBindings();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -465,6 +617,9 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
   const workbookName = asString(workbook.name) || 'Current workbook';
   const linked = current.linked === true;
   const conflictNotice = asObject(current.conflictNotice);
+  const reviewMissing = asArray(conflictNotice.report?.entries).some(
+    (entry) => entry?.kind === 'unverified_deletion'
+  );
   const legacyConflict =
     current.conflict === true ||
     asString(current.status) === 'conflict' ||
@@ -505,7 +660,9 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
   const detail = remoteDeleted
     ? 'Mac copy is safe'
     : legacyConflict
-      ? 'Previous sync needs recovery.'
+      ? reviewMissing
+        ? 'Review missing transactions before syncing.'
+        : 'Previous sync needs recovery.'
       : status.tone === 'warn'
         ? 'Sync needs attention'
         : retrying
@@ -614,7 +771,7 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
             type="button"
           >
             <Icon name="info" />
-            {detailsOpen ? 'Hide Details' : 'View Details'}
+            {detailsOpen ? 'Hide Details' : reviewMissing ? 'Review entries' : 'View Details'}
           </PrivateValue>
         ) : (
           <PrivateValue
@@ -651,13 +808,15 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
           <PrivateValue as="small">
             {remoteDeleted
               ? 'Add to iCloud to resume'
-              : syncBlocked
-                ? 'Sync needs attention'
-                : autoSyncEnabled
-                  ? connected
-                    ? 'Changes sync automatically'
-                    : 'Resume this account’s connection to sync'
-                  : 'Manual sync only'}
+              : reviewMissing && autoSyncEnabled
+                ? 'Resumes after review'
+                : syncBlocked
+                  ? 'Sync needs attention'
+                  : autoSyncEnabled
+                    ? connected
+                      ? 'Changes sync automatically'
+                      : 'Resume this account’s connection to sync'
+                    : 'Manual sync only'}
           </PrivateValue>
         </div>
         <label className="settings-cloud-switch">
@@ -673,7 +832,14 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
         </label>
       </div>
 
-      {detailsOpen && legacyConflict ? (
+      {detailsOpen && reviewMissing ? (
+        <MissingTransactionReview
+          key={conflictNotice.id}
+          notice={conflictNotice}
+          workbookId={currentWorkbookId}
+          pending={pending}
+        />
+      ) : detailsOpen && legacyConflict ? (
         <div className="settings-cloud-legacy-recovery" role="note">
           <div>
             <strong>Legacy sync recovery</strong>
@@ -708,7 +874,7 @@ function CurrentWorkbookCard({ cloud, workbook, localSave = {} }) {
         </div>
       ) : null}
 
-      {confirmation ? (
+      {confirmation && !reviewMissing ? (
         <div
           className="settings-cloud-confirmation"
           role="group"

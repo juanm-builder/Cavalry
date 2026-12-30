@@ -1,5 +1,6 @@
 // Owns immutable transaction submit/delete commands and returns domain events for the app to apply.
 
+import { recordTransactionDeletions } from '../workbook/transaction-deletions.js';
 import { buildLegacyTransactionFromComposerFields } from './legacy-transaction-composer-adapter.js';
 import { normalizeTransactionComposerInput } from './transaction-composer-form-model.js';
 import { buildManualTransactionSubmitIntent } from './transaction-submit-intent-service.js';
@@ -363,7 +364,7 @@ export function deleteLedgerTransactionCommand(workbook, transactionId) {
       ? nextWorkbook.recurringReconciliations
       : []
   ).filter((item) => asString(item && item.transactionId) !== targetId);
-  return commandOk(nextWorkbook, {
+  return commandOk(recordTransactionDeletions(nextWorkbook, [targetId]), {
     events: [
       {
         type: 'refresh-generated-daily-interest',

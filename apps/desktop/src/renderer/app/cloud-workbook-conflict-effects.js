@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import {
   describeWorkbookConflicts,
+  hasUnverifiedTransactionLoss,
   mergeWorkbookSnapshots,
   shouldRefreshWorkbookConflictReview
 } from '@cavalry/finance-core';
@@ -13,6 +14,7 @@ import {
   asObject,
   asRevision,
   cloudRevisionRegressed,
+  isQueuedDownload,
   asString,
   stateFromResult
 } from './cloud-workbook-model.js';
@@ -83,6 +85,14 @@ export function useCloudWorkbookConflictEffects({
       return;
     }
     const syncState = readCloudWorkbookSyncState(resolvedSyncStorage, cloudUserId, localWorkbookId);
+    // Only the adoption effect should fetch a decision completed elsewhere.
+    if (
+      !remoteNotice &&
+      syncState.conflictNoticeId &&
+      syncState.conflictRemoteRevision &&
+      remote.revision > syncState.conflictRemoteRevision
+    )
+      return;
     if (cloudRevisionRegressed(remote, syncState)) {
       // A recreated/rolled-back record is not a legacy content conflict. Keep
       // the durable anchor latched until the user explicitly chooses a copy.
@@ -99,12 +109,14 @@ export function useCloudWorkbookConflictEffects({
           !active ||
           !(download && download.ok && download.workbook) ||
           workbookRef.current !== localWorkbook ||
+          isQueuedDownload(download) ||
           asString(download.workbook.id) !== localWorkbookId
         ) {
           return;
         }
         const mergeBase = syncState.baseWorkbook || null;
         const merged = mergeWorkbookSnapshots({
+          protectTransactions: true,
           base: mergeBase,
           local: localWorkbook,
           remote: download.workbook
@@ -206,9 +218,40 @@ export function useCloudWorkbookConflictEffects({
           !(download && download.ok && download.workbook) ||
           workbookRef.current !== expectedWorkbook ||
           asString(download.workbook.id) !== localWorkbookId ||
-          revision < remote.revision
+          revision < remote.revision ||
+          isQueuedDownload(download)
         ) {
           return;
+        }
+        // A different device may have resolved its review before it saw
+        // an additional entry on this Mac. Never replace that entry silently.
+        if (hasUnverifiedTransactionLoss(expectedWorkbook, download.workbook)) {
+          const checked = mergeWorkbookSnapshots({
+            base: expectedWorkbook,
+            local: expectedWorkbook,
+            remote: download.workbook,
+            protectTransactions: true
+          });
+          if (!checked.ok) {
+            await publishConflictReport({
+              expectedUserId: cloudUserId,
+              workbookId: localWorkbookId,
+              baseRevision: syncState.baseRevision,
+              remoteRevision: revision,
+              sourceWorkbook: expectedWorkbook,
+              baseWorkbook: expectedWorkbook,
+              review: describeWorkbookConflicts({
+                base: expectedWorkbook,
+                local: expectedWorkbook,
+                remote: download.workbook,
+                conflicts: checked.conflicts,
+                localLabel: 'This Mac',
+                remoteLabel: 'iCloud copy'
+              }),
+              force: true
+            });
+            return;
+          }
         }
         const persisted = await persistMergedWorkbook(
           expectedWorkbook,
@@ -260,6 +303,7 @@ export function useCloudWorkbookConflictEffects({
     pendingOperationRef,
     persistMergedWorkbook,
     persistSyncState,
+    publishConflictReport,
     resolvedConflictAdoptionRef,
     resolvedSyncStorage,
     setLocalConflictNotice,
