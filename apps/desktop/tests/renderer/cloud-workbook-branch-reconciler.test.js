@@ -40,6 +40,54 @@ function notice() {
 }
 
 describe('reviewed Cloud workbook reconciliation', () => {
+  it.each(['local', 'remote'])(
+    'retains later entries when resolving an omission with %s',
+    async (side) => {
+      const payment = transaction('shared', 'Payment');
+      const later = transaction('later', 'Added after notice');
+      const source = workbook([payment]);
+      const current = workbook([payment, later]);
+      const remote = workbook([]);
+      const invoke = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          conflictNoticeId: 'conflict-1',
+          sourceWorkbook: source,
+          baseWorkbook: source
+        })
+        .mockResolvedValueOnce({ ok: true, workbook: remote, metadata: { revision: 5 } })
+        .mockResolvedValueOnce({ ok: true, metadata: { revision: 6 } });
+      const persistMergedWorkbook = vi.fn(async (_expected, merged) => ({
+        ok: true,
+        workbook: merged
+      }));
+      const { result } = await reconcileReviewedCloudWorkbookConflict({
+        currentWorkbook: current,
+        userId: 'owner-1',
+        notice: notice(),
+        invoke,
+        applyRemoteState: vi.fn(),
+        payload: {
+          conflictNoticeId: 'conflict-1',
+          choices: [{ path: 'transactions["shared"]', side }]
+        },
+        persistMergedWorkbook,
+        publishConflictReport: vi.fn()
+      });
+      expect(result).toMatchObject({ ok: true, reconciled: true });
+      const expected = side === 'local' ? [payment, later] : [later];
+      expect(result.workbook.transactions).toEqual(expected);
+      expect(invoke).toHaveBeenLastCalledWith(
+        'uploadWorkbook',
+        expect.objectContaining({
+          expectedRevision: 5,
+          workbook: expect.objectContaining({ transactions: expected })
+        })
+      );
+    }
+  );
+
   it('rejects an unrelated download before sharing a review or changing either workbook', async () => {
     const currentWorkbook = workbook([transaction('local', 'Local')]);
     const invoke = vi

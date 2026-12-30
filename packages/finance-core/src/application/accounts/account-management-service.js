@@ -1,3 +1,4 @@
+import { recordTransactionDeletions } from '../workbook/transaction-deletions.js';
 import {
   getAccountBalanceSnapshotAsOf,
   getConfiguredFxRate
@@ -764,6 +765,9 @@ export function deleteAccount(workbook, accountId) {
   workbook.transactions = (workbook.transactions || []).filter(
     (transaction) => !removableIds.has(transaction.id)
   );
+  if (removableIds.size) {
+    workbook.settings = recordTransactionDeletions(workbook, removableIds).settings;
+  }
   workbook.accounts = (workbook.accounts || []).filter((item) => item.id !== account.id);
   return {
     changed: true,

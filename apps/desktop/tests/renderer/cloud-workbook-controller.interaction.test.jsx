@@ -490,7 +490,7 @@ describe('cloud workbook controller interactions', () => {
           return () => {};
         }
       };
-      const syncStorage = createSyncStorage(2, false, workbook);
+      const syncStorage = createSyncStorage(2, false, { ...workbook, name: 'Before local edit' });
       const hook = renderHook(
         ({ localSaveSequence, saveStatus }) =>
           useCloudWorkbookController({
@@ -580,7 +580,7 @@ describe('cloud workbook controller interactions', () => {
         return () => {};
       }
     };
-    const syncStorage = createSyncStorage(2, false, workbook);
+    const syncStorage = createSyncStorage(2, false, { ...workbook, name: 'Before local edit' });
     const hook = renderHook(() =>
       useCloudWorkbookController({ cloud, workbook, syncStorage, saveStatus: 'saved' })
     );
@@ -884,7 +884,7 @@ describe('cloud workbook controller interactions', () => {
       }),
       subscribe: () => () => {}
     };
-    const syncStorage = createSyncStorage(2, false, workbook);
+    const syncStorage = createSyncStorage(2, false, { ...workbook, name: 'Before local edit' });
     const hook = renderHook(
       ({ localSaveSequence, saveStatus }) =>
         useCloudWorkbookController({
@@ -1725,7 +1725,10 @@ describe('cloud workbook controller interactions', () => {
       }),
       subscribe: () => () => {}
     };
-    const syncStorage = createSyncStorage(2, false, localWorkbook);
+    const syncStorage = createSyncStorage(2, false, {
+      ...localWorkbook,
+      name: 'Before local edit'
+    });
     const { result } = renderHook(() =>
       useCloudWorkbookController({
         cloud,
@@ -2380,6 +2383,102 @@ describe('cloud workbook controller interactions', () => {
     expect(second.result.current.model.current.conflict).toBe(false);
   });
 
+  it('holds a cleared review when the resolution omits a transaction saved on this Mac', async () => {
+    const confirmed = syncWorkbook('Plan', [syncTransaction('mac-payment')]);
+    const remote = syncWorkbook('Plan', []);
+    const syncStorage = createSyncStorage(4, true, confirmed);
+    writeCloudWorkbookSyncState(syncStorage, 'user-1', confirmed.id, {
+      revision: 4,
+      conflict: true,
+      conflictNoticeId: 'first-review',
+      conflictRemoteRevision: 5
+    });
+    const state = {
+      ...signedInState(),
+      workbooks: [{ ...signedInState().workbooks[0], revision: 6 }]
+    };
+    const cloud = {
+      invoke: vi.fn(async (command) => {
+        if (command === 'downloadWorkbook')
+          return { ok: true, workbook: remote, metadata: state.workbooks[0] };
+        return { ok: true, state };
+      }),
+      subscribe: () => () => {}
+    };
+    const saveWorkbook = vi.fn(async () => ({ ok: true }));
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud,
+        workbook: confirmed,
+        saveStatus: 'saved',
+        saveWorkbook,
+        syncStorage
+      })
+    );
+    await waitFor(() =>
+      expect(hook.result.current.model.current.conflictNotice?.report.entries).toMatchObject([
+        { kind: 'unverified_deletion', path: 'transactions["mac-payment"]' }
+      ])
+    );
+    expect(saveWorkbook).not.toHaveBeenCalled();
+    expect(
+      cloud.invoke.mock.calls.filter(([operation]) => operation === 'uploadWorkbook')
+    ).toHaveLength(0);
+    expect(readCloudWorkbookSyncState(syncStorage, 'user-1', confirmed.id)).toMatchObject({
+      baseRevision: 4,
+      baseWorkbook: confirmed,
+      conflict: true,
+      conflictRemoteRevision: 6
+    });
+    hook.unmount();
+  });
+
+  it('does not push an incomplete copy or advance the anchor when verification is offline', async () => {
+    const confirmed = syncWorkbook('Plan', [syncTransaction('confirmed-phone')]);
+    const incomplete = syncWorkbook('Plan', [syncTransaction('new-on-mac')]);
+    const state = {
+      ...signedInState(),
+      workbooks: [{ ...signedInState().workbooks[0], revision: 4 }]
+    };
+    const syncStorage = createSyncStorage(4, false, confirmed);
+    writeCloudWorkbookAutoSyncPreference(syncStorage, 'user-1', confirmed.id, false);
+    const cloud = {
+      invoke: vi.fn(async (command) =>
+        command === 'downloadWorkbook'
+          ? { ok: false, code: 'cloud_download_failed', retryable: true, error: 'Offline' }
+          : { ok: true, state }
+      ),
+      subscribe: () => () => {}
+    };
+    const saveWorkbook = vi.fn(async () => ({ ok: true }));
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud,
+        workbook: incomplete,
+        saveStatus: 'saved',
+        saveWorkbook,
+        syncStorage
+      })
+    );
+    await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+    let outcome;
+    await act(async () => {
+      outcome = await hook.result.current.execute('upload');
+    });
+    expect(outcome).toMatchObject({ ok: false, code: 'cloud_download_failed' });
+    expect(saveWorkbook).not.toHaveBeenCalled();
+    expect(
+      cloud.invoke.mock.calls.filter(([operation]) => operation === 'uploadWorkbook')
+    ).toHaveLength(0);
+    expect(readCloudWorkbookSyncState(syncStorage, 'user-1', confirmed.id)).toMatchObject({
+      revision: 4,
+      baseRevision: 4,
+      baseWorkbook: confirmed,
+      conflict: false
+    });
+    hook.unmount();
+  });
+
   it('adopts a completed resolution from the other device', async () => {
     const conflictedWorkbook = syncWorkbook('Shared Plan', [
       syncTransaction('shared', 'Unresolved Mac copy')
@@ -2494,7 +2593,10 @@ describe('cloud workbook controller interactions', () => {
       }),
       subscribe: () => () => {}
     };
-    const syncStorage = createSyncStorage(2);
+    const syncStorage = createSyncStorage(2, false, {
+      id: 'cloud-workbook',
+      name: 'Before local edit'
+    });
     const { result } = renderHook(() =>
       useCloudWorkbookController({
         cloud,
@@ -2534,7 +2636,10 @@ describe('cloud workbook controller interactions', () => {
     const uploadResult = new Promise((resolve) => {
       resolveUpload = resolve;
     });
-    const syncStorage = createSyncStorage(2);
+    const syncStorage = createSyncStorage(2, false, {
+      id: 'cloud-workbook',
+      name: 'Before local edit'
+    });
     const cloud = {
       invoke: vi.fn((command) => {
         if (command === 'getState') return Promise.resolve({ ok: true, state: signedInState() });
@@ -2592,7 +2697,10 @@ describe('cloud workbook controller interactions', () => {
     const uploadResult = new Promise((resolve) => {
       resolveUpload = resolve;
     });
-    const syncStorage = createSyncStorage(2);
+    const syncStorage = createSyncStorage(2, false, {
+      id: 'cloud-workbook',
+      name: 'Before local edit'
+    });
     const cloud = {
       invoke: vi.fn((command) => {
         if (command === 'getState') return Promise.resolve({ ok: true, state: signedInState() });
@@ -2639,6 +2747,8 @@ describe('cloud workbook controller interactions', () => {
     expect(readCloudWorkbookSyncState(syncStorage, 'user-1', 'cloud-workbook')).toEqual({
       known: true,
       revision: 2,
+      baseRevision: 2,
+      baseWorkbook: { id: 'cloud-workbook', name: 'Before local edit' },
       conflict: false
     });
     expect(readCloudWorkbookSyncState(syncStorage, 'user-1', 'other-workbook').known).toBe(false);
@@ -2649,7 +2759,10 @@ describe('cloud workbook controller interactions', () => {
   });
 
   it('rejects mismatched workbook metadata from an upload response', async () => {
-    const syncStorage = createSyncStorage(2);
+    const syncStorage = createSyncStorage(2, false, {
+      id: 'cloud-workbook',
+      name: 'Before local edit'
+    });
     const cloud = {
       invoke: vi.fn(async (command) => {
         if (command === 'getState') return { ok: true, state: signedInState() };

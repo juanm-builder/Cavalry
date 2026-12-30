@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AmountVisibilityProvider } from '../../src/renderer/app/AmountVisibilityProvider.jsx';
 import { AppearanceProvider } from '../../src/renderer/app/AppearanceProvider.jsx';
 import { BillsRoute } from '../../src/renderer/features/recurring/BillsRoute.jsx';
 import { createBillsController } from '../../src/renderer/features/recurring/bills-controller.js';
@@ -144,6 +145,90 @@ describe('Settings and Bills interactions', () => {
     } finally {
       storage.mockRestore();
     }
+  });
+
+  it('reviews an unexplained omission individually, without replacing either workbook', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const view = (id, omittedCount = 0, hidden = false) => (
+      <AmountVisibilityProvider key={String(hidden)} storage={{ getItem: () => String(hidden) }}>
+        <SettingsRoute
+          model={makeSettingsModel({
+            activeSection: 'settings-account',
+            cloud: {
+              configured: true,
+              status: 'signed_in',
+              user: { id: 'icloud-owner', name: 'iCloud library' },
+              current: {
+                workbookId: 'workbook-plan',
+                linked: true,
+                conflict: true,
+                status: 'conflict',
+                conflictNotice: {
+                  id,
+                  sourceDevice: 'iPhone',
+                  resolutionAvailable: true,
+                  report: {
+                    version: 1,
+                    workbookId: 'workbook-plan',
+                    conflictCount: 1 + omittedCount,
+                    omittedCount,
+                    entries: [
+                      {
+                        kind: 'unverified_deletion',
+                        path: 'transactions["tx-1"]',
+                        title: 'Groceries',
+                        local: { label: 'This iPhone', action: 'unchanged', details: [] },
+                        remote: {
+                          label: 'iCloud copy',
+                          action: 'deleted',
+                          details: [
+                            { label: 'Date', before: 'Jun 3, 2026' },
+                            { label: 'Amount', before: 'PHP 650.00' }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              workbooks: [{ id: 'workbook-plan', name: 'The Plan', revision: 9 }]
+            }
+          })}
+          onAction={onAction}
+        />
+      </AmountVisibilityProvider>
+    );
+    const { rerender } = render(view('notice-1'));
+    const button = (name) => screen.getByRole('button', { name });
+    await user.click(button('Review entries'));
+    expect(screen.getByText(/Jun 3, 2026 · PHP 650.00/)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use iCloud Copy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use Mac Copy' })).toBeNull();
+    expect(button('Apply choices and sync').disabled).toBe(true);
+    await user.click(button('Remove everywhere'));
+    expect(button('Confirm removal and sync').disabled).toBe(false);
+    expect(onAction).not.toHaveBeenCalled();
+    rerender(view('notice-2'));
+    expect(button('Apply choices and sync').disabled).toBe(true);
+    await user.click(button('Keep transaction'));
+    await user.click(button('Apply choices and sync'));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith({
+      type: 'reconcile-cloud-workbook',
+      payload: {
+        workbookId: 'workbook-plan',
+        conflictNoticeId: 'notice-2',
+        choices: [{ path: 'transactions["tx-1"]', side: 'local' }]
+      }
+    });
+    rerender(view('notice-3', 1));
+    expect(screen.getByText(/full review is unavailable/)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Apply choices and sync' })).toBeNull();
+    rerender(view('notice-4', 0, true));
+    await user.click(button('Review entries'));
+    expect(screen.queryByText(/650.00/)).toBeNull();
+    expect(button('Amount hidden')).not.toBeNull();
   });
 
   it('lets the Mac resolve changes reported by an iPhone', async () => {

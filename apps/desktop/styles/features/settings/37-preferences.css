@@ -388,3 +388,41 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The cloud card retains an icon column at compact widths. Keep the
+   autosave text and switch together and let review details wrap. */
+.settings-cloud-workspace .settings-cloud-autosave {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.settings-cloud-conflict-review,
+.settings-cloud-conflict-entry {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-cloud-conflict-review .settings-cloud-conflict-version-copy :is(b, small),
+.settings-cloud-conflict-review .settings-cloud-conflict-entry-header > strong,
+.settings-cloud-conflict-review .settings-cloud-conflict-side > strong,
+.settings-cloud-current.has-conflict .settings-cloud-current-copy > small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.settings-cloud-conflict-review .settings-cloud-conflict-version-copy small,
+.settings-cloud-conflict-review .settings-cloud-current-actions small {
+  color: var(--ws-muted);
+  font: 400 12.5px/1.45 var(--ws-face);
+}
+.settings-cloud-conflict-review .settings-cloud-conflict-side {
+  min-height: 44px;
+  padding: 9px 12px;
+}
+.settings-cloud-conflict-review .settings-cloud-conflict-side > strong {
+  text-transform: none;
+  letter-spacing: normal;
+  font: 600 13px/1.4 var(--ws-face);
+}
+.settings-cloud-conflict-review .settings-cloud-conflict-entry + .settings-cloud-conflict-entry {
+  border-top: 1px solid var(--ws-hair);
+  padding-top: 14px;
+}

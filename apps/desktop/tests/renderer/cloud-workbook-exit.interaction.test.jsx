@@ -135,7 +135,9 @@ async function session({
     recovery,
     storage,
     resolveUpload,
+    localWrites,
     quit: () => quit(),
+    update: () => quit({ reason: 'update' }),
     advanceRemote() {
       remoteRevision = 2;
       emit({ state: state(remoteRevision) });
@@ -159,6 +161,30 @@ describe('cloud handoff of saved workbooks', () => {
     expect(h.uploads).toHaveLength(1);
     expect(h.view.result.current.sync.model.current.status).toBe('synced');
     expect(readCloudWorkbookSyncState(h.storage, 'owner', h.base.id).baseRevision).toBe(3);
+  });
+
+  it('does not turn a clean update restart into a new recovery save, file write or upload', async () => {
+    const h = await session({ unchanged: true });
+    await act(async () => {
+      expect(await h.update()).toMatchObject({ ok: true, unchanged: true });
+      expect(await h.update()).toMatchObject({ ok: true, unchanged: true });
+    });
+    expect(h.recovery).toEqual([]);
+    expect(h.localWrites).toEqual([]);
+    expect(h.uploads).toEqual([]);
+    expect(h.view.result.current.app.state.save.localSaveSequence).toBe(0);
+  });
+
+  it('persists an edit between the two update checks exactly once', async () => {
+    const h = await session({ unchanged: true });
+    await act(async () => {
+      await h.update();
+      h.view.result.current.app.setWorkbook(h.edit);
+      expect(await h.update()).toMatchObject({ ok: true });
+    });
+    expect(h.localWrites).toEqual(['Last edit']);
+    expect(h.uploads.map((row) => row.payload.workbook.name)).toEqual(['Last edit']);
+    expect(h.recovery).toHaveLength(1);
   });
 
   it('sends the last changed snapshot immediately after local durability', async () => {

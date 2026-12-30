@@ -169,16 +169,48 @@ async function harness(initialRevision) {
 }
 
 describe('Browser outbox save acknowledgments through the host and renderer', () => {
+  it('refreshes an unchanged linked workbook without adding a save to the browser outbox', async () => {
+    const h = await harness(2);
+    const hook = renderHook(() =>
+      useCloudWorkbookController({
+        cloud: h.cloud,
+        workbook: h.workbook,
+        syncStorage: h.syncStorage
+      })
+    );
+    try {
+      await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
+      let outcome;
+      await act(async () => {
+        outcome = await hook.result.current.execute('upload');
+      });
+      expect(outcome).toMatchObject({ ok: true, metadata: { revision: 2 } });
+      expect(h.downloads).toHaveLength(1);
+      expect(
+        h.cloud.invoke.mock.calls.filter(([command]) => command === 'uploadWorkbook')
+      ).toHaveLength(0);
+      expect(h.saves).toHaveLength(0);
+    } finally {
+      hook.unmount();
+      h.controller.dispose();
+    }
+  });
+
   it.each([0, 2])(
     'recovers revision %i without another renderer upload and isolates other saves',
     async (revision) => {
       const h = await harness(revision);
-      const hook = renderHook(() =>
-        useCloudWorkbookController({
-          cloud: h.cloud,
-          workbook: h.workbook,
-          syncStorage: h.syncStorage
-        })
+      // Sync Now on a clean copy is a read. Give each failed save
+      // a real, unsent edit so the outbox and its receipts are exercised.
+      const edited = { ...h.workbook, name: 'Edited plan' };
+      const hook = renderHook(
+        ({ workbook }) =>
+          useCloudWorkbookController({
+            cloud: h.cloud,
+            workbook,
+            syncStorage: h.syncStorage
+          }),
+        { initialProps: { workbook: edited } }
       );
       try {
         await waitFor(() => expect(hook.result.current.model.status).toBe('signed_in'));
@@ -239,11 +271,12 @@ describe('Browser outbox save acknowledgments through the host and renderer', ()
         expect(readCloudWorkbookSyncState(h.syncStorage, h.owner, h.workbook.id)).toMatchObject({
           revision: revision + 1,
           baseRevision: revision + 1,
-          baseWorkbook: h.workbook,
+          baseWorkbook: edited,
           conflict: false
         });
         expect(h.disk.get(`outbox:${CONTAINER}:${ENVIRONMENT}:${h.owner}`)).toEqual([]);
 
+        hook.rerender({ workbook: { ...edited, name: 'Another edit' } });
         h.failures.add(h.workbook.id);
         await act(async () => {
           await hook.result.current.execute('upload');

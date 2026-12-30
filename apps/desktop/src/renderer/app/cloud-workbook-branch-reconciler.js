@@ -1,6 +1,7 @@
 import { isQueuedDownload, WAIT_FOR_ICLOUD } from './cloud-workbook-model.js';
 import {
   describeWorkbookConflicts,
+  hasUnverifiedTransactionLoss,
   mergeWorkbookSnapshots,
   reconcileWorkbookSnapshots
 } from '@cavalry/finance-core';
@@ -25,6 +26,7 @@ function stateFromResult(result) {
 
 export async function reconcileReviewedCloudWorkbookConflict({
   currentWorkbook,
+  getCurrentWorkbook,
   userId,
   notice,
   payload,
@@ -85,6 +87,7 @@ export async function reconcileReviewedCloudWorkbookConflict({
   const mergeBase = conflictPackage.baseWorkbook || null;
   const sourceLabel = asString(notice.sourceDevice) === 'iPhone' ? 'This iPhone' : 'This Mac';
   let reconciled = reconcileWorkbookSnapshots({
+    protectTransactions: true,
     base: mergeBase,
     local: sourceWorkbook,
     remote: download.workbook,
@@ -95,6 +98,7 @@ export async function reconcileReviewedCloudWorkbookConflict({
   }
   if (remoteRevision !== asRevision(notice.remoteRevision)) {
     const latestMerge = mergeWorkbookSnapshots({
+      protectTransactions: true,
       base: mergeBase,
       local: sourceWorkbook,
       remote: download.workbook
@@ -128,6 +132,7 @@ export async function reconcileReviewedCloudWorkbookConflict({
   }
   if (!reconciled.ok) {
     const latestMerge = mergeWorkbookSnapshots({
+      protectTransactions: true,
       base: mergeBase,
       local: sourceWorkbook,
       remote: download.workbook
@@ -160,8 +165,31 @@ export async function reconcileReviewedCloudWorkbookConflict({
       );
     }
   }
+  // A review holds an immutable pair of snapshots. Entries recorded after
+  // publication need their own merge before replacing the open workbook.
+  if (hasUnverifiedTransactionLoss(currentWorkbook, reconciled.workbook)) {
+    const latest = mergeWorkbookSnapshots({
+      base: notice.sourceDevice === 'Mac' ? sourceWorkbook : download.workbook,
+      local: currentWorkbook,
+      remote: reconciled.workbook,
+      protectTransactions: true
+    });
+    if (!latest.ok || hasUnverifiedTransactionLoss(currentWorkbook, latest.workbook)) {
+      return fail(
+        'New entries were saved during review. Refresh iCloud and review again.',
+        'stale_resolution'
+      );
+    }
+    reconciled = latest;
+  }
   const persisted = await persistMergedWorkbook(currentWorkbook, reconciled.workbook);
   if (!persisted.ok) return { result: persisted };
+  if (getCurrentWorkbook && getCurrentWorkbook() !== persisted.workbook) {
+    return fail(
+      'The workbook changed during review. Review the latest entries before syncing.',
+      'local_workbook_changed'
+    );
+  }
   const uploadSyncContext = {
     userId,
     workbookId,
@@ -190,6 +218,7 @@ export async function reconcileCloudWorkbookBranches({
   localWorkbook,
   syncState,
   verifiedDownload,
+  refresh = false,
   invoke,
   applyRemoteState,
   refreshState,
@@ -223,7 +252,13 @@ export async function reconcileCloudWorkbookBranches({
     // An exact verification already downloaded and published this snapshot.
     // A CAS collision must always fetch its own new winner.
     const reuse = attempt === 0 && verifiedDownload?.ok && verifiedDownload.workbook;
-    const download = reuse ? verifiedDownload : await invoke('downloadWorkbook', { workbookId });
+    const checkServer = refresh || hasUnverifiedTransactionLoss(mergeBase, localBranch);
+    const download = reuse
+      ? verifiedDownload
+      : await invoke('downloadWorkbook', {
+          workbookId,
+          ...(checkServer ? { refresh: true } : {})
+        });
     const downloadState = reuse ? null : stateFromResult(download);
     if (downloadState) applyRemoteState(downloadState);
     if (!(download && download.ok && download.workbook)) {
@@ -272,6 +307,7 @@ export async function reconcileCloudWorkbookBranches({
     }
     latestRemoteRevision = remoteRevision;
     const merged = mergeWorkbookSnapshots({
+      protectTransactions: true,
       base: mergeBase,
       local: localBranch,
       remote: remoteWorkbook,
@@ -317,6 +353,9 @@ export async function reconcileCloudWorkbookBranches({
     if (merged.needsLocalSave) {
       const persisted = await persistMergedWorkbook(localGuard, merged.workbook);
       if (!persisted.ok) return persisted;
+      if (getCurrentWorkbook() !== persisted.workbook) {
+        return { ok: false, retry: true, code: 'local_workbook_changed' };
+      }
       localGuard = persisted.workbook;
       localBranch = persisted.workbook;
     } else {

@@ -1,4 +1,6 @@
 import { useCallback } from 'react';
+import { hasUnverifiedTransactionLoss } from '@cavalry/finance-core';
+import { equalJsonValues } from '../../shared/equal-json-values.js';
 
 import {
   readCloudWorkbookSyncState,
@@ -323,9 +325,18 @@ export function useCloudWorkbookOperations({
               (remote.conflict ||
                 !syncState.known ||
                 !syncState.revision ||
-                remote.revision !== syncState.revision)
+                remote.revision !== syncState.revision ||
+                !syncState.baseWorkbook ||
+                hasUnverifiedTransactionLoss(syncState.baseWorkbook, currentWorkbook) ||
+                (!remote.pending &&
+                  (syncState.baseRevision !== syncState.revision ||
+                    equalJsonValues(syncState.baseWorkbook, currentWorkbook))))
             ) {
+              // The revision belongs to the link, not necessarily to the file
+              // opened on this Mac. Verify unexplained gaps and make a clean
+              // Sync Now a read. A known edit can still use the guarded outbox.
               result = await reconcileWorkbookBranches({
+                refresh: true,
                 userId,
                 workbookId: currentWorkbookId,
                 localWorkbook: currentWorkbook,
@@ -431,6 +442,7 @@ export function useCloudWorkbookOperations({
           )?.conflictNotice;
           const reconciliation = await reconcileReviewedCloudWorkbookConflict({
             currentWorkbook,
+            getCurrentWorkbook: () => workbookRef.current,
             userId,
             notice:
               normalizeConflictNotice(localConflictNoticeRef.current, currentWorkbookId) ||

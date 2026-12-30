@@ -183,6 +183,68 @@ beforeEach(() => {
 });
 
 describe('durable cloud workbook controller integration', () => {
+  it.each([
+    ['on reopening after an update', true],
+    ['when Sync Now is pressed', false]
+  ])(
+    'recovers a confirmed phone entry missing from a same-revision file %s',
+    async (_, automatic) => {
+      const older = { ...workbook(), updatedAt: '2026-08-29T09:00:00Z', transactions: [] };
+      const confirmed = {
+        ...older,
+        updatedAt: '2026-08-31T09:00:00Z',
+        transactions: [transaction('Phone entry')]
+      };
+      const host = durableCloudHarness({
+        initialState: cloudState(4),
+        initialEnvelope: durableEnvelope({
+          revision: 4,
+          baseWorkbook: confirmed,
+          autoSyncEnabled: automatic
+        }),
+        handleCloudCommand: (command) => {
+          if (command === 'downloadWorkbook') {
+            return { ok: true, workbook: confirmed, metadata: { id: WORKBOOK_ID, revision: 4 } };
+          }
+          if (command === 'uploadWorkbook') {
+            return { ok: true, metadata: { id: WORKBOOK_ID, revision: 5 } };
+          }
+        }
+      });
+      const saveWorkbook = vi.fn().mockResolvedValue({ ok: true });
+      const setWorkbook = vi.fn();
+      const hook = renderHook(() =>
+        useCloudWorkbookController({
+          cloud: host.cloud,
+          workbook: older,
+          saveStatus: 'saved',
+          saveWorkbook,
+          setWorkbook
+        })
+      );
+      await waitFor(() =>
+        expect(host.invoke.mock.calls.some(([op]) => op === 'loadSyncState')).toBe(true)
+      );
+      await act(async () => {});
+      if (!automatic) {
+        expect(saveWorkbook).not.toHaveBeenCalled();
+        let outcome;
+        await act(async () => {
+          outcome = await hook.result.current.execute('upload');
+        });
+        expect(outcome).toMatchObject({ ok: true });
+      }
+      expect(host.invoke.mock.calls.filter(([op]) => op === 'uploadWorkbook')).toHaveLength(0);
+      await waitFor(() => expect(saveWorkbook).toHaveBeenCalledWith(confirmed));
+      expect(setWorkbook).toHaveBeenCalledWith(
+        confirmed,
+        expect.objectContaining({ source: 'cloud-merge' })
+      );
+      expect(host.stored().syncState).toMatchObject({ baseRevision: 4, baseWorkbook: confirmed });
+      hook.unmount();
+    }
+  );
+
   it('retries the failed durable scope instead of refreshing the iCloud library', async () => {
     let rejectSaves = true;
     const localWorkbook = workbook();

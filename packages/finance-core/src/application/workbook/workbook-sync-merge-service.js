@@ -1,3 +1,9 @@
+import { combineTransactionDeletions, unverifiedTransactionIds } from './transaction-deletions.js';
+export {
+  hasUnverifiedTransactionLoss,
+  recordTransactionDeletions
+} from './transaction-deletions.js';
+import { resolveTransactionRowReferences } from '../transactions/transaction-table-service.js';
 import { validStatementCheckHistory } from '../accounts/statement-check-service.js';
 
 function isPlainObject(value) {
@@ -334,6 +340,21 @@ function sideDetails(baseValue, sideValue, action, workbook) {
   return details;
 }
 
+// A missing entry can be unchanged locally, so a field diff alone would
+// display no identifying details. Use ledger labels, never raw reference IDs.
+function savedTransactionDetails(entry, workbook) {
+  const references = resolveTransactionRowReferences(workbook, entry);
+  const fields = [
+    ['Date', entry.date],
+    ['Amount', displayValue(entry.amount, 'amount', entry, workbook)],
+    ['Account', references.primaryAccount?.name],
+    ['Category', references.categoryLabel]
+  ];
+  return fields
+    .filter(([, value]) => value && value !== 'None')
+    .map(([label, value]) => ({ label, before: '', after: truncate(value) }));
+}
+
 function entityTitle(collection, baseValue, localValue, remoteValue) {
   const entity = [localValue, remoteValue, baseValue].find(isPlainObject) || {};
   if (collection === 'transactions') {
@@ -350,6 +371,9 @@ function entityTitle(collection, baseValue, localValue, remoteValue) {
 }
 
 function conflictMessage(kind, localAction, remoteAction) {
+  if (kind === 'unverified_deletion') {
+    return 'This entry is missing from iCloud. Choose whether to keep or remove it.';
+  }
   if (kind === 'delete_vs_change') {
     return localAction === 'deleted'
       ? 'This device deleted it while iCloud changed it.'
@@ -411,7 +435,9 @@ export function describeWorkbookConflicts({
     const parts = pathParts(path);
     const collection = String(parts[0] || 'workbook');
     const baseValue = valueAtPath(safeBase, parts);
-    const localValue = valueAtPath(safeLocal, parts);
+    const sourceValue = valueAtPath(safeLocal, parts);
+    const anchorOnly = item.kind === 'unverified_deletion' && sourceValue === undefined;
+    const localValue = anchorOnly ? baseValue : sourceValue;
     const remoteValue = valueAtPath(safeRemote, parts);
     const localAction = sideAction(baseValue, localValue, baseKnown);
     const remoteAction = sideAction(baseValue, remoteValue, baseKnown);
@@ -432,14 +458,20 @@ export function describeWorkbookConflicts({
           : FIELD_LABELS[field] || humanize(field),
       message: conflictMessage(item && item.kind, localAction, remoteAction),
       local: {
-        label: truncate(localLabel, 40) || 'This device',
+        label: anchorOnly ? 'Last synced copy' : truncate(localLabel, 40) || 'This device',
         action: localAction,
-        details: sideDetails(baseValue, localValue, localAction, safeLocal)
+        details:
+          item.kind === 'unverified_deletion' && localValue
+            ? savedTransactionDetails(localValue, anchorOnly ? safeBase : safeLocal)
+            : sideDetails(baseValue, localValue, localAction, safeLocal)
       },
       remote: {
         label: truncate(remoteLabel, 40) || 'iCloud',
         action: remoteAction,
-        details: sideDetails(baseValue, remoteValue, remoteAction, safeRemote)
+        details:
+          item.kind === 'unverified_deletion'
+            ? []
+            : sideDetails(baseValue, remoteValue, remoteAction, safeRemote)
       }
     };
   });
@@ -607,6 +639,13 @@ function mergeIdCollection(
     const localValue = localHas ? localMap.get(id) : undefined;
     const remoteValue = remoteHas ? remoteMap.get(id) : undefined;
 
+    if (path === 'transactions' && resolutions?.unverified?.has(id)) {
+      const itemPath = `transactions[${JSON.stringify(id)}]`;
+      const selected = selectedConflictValue(itemPath, localValue, remoteValue, resolutions);
+      if (!selected.selected) conflicts.push(conflict(itemPath, 'unverified_deletion'));
+      else if (selected.value !== undefined) merged.set(id, selected.value);
+      continue;
+    }
     if (localHas === remoteHas && entitiesEqual(localValue, remoteValue)) {
       if (localHas) {
         merged.set(id, withMergedEntityBookkeeping(localValue, baseValue, localValue, remoteValue));
@@ -699,9 +738,18 @@ function mergeValue(
   resolutions = null,
   conflictPolicy = 'manual'
 ) {
-  if (deepEqual(local, remote)) return cloneJson(local);
-  if (deepEqual(local, base)) return cloneJson(remote);
-  if (deepEqual(remote, base)) return cloneJson(local);
+  // A clean device may be the only one left with the confirmed entry.
+  // Inspect disputed rows even if all other changes are one-sided.
+  if (!resolutions?.unverified?.size || (path !== '' && path !== 'transactions')) {
+    if (deepEqual(local, remote)) return cloneJson(local);
+    if (deepEqual(local, base)) return cloneJson(remote);
+    if (deepEqual(remote, base)) return cloneJson(local);
+  }
+  if (path === 'settings.deletedTransactionIds') {
+    return [
+      ...new Set([...(Array.isArray(local) ? local : []), ...(Array.isArray(remote) ? remote : [])])
+    ].sort();
+  }
 
   if (
     isAutomaticMergePath(path) &&
@@ -821,6 +869,9 @@ function mergeWithoutBaseValue(
   if (deepEqual(local, remote)) return cloneJson(local);
   if (typeof local === 'undefined') return cloneJson(remote);
   if (typeof remote === 'undefined') return cloneJson(local);
+  if (path === 'settings.deletedTransactionIds' && Array.isArray(local) && Array.isArray(remote)) {
+    return [...new Set([...local, ...remote])].sort();
+  }
 
   if (
     isAutomaticMergePath(path) &&
@@ -864,9 +915,16 @@ function mergeWithoutBaseValue(
   return cloneJson(local);
 }
 
-function mergeWithoutBaseSnapshots(local, remote, resolutions = null, conflictPolicy = 'manual') {
+function mergeWithoutBaseSnapshots(
+  local,
+  remote,
+  resolutions = null,
+  conflictPolicy = 'manual',
+  protectTransactions = false
+) {
   const conflicts = [];
-  const workbook = mergeWithoutBaseValue(local, remote, '', conflicts, resolutions, conflictPolicy);
+  const union = mergeWithoutBaseValue(local, remote, '', conflicts, resolutions, conflictPolicy);
+  const workbook = protectTransactions ? combineTransactionDeletions(union, local, remote) : union;
   if (conflicts.length) {
     return {
       ok: false,
@@ -886,6 +944,84 @@ function mergeWithoutBaseSnapshots(local, remote, resolutions = null, conflictPo
   };
 }
 
+// A file or recovery copy can be older than its independently stored iCloud
+// anchor. The anchor and the server must BOTH still contain an entry before
+// we can repair a missing local row without asking. Never infer intent from
+// clocks, amounts, descriptions, row counts or an equal revision number.
+function prepareTransactionSync(base, local, remote) {
+  const missing = new Set(unverifiedTransactionIds(base, local));
+  const localRows = itemMap(local.transactions || []);
+  const remoteRows = itemMap(remote.transactions || []);
+  // If both snapshots are incomplete, the anchor is the last available
+  // copy. Offer that row for review instead of silently discarding it.
+  const unverified = new Set(
+    unverifiedTransactionIds(base, remote).filter((id) => localRows.has(id) || missing.has(id))
+  );
+  for (const id of missing) {
+    if (!remoteRows.has(id) && !unverified.has(id)) missing.delete(id);
+  }
+  if (!missing.size) return { local, unverified };
+
+  const transactions = [];
+  for (const row of base.transactions) {
+    if (localRows.has(row.id)) {
+      transactions.push(localRows.get(row.id));
+      localRows.delete(row.id);
+    } else if (missing.has(row.id)) transactions.push(row);
+  }
+  const repaired = { ...local, transactions: [...transactions, ...localRows.values()] };
+  const allocations = local.recurringReconciliations || [];
+  const known = new Set(allocations.map((item) => item.id));
+  const recovered = (base.recurringReconciliations || []).filter(
+    (item) => missing.has(item.transactionId) && !known.has(item.id)
+  );
+  if (recovered.length) repaired.recurringReconciliations = [...allocations, ...recovered];
+
+  // A local file save can change only these timestamps. When the restored
+  // contents match the anchor, adopt the server copy without echoing a write.
+  const comparable = { ...repaired, updatedAt: base.updatedAt };
+  if (base.settings && repaired.settings) {
+    comparable.settings = { ...repaired.settings, lastSavedAt: base.settings.lastSavedAt };
+  }
+  return { local: deepEqual(comparable, base) ? base : repaired, unverified };
+}
+
+function mergeAnchoredWorkbook(
+  base,
+  local,
+  remote,
+  conflicts,
+  choices,
+  policy,
+  protectTransactions
+) {
+  if (!protectTransactions) return mergeValue(base, local, remote, '', conflicts, choices, policy);
+  const prepared = prepareTransactionSync(base, local, remote);
+  const resolutions = choices || { choices: new Map(), used: new Set() };
+  resolutions.unverified = prepared.unverified;
+  const merged = mergeValue(base, prepared.local, remote, '', conflicts, resolutions, policy);
+  if (prepared.unverified.size && !conflicts.length) {
+    // A bill payment and its links must follow the same review choice.
+    const live = itemMap(merged.transactions);
+    const links = (merged.recurringReconciliations || []).filter(
+      (row) => !prepared.unverified.has(row.transactionId) || live.has(row.transactionId)
+    );
+    const known = new Set(links.map((row) => row.id));
+    for (const row of prepared.local.recurringReconciliations || []) {
+      if (
+        prepared.unverified.has(row.transactionId) &&
+        live.has(row.transactionId) &&
+        !known.has(row.id)
+      ) {
+        links.push(cloneJson(row));
+        known.add(row.id);
+      }
+    }
+    if (links.length || merged.recurringReconciliations) merged.recurringReconciliations = links;
+  }
+  return combineTransactionDeletions(merged, local, remote, prepared.unverified, base);
+}
+
 /**
  * Three-way merges two independently edited workbook snapshots. Collections
  * with stable IDs merge additions and one-sided edits/deletes. The same entity
@@ -902,7 +1038,8 @@ export function mergeWorkbookSnapshots({
   base = null,
   local,
   remote,
-  conflictPolicy = 'manual'
+  conflictPolicy = 'manual',
+  protectTransactions = false
 } = {}) {
   if (!(isPlainObject(local) && isPlainObject(remote))) {
     return { ok: false, conflicts: [conflict('$', 'invalid_workbook')] };
@@ -912,13 +1049,31 @@ export function mergeWorkbookSnapshots({
   if (!localId || localId !== remoteId) {
     return { ok: false, conflicts: [conflict('id', 'workbook_identity_mismatch')] };
   }
-  if (!base) return mergeWithoutBaseSnapshots(local, remote, null, conflictPolicy);
+  if (protectTransactions) {
+    const lists = (base ? [base, local, remote] : [local, remote]).map((copy) => copy.transactions);
+    if (
+      lists.some((rows) => rows != null && !Array.isArray(rows)) ||
+      (lists.some((rows) => rows?.length) && !isIdCollection(lists))
+    ) {
+      return { ok: false, conflicts: [conflict('transactions', 'invalid_transaction_history')] };
+    }
+  }
+  if (!base)
+    return mergeWithoutBaseSnapshots(local, remote, null, conflictPolicy, protectTransactions);
   if (!isPlainObject(base) || normalizedId(base.id) !== localId) {
     return { ok: false, conflicts: [conflict('id', 'merge_base_mismatch')] };
   }
 
   const conflicts = [];
-  const workbook = mergeValue(base, local, remote, '', conflicts, null, conflictPolicy);
+  const workbook = mergeAnchoredWorkbook(
+    base,
+    local,
+    remote,
+    conflicts,
+    null,
+    conflictPolicy,
+    protectTransactions
+  );
   if (conflicts.length) {
     return {
       ok: false,
@@ -981,12 +1136,18 @@ function choiceCoverage(review, choices) {
  * by the stable report path, so stale or partial UI submissions never mutate a
  * workbook silently.
  */
-export function reconcileWorkbookSnapshots({ base = null, local, remote, choices = [] } = {}) {
+export function reconcileWorkbookSnapshots({
+  base = null,
+  local,
+  remote,
+  choices = [],
+  protectTransactions = false
+} = {}) {
   const normalizedChoices = normalizeReconciliationChoices(choices);
   if (!normalizedChoices.ok) {
     return resolutionFailure(normalizedChoices.code, [conflict('$', 'invalid_resolution')]);
   }
-  const initial = mergeWorkbookSnapshots({ base, local, remote });
+  const initial = mergeWorkbookSnapshots({ base, local, remote, protectTransactions });
   if (initial.ok) {
     if (normalizedChoices.choices.size) {
       return resolutionFailure('stale_resolution', [conflict('$', 'stale_resolution')]);
@@ -1005,7 +1166,13 @@ export function reconcileWorkbookSnapshots({ base = null, local, remote, choices
       choices: normalizedChoices.choices,
       used: new Set()
     };
-    const reconciled = mergeWithoutBaseSnapshots(local, remote, resolutions);
+    const reconciled = mergeWithoutBaseSnapshots(
+      local,
+      remote,
+      resolutions,
+      'manual',
+      protectTransactions
+    );
     if (!reconciled.ok) {
       return resolutionFailure('incomplete_resolution', reconciled.conflicts, reconciled.review);
     }
@@ -1023,7 +1190,15 @@ export function reconcileWorkbookSnapshots({ base = null, local, remote, choices
     used: new Set()
   };
   const conflicts = [];
-  const workbook = mergeValue(base, local, remote, '', conflicts, resolutions);
+  const workbook = mergeAnchoredWorkbook(
+    base,
+    local,
+    remote,
+    conflicts,
+    resolutions,
+    'manual',
+    protectTransactions
+  );
   if (conflicts.length) {
     return resolutionFailure(
       'incomplete_resolution',
